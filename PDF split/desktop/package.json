@@ -1,0 +1,46 @@
+{
+  "name": "pdf-suite-desktop",
+  "productName": "PDF Suite",
+  "version": "0.5.0",
+  "description": "PDF Suite: suddivisione locale dei documenti amministrativi e degli avvisi pagoPA",
+  "author": "PDF Suite contributors",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "dist:win": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "44.9.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "it.pdfsuite.desktop",
+    "productName": "PDF Suite",
+    "asar": true,
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/pdfsuite-backend.exe",
+        "to": "bin/pdfsuite-backend.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "PDF-Suite-${version}-Windows-Portable.${ext}",
+      "signAndEditExecutable": false
+    }
+  }
+}

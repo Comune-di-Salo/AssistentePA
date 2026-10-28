@@ -1,0 +1,286 @@
+"""PDF Suite - server HTTP SOLO LOCALE per prototipo React.
+
+Nessuna rete esterna. Ogni operazione PDF viene eseguita su 127.0.0.1.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import hmac
+import json
+import os
+import re
+import sys
+import tempfile
+import traceback
+import webbrowser
+import zipfile
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Timer
+from urllib.parse import urlparse, unquote
+
+import pymupdf as fitz
+
+BASE = Path(__file__).resolve().parent
+WEB = Path(os.getenv("PDF_SUITE_FRONTEND_DIR", str(BASE / "web"))).resolve()
+ENGINE = BASE / "engine"
+sys.path.insert(0, str(ENGINE))
+import motore_moduli
+import motore_pdf
+
+MAX_SIZE = 80 * 1024 * 1024
+CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "Conto corrente dedicato", "Comunicazione CCNL"]
+
+
+def as_json(payload):
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
+def code_check(first, last, cf):
+    """Confronta soltanto le prime sei lettere del CF; NON verifica identità."""
+    cf = re.sub(r"\s", "", (cf or "")).upper()
+    if not first or not last or not cf:
+        return "missing"
+    if not re.fullmatch(r"[A-Z0-9]{16}", cf):
+        return "format"
+    return "match" if cf[:6] == motore_pdf._sigla_cf(last) + motore_pdf._sigla_cf(first, nome=True) else "mismatch"
+
+
+def clean_stem(name):
+    name = str(name or "").strip()
+    if name.lower().endswith(".pdf"):
+        name = name[:-4]
+    name = motore_pdf.nome_file_sicuro(name)
+    return name or "Documento"
+
+
+def inspect_groups(groups, n):
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("Non ci sono documenti da esportare")
+    count = [0] * n
+    seen = set()
+    for group in groups:
+        a, b = group.get("start"), group.get("end")
+        if type(a) is not int or type(b) is not int or a < 1 or b > n or a > b:
+            raise ValueError("Uno o più intervalli di pagine non sono validi")
+        name = clean_stem(group.get("name", ""))
+        if name.lower() in seen:
+            raise ValueError(f"Nome PDF duplicato: {name}")
+        seen.add(name.lower())
+        for p in range(a - 1, b):
+            count[p] += 1
+    missing = [i + 1 for i, x in enumerate(count) if x == 0]
+    overlap = [i + 1 for i, x in enumerate(count) if x > 1]
+    if missing or overlap:
+        raise ValueError(f"Pagine non assegnate: {missing[:20]}. Sovrapposte: {overlap[:20]}")
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    def __init__(self, addr, handler):
+        super().__init__(addr, handler)
+        self.tmp = tempfile.TemporaryDirectory(prefix="pdf_suite_local_")
+        self.source = None
+        self.filename = ""
+        self.num_pages = 0
+        from threading import Lock
+        self.lock = Lock()
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(WEB), **kwargs)
+    def log_message(self, format, *args):
+        # No printing of names or contents of private documents
+        if os.getenv("PDF_SUITE_DEBUG") == "1":
+            super().log_message(format, *args)
+    def respond(self, status, body, mime="application/json", filename=None):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'")
+        if filename:
+            self.send_header("Content-Disposition", 'attachment; filename="' + filename + '"')
+        self.end_headers()
+        self.wfile.write(body)
+    def end_headers(self):
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+    def fail(self, exc, code=400):
+        self.respond(code, as_json({"error": str(exc)}))
+    def request_body(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0 or length > MAX_SIZE:
+            raise ValueError("File vuoto o dimensione superiore a 80 MB")
+        return self.rfile.read(length)
+    def get_doc(self):
+        if not self.server.source:
+            raise ValueError("Carica prima un PDF")
+        return Path(self.server.source)
+    def authenticated(self):
+        # In Electron il token casuale non è accessibile al codice React.
+        expected = os.getenv("PDF_SUITE_AUTH_TOKEN", "")
+        if not expected:
+            return True  # compatibilità con lo sviluppo locale
+        actual = self.headers.get("X-PDF-Suite-Token", "")
+        return hmac.compare_digest(actual, expected)
+
+    def check_local_host(self):
+        host = self.headers.get("Host", "")
+        port = self.server.server_address[1]
+        return host in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def do_GET(self):
+        if not self.check_local_host() or not self.authenticated():
+            self.fail("Accesso locale non autorizzato", 403)
+            return
+        path = urlparse(self.path).path
+        if path == "/api/health":
+            self.respond(200, as_json({"ready": True, "file": bool(self.server.source)}))
+            return
+        m = re.fullmatch(r"/api/page/(\d+)", path)
+        if m:
+            try:
+                with self.server.lock:
+                    source = self.get_doc()
+                    page_no = int(m.group(1))
+                    with fitz.open(source) as doc:
+                        if page_no < 1 or page_no > doc.page_count:
+                            raise ValueError("Pagina inesistente")
+                        page = doc[page_no - 1]
+                        maxw = 1000
+                        scale = min(2.1, maxw / page.rect.width)
+                        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                        result = pix.tobytes("png")
+                self.respond(200, result, "image/png")
+            except Exception as exc:
+                self.fail(exc)
+            return
+        super().do_GET()
+    def do_POST(self):
+        try:
+            if not self.check_local_host() or not self.authenticated():
+                self.fail("Accesso locale non autorizzato", 403)
+                return
+            origin = self.headers.get("Origin", "")
+            allowed = {f"http://127.0.0.1:{self.server.server_address[1]}", "http://127.0.0.1:5173"}
+            if origin and origin not in allowed:
+                self.fail("Richiesta da un sito non autorizzato", 403)
+                return
+            path = urlparse(self.path).path
+            if path == "/api/upload":
+                content = self.request_body()
+                if not content.startswith(b"%PDF-"):
+                    raise ValueError("Il file selezionato non è un PDF valido")
+                name = self.headers.get("X-Pdf-Name", "documento.pdf")
+                name = Path(unquote(name.replace("\\", "/"))).name
+                with self.server.lock:
+                    fd, tmpname = tempfile.mkstemp(suffix=".pdf", dir=self.server.tmp.name)
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(content)
+                    try:
+                        with fitz.open(tmpname) as doc:
+                            if doc.needs_pass or doc.page_count == 0:
+                                raise ValueError("PDF protetto da password o vuoto")
+                            count = doc.page_count
+                            sigs = doc.get_sigflags() if hasattr(doc, "get_sigflags") else -1
+                    except Exception:
+                        Path(tmpname).unlink(missing_ok=True)
+                        raise
+                    old = self.server.source
+                    self.server.source = tmpname
+                    self.server.filename = name
+                    self.server.num_pages = count
+                    if old:
+                        Path(old).unlink(missing_ok=True)
+                self.respond(200, as_json({"filename": name, "pages": count, "signatureFlag": sigs}))
+                return
+            if path == "/api/analyze":
+                body = json.loads(self.request_body())
+                mode = body.get("mode", "moduli")
+                with self.server.lock:
+                    source = self.get_doc()
+                    if mode == "moduli":
+                        engine = motore_moduli.Riconoscitore(ENGINE / "references")
+                        detected = engine.analizza(source)
+                        segments = []
+                        for idx, g in enumerate(detected, 1):
+                            known = g.categoria != "Documento non riconosciuto"
+                            name = clean_stem(g.categoria.replace(" ", "_")) if known else f"Documento_extra_{idx:02}"
+                            segments.append({"id": f"g{idx}", "label": g.categoria if known else "Altro documento",
+                                "name": name, "start": g.da, "end": g.a,
+                                "review": g.verificare or not known, "note": " | ".join(g.note),
+                                "first": "", "last": "", "cf": "", "recognized": known})
+                    elif mode == "pagopa":
+                        results = motore_pdf.analizza_pdf(source)
+                        segments = [{"id": f"p{i+1}", "label": "Avviso pagoPA", "name": clean_stem((r.file or f"Avviso_{i+1:03}")),
+                           "start": r.pagina, "end": r.pagina, "review": bool(r.errore), "note": r.errore,
+                           "first": r.nome, "last": r.cognome, "cf": r.codice_fiscale, "recognized": not bool(r.errore)}
+                           for i, r in enumerate(results)]
+                    else:
+                        segments = [{"id": "m1", "label": "Divisione manuale", "name": "Documento_01",
+                            "start": 1, "end": self.server.num_pages, "review": False, "note": "",
+                            "first": "", "last": "", "cf": "", "recognized": False}]
+                self.respond(200, as_json({"segments": segments, "pages": self.server.num_pages}))
+                return
+            if path == "/api/export":
+                data = json.loads(self.request_body())
+                groups = data.get("groups")
+                with self.server.lock:
+                    source = self.get_doc()
+                    with fitz.open(source) as doc:
+                        inspect_groups(groups, doc.page_count)
+                        b = io.BytesIO()
+                        with zipfile.ZipFile(b, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+                            rows = [["pagina_iniziale", "pagina_finale", "categoria", "nome_file", "stato_verifica"]]
+                            for g in sorted(groups, key=lambda x: x["start"]):
+                                name = clean_stem(g.get("name")) + ".pdf"
+                                with fitz.open() as out:
+                                    out.insert_pdf(doc, from_page=g["start"]-1, to_page=g["end"]-1, links=True, annots=True)
+                                    archive.writestr(name, out.tobytes(garbage=3, deflate=True))
+                                rows.append([g["start"], g["end"], g.get("label", ""), name, "da verificare" if g.get("review") else "controllato"])
+                            if data.get("csv", True):
+                                stream = io.StringIO()
+                                writer = csv.writer(stream, delimiter=";")
+                                writer.writerows(rows)
+                                archive.writestr("indice_documenti.csv", "\ufeff" + stream.getvalue())
+                self.respond(200, b.getvalue(), "application/zip", "PDF_Suite_Documenti.zip")
+                return
+            self.fail("Funzione non disponibile", 404)
+        except Exception as exc:
+            if os.getenv("PDF_SUITE_DEBUG") == "1":
+                traceback.print_exc()
+            self.fail(exc)
+
+
+def main():
+    port = int(os.getenv("PDF_SUITE_PORT", "8765"))
+    try:
+        server = Server(("127.0.0.1", port), Handler)
+    except OSError:
+        print(f"La porta locale {port} è già occupata. Chiudi altre istanze o imposta PDF_SUITE_PORT.")
+        return 1
+    url = f"http://127.0.0.1:{port}/"
+    print("PDF Suite React - Prova locale")
+    print("Interfaccia: " + url)
+    print("Per terminare: CTRL+C")
+    if os.getenv("PDF_SUITE_NO_BROWSER") != "1":
+        Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nChiusura in corso...")
+    finally:
+        server.server_close()
+        server.tmp.cleanup()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
