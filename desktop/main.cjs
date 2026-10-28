@@ -55,6 +55,13 @@ function stopBackend() {
   backend = null;
 }
 
+function windowIcon() {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.join(__dirname, 'build', 'icon.ico');
+  return fs.existsSync(iconPath) ? iconPath : undefined;
+}
+
 async function launch() {
   const exe = backendFile();
   if (!fs.existsSync(exe)) throw new Error('Motore PDF non trovato: ' + exe);
@@ -90,6 +97,7 @@ async function launch() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f6f7f5',
+    icon: windowIcon(),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

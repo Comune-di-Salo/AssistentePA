@@ -8,7 +8,10 @@ node_modules/
 dist/
 release/
 web/
-build/
+/build/
+# Risorse grafiche generate durante GitHub Actions
+desktop/build/*.ico
+desktop/build/*.png
 __pycache__/
 *.pyc
 .venv/

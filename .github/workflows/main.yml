@@ -31,6 +31,7 @@ jobs:
             'modern-react/index.html',
             'desktop/package.json',
             'desktop/main.cjs',
+            'desktop/build/generate_icon.py',
             'engine/motore_pdf.py',
             'engine/motore_moduli.py',
             'engine/references/Esenzione DURC.pdf',
@@ -148,13 +149,24 @@ jobs:
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
 
-      - name: 11 - Installa Electron
+      - name: 11 - Genera icona Windows personalizzata
+        run: |
+          python -m pip install "Pillow>=11,<13"
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione Pillow fallita' }
+          python desktop/build/generate_icon.py
+          if ($LASTEXITCODE -ne 0) { throw 'Generazione icona fallita' }
+          if (-not (Test-Path 'desktop/build/icon.ico')) { throw 'Icona ICO mancante' }
+          if (-not (Test-Path 'desktop/build/icon.png')) { throw 'Icona PNG mancante' }
+          python -c "from PIL import Image; im=Image.open('desktop/build/icon.ico'); assert (256,256) in im.info.get('sizes',set()), 'Formato 256x256 non incluso'; print('Icone incluse:',sorted(im.info['sizes']))"
+          if ($LASTEXITCODE -ne 0) { throw 'Icona ICO non valida' }
+
+      - name: 12 - Installa Electron
         working-directory: desktop
         run: |
           npm install --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Installazione Electron fallita' }
 
-      - name: 12 - Crea PDF Suite portatile per Windows
+      - name: 13 - Crea PDF Suite portatile per Windows
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -165,7 +177,7 @@ jobs:
           if ($files.Count -eq 0) { throw 'EXE finale non trovato in release/' }
           $files | Select-Object Name, Length | Format-Table
 
-      - name: 13 - Pubblica il file da scaricare
+      - name: 14 - Pubblica il file da scaricare
         uses: actions/upload-artifact@v4
         with:
           name: PDF-Suite-Windows-Portable

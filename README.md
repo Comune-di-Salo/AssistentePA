@@ -4,11 +4,13 @@ Applicazione locale del Comune di Salò per la divisione di documenti PDF ammini
 
 ## Repository e distribuzione Windows
 
-**Attenzione:** la repository è stata inizialmente creata come `PDF-Suite-Desktop.` (punto finale). In Windows, il percorso di lavoro del runner diventa `D:\a\PDF-Suite-Desktop.\PDF-Suite-Desktop.`, che non è utilizzabile. Prima di eseguire la build, aprire **Settings → General → Repository name** e rinominare la repository in **`PDF-Suite-Desktop`** (senza punto finale).
+La repository usa il nome corretto `PDF-Suite-Desktop`. Per compilare l'eseguibile aggiornato, vai in **Actions → PDF Suite - EXE Windows portatile → Run workflow**. Il workflow e' manuale per evitare compilazioni sovrapposte. A fine compilazione, scarica l'archivio `PDF-Suite-Windows-Portable` dalla sezione **Artifacts** della run riuscita.
 
-Dopo la rinomina, aprire **Actions → Crea EXE Windows portatile → Run workflow**. I sorgenti sono adesso nella radice, come richiesto dal workflow.
+### Icona personalizzata (v0.5.1)
 
-Se la build termina con successo, in **Actions → run riuscita → Artifacts** scaricare `PDF-Suite-Windows-Portable` (ZIP contenente l'EXE portatile).
+L'icona originale verde petrolio riprende l'interfaccia Floot. I sorgenti sono in `desktop/build/icon.svg` e `desktop/build/generate_icon.py`. Durante la build, il generatore crea `desktop/build/icon.ico` (16-256 px) e `icon.png`; Electron Builder incorpora il file ICO nell'EXE, e la finestra usa la stessa icona via `extraResources`. Per rigenerarla in locale: `pip install Pillow` e poi `python desktop/build/generate_icon.py`.
+
+**Importante:** il flag `signAndEditExecutable` ora e' attivo per scrivere icona e metadati sull'EXE, mentre `signExecutable` e' disattivato (nessun certificato di firma incluso). Il file Windows resta non firmato.
 
 ### Struttura
 - `modern-react/` — interfaccia React/TypeScript
@@ -16,7 +18,7 @@ Se la build termina con successo, in **Actions → run riuscita → Artifacts** 
 - `server.py`, `engine/` — backend Python e riconoscimento locale dei documenti
 - `engine/references/` — quattro modelli PDF vuoti necessari al riconoscimento
 - `tests/` — test API e documento sintetico, senza dati personali
-- `.github/workflows/windows-portable.yml` — compilazione Windows via GitHub Actions
+- `.github/workflows/main.yml` — compilazione Windows via GitHub Actions
 
 La compilazione include un backend autonomo PyInstaller: l'utilizzatore non dovrebbe aver bisogno di installare Python o Node. Il risultato va comunque **collaudato su Windows** e autorizzato dall'IT del Comune, se richiesto. L'EXE non è firmato digitalmente.
 
