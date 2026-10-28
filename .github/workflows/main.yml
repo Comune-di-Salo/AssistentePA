@@ -4,6 +4,12 @@ name: PDF Suite - EXE Windows portatile
 # Avvio manuale: evita compilazioni duplicate ad ogni modifica.
 on:
   workflow_dispatch:
+    inputs:
+      app_name:
+        description: 'Nome della app e del file EXE'
+        required: true
+        default: 'PDF Suite'
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +38,7 @@ jobs:
             'desktop/package.json',
             'desktop/main.cjs',
             'desktop/build/generate_icon.py',
+            'desktop/set-app-name.cjs',
             'engine/motore_pdf.py',
             'engine/motore_moduli.py',
             'engine/references/Esenzione DURC.pdf',
@@ -58,6 +65,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Configura il nome dell'app
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+        run: |
+          node desktop/set-app-name.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Nome non valido' }
 
       - name: 5 - Installa le dipendenze Python
         run: |
@@ -111,7 +125,7 @@ jobs:
           $arguments = @(
             '--noconfirm',
             '--clean',
-            '--onefile',
+            '--onedir',
             '--name', 'pdfsuite-backend',
             '--paths', 'engine',
             '--hidden-import', 'motore_moduli',
@@ -122,8 +136,8 @@ jobs:
           )
           & python -m PyInstaller @arguments
           if ($LASTEXITCODE -ne 0) { throw 'PyInstaller non ha completato il backend' }
-          if (-not (Test-Path 'dist/pdfsuite-backend.exe')) {
-            throw 'dist/pdfsuite-backend.exe non generato'
+          if (-not (Test-Path 'dist/pdfsuite-backend/pdfsuite-backend.exe')) {
+            throw 'dist/pdfsuite-backend/pdfsuite-backend.exe non generato'
           }
           Write-Host 'Backend EXE creato.'
 
@@ -131,7 +145,8 @@ jobs:
         run: |
           $env:PDF_SUITE_PORT = '8766'
           $env:PDF_SUITE_NO_BROWSER = '1'
-          $exe = (Resolve-Path 'dist/pdfsuite-backend.exe').Path
+          $exe = (Resolve-Path 'dist/pdfsuite-backend/pdfsuite-backend.exe').Path
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
           $process = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
           try {
             $ready = $false
@@ -144,7 +159,8 @@ jobs:
               if ($process.HasExited) { break }
             }
             if (-not $ready) { throw 'Il backend compilato non si avvia correttamente' }
-            Write-Host 'Backend compilato: test di avvio superato.'
+            $timer.Stop()
+            Write-Host ("Backend disponibile dopo {0:n1} secondi" -f $timer.Elapsed.TotalSeconds)
           } finally {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
@@ -173,14 +189,31 @@ jobs:
         run: |
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Electron Builder ha restituito un errore' }
-          $files = @(Get-ChildItem '../release' -Filter 'PDF-Suite-*-Windows-Portable.exe' -File)
+          $files = @(Get-ChildItem '../release' -Filter '*-Windows-Portable.exe' -File)
           if ($files.Count -eq 0) { throw 'EXE finale non trovato in release/' }
           $files | Select-Object Name, Length | Format-Table
+          if (!(Test-Path '../release/win-unpacked')) { throw 'Cartella win-unpacked non trovata' }
+          $binary = @(Get-ChildItem '../release/win-unpacked' -Filter '*.exe' -File)
+          if ($binary.Count -eq 0) { throw 'Eseguibile cartella veloce mancante' }
+          $config = Get-Content 'package.json' -Raw | ConvertFrom-Json
+          $zipName = $config.productName + '-' + $config.version + '-Windows-Fast.zip'
+          $dest = Join-Path (Resolve-Path '../release').Path $zipName
+          Compress-Archive -Path '../release/win-unpacked/*' -DestinationPath $dest -CompressionLevel Fastest -Force
+          if (!(Test-Path $dest)) { throw 'ZIP versione veloce mancante' }
+          Write-Host "Versione Fast generata: $zipName"
 
       - name: 14 - Pubblica il file da scaricare
         uses: actions/upload-artifact@v4
         with:
           name: PDF-Suite-Windows-Portable
-          path: release/PDF-Suite-*-Windows-Portable.exe
+          path: release/*-Windows-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 15 - Pubblica versione ad avvio rapido
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-Suite-Windows-Fast
+          path: release/*-Windows-Fast.zip
           if-no-files-found: error
           retention-days: 30

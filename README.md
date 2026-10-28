@@ -6,6 +6,16 @@ Applicazione locale del Comune di Salò per la divisione di documenti PDF ammini
 
 La repository usa il nome corretto `PDF-Suite-Desktop`. Per compilare l'eseguibile aggiornato, vai in **Actions → PDF Suite - EXE Windows portatile → Run workflow**. Il workflow e' manuale per evitare compilazioni sovrapposte. A fine compilazione, scarica l'archivio `PDF-Suite-Windows-Portable` dalla sezione **Artifacts** della run riuscita.
 
+### Versione v0.6.0: nome libero e avvio più rapido
+
+Il workflow manuale in Actions ora ha il campo `app_name`: scrivi un nome come `Archivio PDF Salò`, senza caratteri vietati nei percorsi Windows. Il nome scelto compare nel file EXE e nella finestra.
+
+Scarica gli artifact dalla run:
+- **PDF-Suite-Windows-Portable**: un unico file EXE, comodo ma con estrazione all'avvio.
+- **PDF-Suite-Windows-Fast**: ZIP da estrarre una volta sola. Per avviarlo esegui il file EXE nella cartella estratta; **non spostarlo separatamente**, perché ha bisogno delle altre cartelle accanto.
+
+Il backend PyInstaller ora usa `--onedir` per evitare estrazioni ripetute. Una schermata di avvio appare mentre parte il motore. Non è possibile garantire tempi identici su tutti i PC, specialmente con antivirus aziendali.
+
 ### Icona personalizzata (v0.5.1)
 
 L'icona originale verde petrolio riprende l'interfaccia Floot. I sorgenti sono in `desktop/build/icon.svg` e `desktop/build/generate_icon.py`. Durante la build, il generatore crea `desktop/build/icon.ico` (16-256 px) e `icon.png`; Electron Builder incorpora il file ICO nell'EXE, e la finestra usa la stessa icona via `extraResources`. Per rigenerarla in locale: `pip install Pillow` e poi `python desktop/build/generate_icon.py`.

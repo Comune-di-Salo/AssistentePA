@@ -25,8 +25,8 @@ function getFreePort() {
 }
 
 function backendFile() {
-  if (app.isPackaged) return path.join(process.resourcesPath, 'bin', 'pdfsuite-backend.exe');
-  return path.resolve(__dirname, '..', 'dist', 'pdfsuite-backend.exe');
+  if (app.isPackaged) return path.join(process.resourcesPath, 'bin', 'pdfsuite-backend', 'pdfsuite-backend.exe');
+  return path.resolve(__dirname, '..', 'dist', 'pdfsuite-backend', 'pdfsuite-backend.exe');
 }
 
 async function waitForBackend(url, timeoutMs = 90000) {
@@ -87,8 +87,6 @@ async function launch() {
   });
   backend.on('error', err => { if (!shuttingDown) dialog.showErrorBox('Errore PDF Suite', String(err)); });
   backend.on('exit', () => { if (!shuttingDown) app.quit(); });
-  await waitForBackend(base);
-
   win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -97,6 +95,7 @@ async function launch() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f6f7f5',
+    title: app.getName(),
     icon: windowIcon(),
     webPreferences: {
       nodeIntegration: false,
@@ -107,6 +106,10 @@ async function launch() {
     }
   });
   win.once('ready-to-show', () => win && win.show());
+  win.webContents.on('page-title-updated', event => {
+    event.preventDefault();
+    if (win && !win.isDestroyed()) win.setTitle(app.getName());
+  });
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   win.webContents.on('will-navigate', (event, destination) => {
     try {
@@ -114,7 +117,22 @@ async function launch() {
       if (u.origin !== allowedURL.origin) event.preventDefault();
     } catch (_) { event.preventDefault(); }
   });
+  // La schermata di caricamento appare senza attendere il backend Python.
+  const splash = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><style>
+  body{margin:0;background:#f6f7f5;color:#182b35;min-height:100vh;display:grid;place-items:center;
+  font-family:Segoe UI,Arial,sans-serif}main{text-align:center;max-width:350px}
+  .icon{background:#147b73;color:#fff;border-radius:22px;width:80px;height:80px;margin:0 auto 20px;
+  display:grid;place-items:center;font-size:37px}h1{font-size:23px;margin:12px 0}
+  p{color:#677d73;font-size:14px}.track{background:#d8e9dd;border-radius:9px;height:5px;overflow:hidden;margin-top:25px}
+  .bar{background:#147b73;width:40%;height:100%;animation:move 1.4s ease-in-out infinite alternate}
+  @keyframes move{from{transform:translateX(0)}to{transform:translateX(150%)}}
+  </style></head><body><main><div class="icon">▤</div><h1>Avvio applicazione</h1>
+  <p>Preparazione del motore PDF locale…</p><div class="track"><div class="bar"></div></div>
+  </main></body></html>`;
+  await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
+  await waitForBackend(base);
   await win.loadURL(base);
+  win.setTitle(app.getName());
 }
 
 if (!app.requestSingleInstanceLock()) {
