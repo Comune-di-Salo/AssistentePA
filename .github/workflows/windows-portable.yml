@@ -25,7 +25,7 @@ jobs:
       - name: Verifica sorgenti caricati
         run: |
           foreach ($p in @('server.py','requirements.txt','modern-react/package.json','desktop/package.json','engine/motore_moduli.py','engine/motore_pdf.py')) {
-            if (!(Test-Path $p)) { throw "Manca $p: caricare il pacchetto completo prima della build." }
+            if (!(Test-Path $p)) { throw "Manca ${p}: caricare il pacchetto completo prima della build." }
           }
           if (!(Test-Path 'engine/references/Esenzione DURC.pdf')) {
             throw 'Mancano i quattro modelli PDF vuoti in engine/references.'
