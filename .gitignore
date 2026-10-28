@@ -1,0 +1,19 @@
+# Evita di aggiungere accidentalmente PDF di pratiche reali
+*.pdf
+!engine/references/*.pdf
+!tests/fixtures/*.pdf
+
+# Risultati e cartelle di build
+node_modules/
+dist/
+release/
+web/
+build/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+*.exe
+*.zip

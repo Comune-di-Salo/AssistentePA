@@ -1,19 +1,27 @@
 # PDF Suite Desktop
 
-Progetto **privato** dell'account GitHub Comune di Salò (`Comunesalo`).
-Applicazione per divisione locale di PDF amministrativi e avvisi pagoPA.
+Applicazione locale del Comune di Salò per la divisione di documenti PDF amministrativi e avvisi pagoPA.
 
-## Stato
-- Repository e workflow Windows predisposti.
-- **Sorgenti e modelli PDF ancora da caricare:** il workflow non può generare l'EXE prima del caricamento del pacchetto applicativo.
-- EXE non ancora compilato né testato su Windows.
+## Repository e distribuzione Windows
 
-## Caricamento del pacchetto
-Caricare nella **radice** del repository il contenuto (non il file ZIP chiuso) del pacchetto `PDF_Suite_GitHub_Desktop_PRONTO_PER_REPOSITORY.zip` ottenuto in ChatGPT. Devono essere presenti `server.py`, `requirements.txt`, `engine/`, `modern-react/`, `desktop/` e `tests/` oltre alla cartella `.github/workflows/`. Usare solo i modelli vuoti e il PDF sintetico inclusi, **mai documenti comunali compilati**.
+**Attenzione:** la repository è stata inizialmente creata come `PDF-Suite-Desktop.` (punto finale). In Windows, il percorso di lavoro del runner diventa `D:\a\PDF-Suite-Desktop.\PDF-Suite-Desktop.`, che non è utilizzabile. Prima di eseguire la build, aprire **Settings → General → Repository name** e rinominare la repository in **`PDF-Suite-Desktop`** (senza punto finale).
 
-Si può effettuare il caricamento con Git/GitHub CLI autenticati come **Comunesalo**, o tramite l'interfaccia web GitHub (Add file → Upload files). Conservare il repository privato; verificare le licenze prima di una eventuale pubblicazione.
+Dopo la rinomina, aprire **Actions → Crea EXE Windows portatile → Run workflow**. I sorgenti sono adesso nella radice, come richiesto dal workflow.
 
-## Scaricare l'eseguibile
-Dopo che tutti i sorgenti sono stati caricati, la build parte con il push su `main`. Vai in **Actions → Crea EXE Windows portatile → esecuzione riuscita → Artifacts → PDF-Suite-Windows-Portable**. Per pubblicare l'EXE in **Releases**, creare il tag `v0.5.0` dopo il primo collaudo.
+Se la build termina con successo, in **Actions → run riuscita → Artifacts** scaricare `PDF-Suite-Windows-Portable` (ZIP contenente l'EXE portatile).
 
-L'EXE è previsto come portatile per Windows x64, senza installazione di Python o Node sul PC finale, ma non è firmato digitalmente: potrebbe richiedere il consenso dell'IT del Comune. Le firme digitali dei PDF originali non sono necessariamente preservate dopo la suddivisione.
+### Struttura
+- `modern-react/` — interfaccia React/TypeScript
+- `desktop/` — wrapper Electron e configurazione dell'eseguibile Windows
+- `server.py`, `engine/` — backend Python e riconoscimento locale dei documenti
+- `engine/references/` — quattro modelli PDF vuoti necessari al riconoscimento
+- `tests/` — test API e documento sintetico, senza dati personali
+- `.github/workflows/windows-portable.yml` — compilazione Windows via GitHub Actions
+
+La compilazione include un backend autonomo PyInstaller: l'utilizzatore non dovrebbe aver bisogno di installare Python o Node. Il risultato va comunque **collaudato su Windows** e autorizzato dall'IT del Comune, se richiesto. L'EXE non è firmato digitalmente.
+
+### Riservatezza
+La repository deve restare **privata**. Non caricare PDF compilati contenenti dati personali, codici fiscali, firme o contratti di terzi. I quattro modelli in `engine/references/` devono rimanere i soli riferimenti reali presenti nel repository; i documenti di prova in `tests/fixtures/` devono essere sintetici.
+
+### Documenti firmati
+L'estrazione di pagine PDF può invalidare firme digitali: conservare sempre il file originale e verificarne la validità prima dell'uso amministrativo.
