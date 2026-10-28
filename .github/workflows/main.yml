@@ -1,0 +1,174 @@
+
+name: PDF Suite - EXE Windows portatile
+
+# Avvio manuale: evita compilazioni duplicate ad ogni modifica.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-portable:
+    runs-on: windows-2025
+    timeout-minutes: 60
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: 1 - Scarica i sorgenti dalla repository
+        uses: actions/checkout@v4
+
+      - name: 2 - Controlla i file necessari
+        run: |
+          Write-Host "Cartella di lavoro: $((Get-Location).Path)"
+          $required = @(
+            'server.py',
+            'requirements.txt',
+            'modern-react/package.json',
+            'modern-react/index.html',
+            'desktop/package.json',
+            'desktop/main.cjs',
+            'engine/motore_pdf.py',
+            'engine/motore_moduli.py',
+            'engine/references/Esenzione DURC.pdf',
+            'engine/references/Dichiarazione requisiti.pdf',
+            'engine/references/Conto corrente dedicato.pdf',
+            'engine/references/Comunicazione CCNL.pdf',
+            'tests/test_api.py',
+            'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "File mancante: ${file}"
+            }
+            Write-Host "OK: ${file}"
+          }
+
+      - name: 3 - Installa Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+
+      - name: 4 - Installa Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 5 - Installa le dipendenze Python
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento pip fallito' }
+          python -m pip install -r requirements.txt 'pyinstaller>=6.10,<7'
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione dipendenze Python fallita' }
+
+      - name: 6 - Compila l'interfaccia React
+        working-directory: modern-react
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione React fallita' }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Compilazione React fallita' }
+
+      - name: 7 - Copia l'interfaccia nel backend
+        run: |
+          if (Test-Path 'web') { Remove-Item 'web' -Recurse -Force }
+          Copy-Item 'modern-react/dist' 'web' -Recurse
+          if (-not (Test-Path 'web/index.html')) {
+            throw 'File web/index.html non trovato dopo la compilazione React'
+          }
+          Write-Host 'Frontend pronto.'
+
+      - name: 8 - Esegui i test PDF locali
+        run: |
+          $env:PDF_SUITE_PORT = '8765'
+          $env:PDF_SUITE_NO_BROWSER = '1'
+          $process = Start-Process -FilePath 'python' -ArgumentList 'server.py' -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $result = Invoke-RestMethod 'http://127.0.0.1:8765/api/health' -TimeoutSec 2
+                if ($result.ready) { $ready = $true; break }
+              } catch { }
+              if ($process.HasExited) { break }
+            }
+            if (-not $ready) { throw 'Server PDF locale non disponibile per i test' }
+            python tests/test_api.py
+            if ($LASTEXITCODE -ne 0) { throw 'Test API PDF falliti' }
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: 9 - Genera il motore Python EXE
+        run: |
+          Write-Host 'Avvio PyInstaller: questa operazione include OpenCV, NumPy e PyMuPDF.'
+          $arguments = @(
+            '--noconfirm',
+            '--clean',
+            '--onefile',
+            '--name', 'pdfsuite-backend',
+            '--paths', 'engine',
+            '--hidden-import', 'motore_moduli',
+            '--hidden-import', 'motore_pdf',
+            '--add-data', 'engine;engine',
+            '--add-data', 'web;web',
+            'server.py'
+          )
+          & python -m PyInstaller @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller non ha completato il backend' }
+          if (-not (Test-Path 'dist/pdfsuite-backend.exe')) {
+            throw 'dist/pdfsuite-backend.exe non generato'
+          }
+          Write-Host 'Backend EXE creato.'
+
+      - name: 10 - Verifica il backend compilato
+        run: |
+          $env:PDF_SUITE_PORT = '8766'
+          $env:PDF_SUITE_NO_BROWSER = '1'
+          $exe = (Resolve-Path 'dist/pdfsuite-backend.exe').Path
+          $process = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $result = Invoke-RestMethod 'http://127.0.0.1:8766/api/health' -TimeoutSec 2
+                if ($result.ready) { $ready = $true; break }
+              } catch { }
+              if ($process.HasExited) { break }
+            }
+            if (-not $ready) { throw 'Il backend compilato non si avvia correttamente' }
+            Write-Host 'Backend compilato: test di avvio superato.'
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: 11 - Installa Electron
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione Electron fallita' }
+
+      - name: 12 - Crea PDF Suite portatile per Windows
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Electron Builder ha restituito un errore' }
+          $files = @(Get-ChildItem '../release' -Filter 'PDF-Suite-*-Windows-Portable.exe' -File)
+          if ($files.Count -eq 0) { throw 'EXE finale non trovato in release/' }
+          $files | Select-Object Name, Length | Format-Table
+
+      - name: 13 - Pubblica il file da scaricare
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-Suite-Windows-Portable
+          path: release/PDF-Suite-*-Windows-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
