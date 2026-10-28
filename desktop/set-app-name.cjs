@@ -4,7 +4,7 @@ const path = require('node:path');
 const file = path.join(__dirname, 'package.json');
 const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
 const name = (process.env.APP_NAME || 'PDF Suite').trim().replace(/\s+/g, ' ');
-if (!name || name.length > 55 || /[<>:"/\\|?*\x00-\x1F]/.test(name)
+if (!name || name.length > 55 || /[<>:"\\\\|?*\x00-\x1F]/.test(name) || name.includes('/')
     || /[. ]$/.test(name) || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name)) {
   throw new Error('Nome applicazione non valido per Windows.');
 }
