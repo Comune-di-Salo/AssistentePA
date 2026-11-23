@@ -4,6 +4,8 @@ import "./style.css";
 // Il componente e' React; la distribuzione Electron finale usera' una versione React supportata.
 import * as React from "react";
 import {createRoot} from "react-dom/client";
+import {PDFTools} from "./PDFTools";
+import type {PDFTool} from "./PDFTools";
 
 type Group = {
   id: string;
@@ -19,7 +21,7 @@ type Group = {
   cf: string;
 };
 type Mode = 'moduli' | 'pagopa' | 'manuale';
-type Screen = 'home' | 'upload' | 'review' | 'settings' | 'help';
+type Screen = 'home' | 'upload' | 'review' | 'settings' | 'help' | 'tools';
 
 const glyphs: Record<string,string> = {
   home:'M3 10 12 3l9 7v10H3V10z M9 20v-7h6v7',
@@ -45,7 +47,9 @@ const glyphs: Record<string,string> = {
   refresh:'M20 11a8 8 0 1 0-2 6 M20 4v7h-7',
   folder:'M3 5h7l2 3h9v12H3z',
   menu:'M4 6h16 M4 12h16 M4 18h16',
-  lock:'M6 11h12v10H6z M8 11V7a4 4 0 0 1 8 0v4'
+  lock:'M6 11h12v10H6z M8 11V7a4 4 0 0 1 8 0v4',
+  archive:'M3 4h18v5H3z M5 9v12h14V9 M9 13h6',
+  redact:'M4 4h16v16H4z M7 10h10 M7 14h7 M7 18h10'
 };
 function Icon({name,size=18}: {name:string,size?:number}) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]||glyphs.files}/></svg>;
@@ -78,11 +82,12 @@ function contiguousFirstGap(gaps:number[]){if(!gaps.length)return null;let end=g
 async function jsonFetch(url:string,options?:RequestInit) {
   const r=await fetch(url,options);const body=await r.json().catch(()=>({error:'Risposta non valida'}));if(!r.ok)throw Error(body.error||'Errore del server locale');return body;
 }
-const seedState={screen:'home' as Screen,mode:'moduli' as Mode,filename:'',fileMeta:null,groups:[] as Group[],original:[] as Group[],history:[] as Group[][],selected:'',page:1,version:0,busy:false,error:'',notice:'',identityOpen:'',newName:'Nuovo_documento',showAdd:false,full:false,exportOpen:false,csv:true};
+const seedState={screen:'home' as Screen,mode:'moduli' as Mode,tool:'redact' as PDFTool,filename:'',fileMeta:null,groups:[] as Group[],original:[] as Group[],history:[] as Group[][],selected:'',page:1,version:0,busy:false,error:'',notice:'',identityOpen:'',newName:'Nuovo_documento',showAdd:false,full:false,exportOpen:false,csv:true};
 class PDFSuiteApp extends React.Component<{},typeof seedState> {
   fileInput:any;
   constructor(props:any){super(props);this.state={...seedState};this.fileInput={current:null};}
   switchMode=(mode:Mode)=>this.setState({...seedState,mode,screen:'upload',version:this.state.version+1});
+  openTool=(tool:PDFTool)=>this.setState({...seedState,tool,screen:'tools',version:this.state.version+1});
   goHome=()=>this.setState({screen:'home',notice:'',full:false});
   async receiveFile(file:File|null){if(!file)return;this.setState({busy:true,error:'',notice:''});try{
     const array=await file.arrayBuffer();const response=await jsonFetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/pdf','X-Pdf-Name':encodeURIComponent(file.name)},body:array});
@@ -116,7 +121,7 @@ class PDFSuiteApp extends React.Component<{},typeof seedState> {
     if(this.state.groups.some(g=>sanitizeName(g.name).toLowerCase()===name.toLowerCase())){this.setState({error:'Esiste già un documento con questo nome.'});return}
     const g:Group={id:'new'+Date.now(),label:'Altro documento',name,start:gap.start,end:gap.end,recognized:false,review:true,note:'Gruppo aggiunto manualmente.',first:'',last:'',cf:''};
     const groups=this.state.groups.concat([g]).sort((a,b)=>Number(a.start)-Number(b.start));
-    this.setState({groups,history:this.state.history.concat([JSON.parse(JSON.stringify(this.state.groups))]).slice(-30),showAdd:false,selected:g.id,page:g.start,notice:`Creato nuovo documento: pagine ${gap.start}-${gap.end}.`,newName:'Nuovo_documento',error:''});
+    this.setState({groups,history:this.state.history.concat([JSON.parse(JSON.stringify(this.state.groups))]).slice(-30),showAdd:false,selected:g.id,page:Number(g.start),notice:`Creato nuovo documento: pagine ${gap.start}–${gap.end}.`,newName:'Nuovo_documento',error:''});
   };
   page=(step:number)=>{const page=Math.min(this.state.fileMeta?.pages||1,Math.max(1,this.state.page+step));const selected=this.audit().owns[page-1]?.[0]?.id||this.state.selected;this.setState({page,selected})};
   navigatePage=(page:number)=>{const selected=this.audit().owns[page-1]?.[0]?.id||this.state.selected;this.setState({page,selected})};
@@ -131,12 +136,17 @@ class PDFSuiteApp extends React.Component<{},typeof seedState> {
   renderRail(){const mode=this.state.mode,screen=this.state.screen;
     return <aside className="rail">
       <button className={screen==='home'?'active':''} title="Panoramica" onClick={this.goHome}><Icon name="home" size={22}/><span>Home</span></button>
-      <button className={screen!=='home'&&mode==='moduli'?'active':''} title="Moduli amministrativi" onClick={()=>this.switchMode('moduli')}><Icon name="files" size={22}/><span>Moduli</span></button>
-      <button className={screen!=='home'&&mode==='pagopa'?'active':''} title="Avvisi pagoPA" onClick={()=>this.switchMode('pagopa')}><Icon name="users" size={22}/><span>pagoPA</span></button>
-      <button className={screen!=='home'&&mode==='manuale'?'active':''} title="Divisione manuale" onClick={()=>this.switchMode('manuale')}><Icon name="scissors" size={22}/><span>Manuale</span></button>
+      <button className={screen==='tools'&&this.state.tool==='redact'?'active':''} title="Oscura dati" onClick={()=>this.openTool('redact')}><Icon name="redact" size={22}/><span>Oscura</span></button>
+      <button className={screen==='tools'&&this.state.tool==='pdfa'?'active':''} title="Converti in PDF/A" onClick={()=>this.openTool('pdfa')}><Icon name="archive" size={22}/><span>PDF/A</span></button>
+      <button className={['upload','review'].includes(screen)&&mode==='moduli'?'active':''} title="Moduli amministrativi" onClick={()=>this.switchMode('moduli')}><Icon name="files" size={22}/><span>Moduli</span></button>
+      <button className={['upload','review'].includes(screen)&&mode==='pagopa'?'active':''} title="Avvisi pagoPA" onClick={()=>this.switchMode('pagopa')}><Icon name="users" size={22}/><span>pagoPA</span></button>
+      <button className={['upload','review'].includes(screen)&&mode==='manuale'?'active':''} title="Divisione manuale" onClick={()=>this.switchMode('manuale')}><Icon name="scissors" size={22}/><span>Manuale</span></button>
       <div className="railBottom"><button className={screen==='settings'?'active':''} title="Impostazioni" onClick={()=>this.route('settings')}><Icon name="settings" size={22}/></button><button className={screen==='help'?'active':''} title="Guida" onClick={()=>this.route('help')}><Icon name="help" size={22}/></button></div>
     </aside>}
-  renderHome(){return <div className="home-screen"><div className="hero"><div className="eyebrow">STRUMENTI DOCUMENTALI · WORKSPACE LOCALE</div><h1>Dividi i tuoi PDF.<br/><em>Semplicemente.</em></h1><p>Un unico spazio per riconoscere i documenti, correggere i gruppi di pagine e produrre PDF separati.</p></div><div className="modeTiles">
+  renderHome(){return <div className="home-screen"><div className="hero"><div className="eyebrow">STRUMENTI DOCUMENTALI · WORKSPACE LOCALE</div><h1>Tutti i tuoi PDF.<br/><em>Un solo spazio.</em></h1><p>Proteggi i dati personali, prepara PDF/A per l'archiviazione oppure riconosci e suddividi automaticamente i documenti amministrativi.</p></div><div className="featuredTools">
+      <button className="featuredTool redact" onClick={()=>this.openTool('redact')}><span className="featuredIcon"><Icon name="redact" size={26}/></span><span><small>PRIVACY · NUOVO</small><strong>Oscura dati sensibili</strong><p>Seleziona e rimuovi definitivamente dati, firme e informazioni riservate. Puoi esportare direttamente in PDF/A.</p><em>Apri strumento →</em></span></button>
+      <button className="featuredTool pdfa" onClick={()=>this.openTool('pdfa')}><span className="featuredIcon"><Icon name="archive" size={26}/></span><span><small>ARCHIVIAZIONE · NUOVO</small><strong>Converti in PDF/A-2b</strong><p>Prepara i PDF per la conservazione documentale senza cambiare le dimensioni delle pagine.</p><em>Apri strumento →</em></span></button>
+    </div><h2 className="home-subtitle">Divisione e riconoscimento</h2><div className="modeTiles">
       {[{mode:'moduli',icon:'files',name:'Moduli amministrativi',desc:'Riconosce i quattro modelli del Comune anche all’interno di scansioni.'},{mode:'pagopa',icon:'users',name:'Avvisi pagoPA',desc:'Riconosce i destinatari, divide e rinomina i singoli avvisi.'},{mode:'manuale',icon:'scissors',name:'Divisione manuale',desc:'Imposta liberamente gli intervalli dei documenti.'}].map(t=><button key={t.mode} className="modeTile" onClick={()=>this.switchMode(t.mode as Mode)}><span className="modeIcon"><Icon name={t.icon} size={25}/></span><strong>{t.name}</strong><p>{t.desc}</p><span className="openLink">Apri strumento <Icon name="right" size={15}/></span></button>)}
     </div><div className="homeBottom"><Icon name="shield" size={18}/> I documenti vengono elaborati esclusivamente sul computer, senza servizi AI o cloud.</div></div>}
   stepBar(){return <div className="stepBar"><span className="done">01 Carica</span><b>›</b><span className={this.state.screen==='upload'?'':'done'}>02 Analizza</span><b>›</b><span className={this.state.screen==='review'?'done':''}>03 Controlla</span><b>›</b><span>04 Esporta</span></div>}
@@ -170,7 +180,8 @@ class PDFSuiteApp extends React.Component<{},typeof seedState> {
     return <div className="dialogBackdrop" onMouseDown={e=>{if(e.target===e.currentTarget)this.setState({exportOpen:false})}}><div className="dialog" role="dialog" aria-modal="true" aria-labelledby="exportDialogTitle"><div className="dialogTop"><div><div className="eyebrow">ULTIMO PASSAGGIO</div><h2 id="exportDialogTitle">Esporta documenti</h2></div><button className="squareBtn" onClick={()=>this.setState({exportOpen:false})}><Icon name="close"/></button></div><p>Verrà creato un archivio ZIP locale contenente i PDF separati. Il documento sorgente rimane invariato.</p><div className="exportList">{this.state.groups.map(g=><div key={g.id}><span>{sanitizeName(g.name)}.pdf</span><b>{g.start}–{g.end}</b></div>)}</div><label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e=>this.setState({csv:e.target.checked})}/> Includi indice CSV dei documenti</label>{warningCount>0&&<div className="exportWarning"><Icon name="warn" size={18}/> Sono presenti {warningCount} avvisi su nome e codice fiscale. Controlla i dati prima dell'uso amministrativo.</div>}<div className="securityNote"><Icon name="lock" size={16}/> La suddivisione può invalidare eventuali firme digitali: conserva sempre l'originale.</div><div className="dialogActions"><button className="btn light" onClick={()=>this.setState({exportOpen:false})}>Indietro</button><button className="btn primary" disabled={this.state.busy} onClick={this.export}><Icon name="down" size={16}/>{this.state.busy?'Generazione…':'Genera ZIP'}</button></div></div></div>}
   renderFull(){if(!this.state.full)return null;return <div className="fullPreview"><div className="fullPreviewTop"><div><strong>{this.current()?.label||'Documento'}</strong><span>Pagina {this.state.page} di {this.state.fileMeta?.pages}</span></div><div><button className="btn light" disabled={this.state.page<=1} onClick={()=>this.page(-1)}><Icon name="left"/> Precedente</button><button className="btn light" disabled={this.state.page>=(this.state.fileMeta?.pages||1)} onClick={()=>this.page(1)}>Successiva <Icon name="right"/></button><button className="btn light" onClick={()=>this.setState({full:false})}><Icon name="close"/> Chiudi</button></div></div><div className="fullImage"><img src={'/api/page/'+this.state.page+'?rev='+this.state.version} alt="Anteprima PDF ingrandita"/></div></div>}
   renderSettings(){return <div className="secondaryPage"><div className="eyebrow">PERSONALIZZAZIONE</div><h1>Impostazioni</h1><div className="secondaryCard"><h2>Esportazione locale</h2><label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e=>this.setState({csv:e.target.checked})}/> Includi indice CSV nell'archivio ZIP</label><p>Le impostazioni e le modifiche non vengono salvate online. La prova mantiene un solo PDF per volta sul computer.</p><button className="btn light" onClick={()=>this.route(this.state.fileMeta&&this.state.groups.length?'review':'home')}>Indietro</button></div></div>}
-  renderHelp(){return <div className="secondaryPage"><div className="eyebrow">ASSISTENZA</div><h1>Guida rapida</h1><div className="secondaryCard"><h2>Come usare PDF Suite</h2><p>1. Scegli una modalità e carica un PDF. 2. Premi «Analizza documento». 3. Controlla l'elenco e correggi i range. 4. Usa «Elimina» per liberare pagine, quindi «Aggiungi documento». 5. Apri «Verifica dati» quando ci sono nome e codice fiscale. 6. Premi «Esporta» nella barra superiore.</p><p>Il riconoscimento automatico dei moduli è specializzato sui quattro modelli forniti. L'app segnala i gruppi incerti, non elimina mai pagine in automatico e non certifica la corrispondenza anagrafica.</p><button className="btn light" onClick={()=>this.route(this.state.fileMeta&&this.state.groups.length?'review':'home')}>Torna indietro</button></div></div>}
-  render(){const {screen,notice,error,busy}=this.state;return <div className="appFrame"><header className="appHeader"><div className="brand"><span className="brandIcon"><Icon name="files" size={21}/></span><span className="brandText"><strong>PDF<span>smart</span></strong><small>DOCUMENT WORKSPACE</small></span></div><span className="privacy"><Icon name="shield" size={15}/> Elaborazione locale</span></header><div className="appBody">{this.renderRail()}<main className="main">{screen==='home'?this.renderHome():screen==='upload'?this.renderUpload():screen==='review'?this.renderReview():screen==='settings'?this.renderSettings():this.renderHelp()}{(error||notice)&&<div className={'notice '+(error?'error':'')} role="status">{error?<Icon name="warn" size={18}/>:<Icon name={busy?'refresh':'check'} size={18}/>}<span>{error||notice}</span><button title="Chiudi messaggio" onClick={()=>this.setState({notice:'',error:''})}><Icon name="close" size={16}/></button></div>}</main></div>{this.renderExport()}{this.renderFull()}</div>}
+  renderHelp(){return <div className="secondaryPage"><div className="eyebrow">ASSISTENZA</div><h1>Guida rapida</h1><div className="secondaryCard"><h2>Oscura dati e PDF/A</h2><p>Per oscurare, scegli «Oscura» dalla barra laterale, carica un PDF e disegna un rettangolo sopra ciascuna informazione sensibile. Controlla tutte le pagine prima di esportare. Se vuoi anche il formato di archiviazione, attiva «Converti anche in PDF/A-2b».</p><p>Per convertire senza oscurare, apri «PDF/A» e carica il file. Il controllo integrato è preliminare: la conformità ISO completa richiede un validatore indipendente. Elaborare un documento firmato digitalmente può invalidarne la firma.</p><h2>Divisione PDF</h2><p>1. Scegli la modalità e carica il PDF. 2. Premi «Analizza documento». 3. Controlla e correggi i gruppi. 4. Usa «Elimina» e «Aggiungi documento» per sistemare gli intervalli. 5. Premi «Esporta».</p><button className="btn light" onClick={this.goHome}>Torna alla panoramica</button></div></div>}
+  render(){const {screen,notice,error,busy}=this.state;return <div className="appFrame"><header className="appHeader"><div className="brand"><span className="brandIcon"><Icon name="files" size={21}/></span><span className="brandText"><strong>PDF<span>smart</span></strong><small>DOCUMENT WORKSPACE</small></span></div><span className="privacy"><Icon name="shield" size={15}/> Elaborazione locale</span></header><div className="appBody">{this.renderRail()}<main className="main">{screen==='home'?this.renderHome():screen==='tools'?<PDFTools key={this.state.tool} tool={this.state.tool} onBack={this.goHome}/>:screen==='upload'?this.renderUpload():screen==='review'?this.renderReview():screen==='settings'?this.renderSettings():this.renderHelp()}{(error||notice)&&<div className={'notice '+(error?'error':'')} role="status">{error?<Icon name="warn" size={18}/>:<Icon name={busy?'refresh':'check'} size={18}/>}<span>{error||notice}</span><button title="Chiudi messaggio" onClick={()=>this.setState({notice:'',error:''})}><Icon name="close" size={16}/></button></div>}</main></div>{this.renderExport()}{this.renderFull()}</div>}
 }
 createRoot(document.getElementById('root')!).render(<PDFSuiteApp/>);
+

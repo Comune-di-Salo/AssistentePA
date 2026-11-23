@@ -29,6 +29,7 @@ ENGINE = BASE / "engine"
 sys.path.insert(0, str(ENGINE))
 import motore_moduli
 import motore_pdf
+from document_tools import convert_pdfa, redact_pdf
 
 MAX_SIZE = 80 * 1024 * 1024
 CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "Conto corrente dedicato", "Comunicazione CCNL"]
@@ -252,6 +253,31 @@ class Handler(SimpleHTTPRequestHandler):
                                 archive.writestr("indice_documenti.csv", "\ufeff" + stream.getvalue())
                 self.respond(200, b.getvalue(), "application/zip", "PDF_Suite_Documenti.zip")
                 return
+            if path == "/api/redact":
+                data = json.loads(self.request_body())
+                with self.server.lock:
+                    source = self.get_doc()
+                    result = redact_pdf(source, data.get("boxes"))
+                    if data.get("pdfa") is True:
+                        with tempfile.TemporaryDirectory(prefix="redact_pdfa_", dir=self.server.tmp.name) as temp:
+                            intermediate = Path(temp) / "documento_oscurato.pdf"
+                            intermediate.write_bytes(result)
+                            result, report = convert_pdfa(intermediate)
+                            if not report["preflight"]:
+                                raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
+                name = "Documento_Oscurato_PDF-A-2b.pdf" if data.get("pdfa") is True else "Documento_Oscurato.pdf"
+                self.respond(200, result, "application/pdf", name)
+                return
+            if path == "/api/pdfa":
+                # Il contenuto della richiesta è JSON e non contiene dati personali.
+                self.request_body()
+                with self.server.lock:
+                    source = self.get_doc()
+                    result, report = convert_pdfa(source)
+                if not report["preflight"]:
+                    raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
+                self.respond(200, result, "application/pdf", "Documento_PDF-A-2b.pdf")
+                return
             self.fail("Funzione non disponibile", 404)
         except Exception as exc:
             if os.getenv("PDF_SUITE_DEBUG") == "1":
@@ -284,3 +310,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

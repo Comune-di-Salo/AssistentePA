@@ -68,6 +68,11 @@ async function launch() {
   const port = await getFreePort();
   const base = 'http://127.0.0.1:' + port;
   const allowedURL = new URL(base);
+  const gsRoot = app.isPackaged
+    ? path.join(process.resourcesPath, 'ghostscript')
+    : path.resolve(__dirname, '..', 'dist', 'ghostscript');
+  const gsBin = path.join(gsRoot, 'bin', 'gswin64c.exe');
+  const gsIcc = path.join(gsRoot, 'iccprofiles', 'srgb.icc');
 
   // Associa il token a tutte le chiamate API, comprese le miniature <img>.
   session.defaultSession.webRequest.onBeforeSendHeaders({urls: [base + '/*']}, (details, callback) => {
@@ -80,7 +85,9 @@ async function launch() {
       ...process.env,
       PDF_SUITE_PORT: String(port),
       PDF_SUITE_NO_BROWSER: '1',
-      PDF_SUITE_AUTH_TOKEN: token
+      PDF_SUITE_AUTH_TOKEN: token,
+      ...(fs.existsSync(gsBin) ? { PDF_SUITE_GS_BIN: gsBin } : {}),
+      ...(fs.existsSync(gsIcc) ? { PDF_SUITE_GS_ICC: gsIcc } : {})
     },
     windowsHide: true,
     stdio: 'ignore'
@@ -146,3 +153,4 @@ if (!app.requestSingleInstanceLock()) {
 }
 app.on('before-quit', stopBackend);
 app.on('window-all-closed', () => app.quit());
+

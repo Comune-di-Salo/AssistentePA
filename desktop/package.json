@@ -1,8 +1,8 @@
 {
   "name": "pdf-suite-desktop",
   "productName": "PDF Suite",
-  "version": "0.6.0",
-  "description": "PDF Suite: suddivisione locale dei documenti amministrativi e degli avvisi pagoPA",
+  "version": "0.7.0",
+  "description": "PDF Suite: oscuramento definitivo, conversione PDF/A-2b e gestione locale dei documenti",
   "author": "PDF Suite contributors",
   "private": true,
   "main": "main.cjs",
@@ -33,6 +33,10 @@
       {
         "from": "build/icon.ico",
         "to": "icon.ico"
+      },
+      {
+        "from": "../dist/ghostscript",
+        "to": "ghostscript"
       }
     ],
     "win": {
@@ -51,3 +55,4 @@
     }
   }
 }
+

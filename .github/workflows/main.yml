@@ -41,11 +41,16 @@ jobs:
             'desktop/set-app-name.cjs',
             'engine/motore_pdf.py',
             'engine/motore_moduli.py',
+            'engine/document_tools.py',
+            'modern-react/src/PDFTools.tsx',
+            'modern-react/src/tools.css',
             'engine/references/Esenzione DURC.pdf',
             'engine/references/Dichiarazione requisiti.pdf',
             'engine/references/Conto corrente dedicato.pdf',
             'engine/references/Comunicazione CCNL.pdf',
             'tests/test_api.py',
+            'tests/test_document_tools.py',
+            'tests/test_api_tools.py',
             'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
           )
           foreach ($file in $required) {
@@ -87,6 +92,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installazione React fallita' }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Compilazione React fallita' }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { throw 'Controllo TypeScript fallito' }
+
+      - name: 6b - Prepara Ghostscript per PDF/A offline
+        run: |
+          $installedRoot = Join-Path $env:ProgramFiles 'gs'
+          if (-not (Test-Path $installedRoot)) {
+            choco install ghostscript --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installazione Ghostscript fallita' }
+          }
+          $versions = @(Get-ChildItem $installedRoot -Directory | Where-Object {
+            Test-Path (Join-Path $_.FullName 'bin/gswin64c.exe')
+          } | Sort-Object Name -Descending)
+          if ($versions.Count -eq 0) { throw 'Ghostscript x64 non trovato' }
+          $root = $versions[0].FullName
+          New-Item -Path 'dist' -ItemType Directory -Force | Out-Null
+          $destination = Join-Path (Resolve-Path 'dist').Path 'ghostscript'
+          Copy-Item -LiteralPath $root -Destination $destination -Recurse -Force
+          $bin = Join-Path $destination 'bin/gswin64c.exe'
+          $icc = Join-Path $destination 'iccprofiles/srgb.icc'
+          if (-not (Test-Path $bin)) { throw 'Binario Ghostscript non copiato' }
+          if (-not (Test-Path $icc)) { throw 'Profilo sRGB per PDF/A non trovato nel pacchetto' }
+          "PDF_SUITE_GS_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PDF_SUITE_GS_ICC=$icc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host 'Ghostscript incluso offline nella distribuzione.'
+          & $bin -version
+          if ($LASTEXITCODE -ne 0) { throw 'Ghostscript non eseguibile' }
 
       - name: 7 - Copia l'interfaccia nel backend
         run: |
@@ -115,9 +147,13 @@ jobs:
             if (-not $ready) { throw 'Server PDF locale non disponibile per i test' }
             python tests/test_api.py
             if ($LASTEXITCODE -ne 0) { throw 'Test API PDF falliti' }
+            python tests/test_api_tools.py
+            if ($LASTEXITCODE -ne 0) { throw 'Test API oscuramento e PDF/A falliti' }
           } finally {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
+          python tests/test_document_tools.py
+          if ($LASTEXITCODE -ne 0) { throw 'Test motore oscuramento e PDF/A falliti' }
 
       - name: 9 - Genera il motore Python EXE
         run: |
@@ -130,6 +166,7 @@ jobs:
             '--paths', 'engine',
             '--hidden-import', 'motore_moduli',
             '--hidden-import', 'motore_pdf',
+            '--hidden-import', 'document_tools',
             '--add-data', 'engine;engine',
             '--add-data', 'web;web',
             'server.py'
@@ -217,3 +254,4 @@ jobs:
           path: release/*-Windows-Fast.zip
           if-no-files-found: error
           retention-days: 30
+

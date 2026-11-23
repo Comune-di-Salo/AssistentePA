@@ -1,6 +1,23 @@
 # PDF Suite Desktop
 
-Applicazione locale del Comune di Salò per la divisione di documenti PDF amministrativi e avvisi pagoPA.
+Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
+
+## Novità v0.7.0 — Oscuramento e PDF/A
+
+La Home e la barra laterale contengono due nuovi strumenti:
+
+1. **Oscura dati:** carica un PDF, passa in rassegna tutte le pagine e disegna rettangoli sulle informazioni da eliminare (luogo/data di nascita, codice fiscale, firma ecc.). È possibile annullare le selezioni prima di esportare. Il motore locale PyMuPDF applica vere redazioni: rimuove testo, pixel interessati e grafica delle aree segnate; elimina anche metadati, allegati, azioni JavaScript e testo nascosto. Salva un **nuovo PDF**, senza modificare l'originale. La funzione è manuale anche sui PDF scansionati: non riconosce automaticamente tutti i dati personali.
+2. **Converti PDF/A:** trasforma localmente un PDF in **PDF/A-2b**, con Ghostscript e profilo colore sRGB incorporato. Non cambia intenzionalmente la dimensione fisica della pagina (es. A4). Il programma controlla la dichiarazione XMP PDF/A e la presenza dell'OutputIntent, **ma non certifica la conformità integrale alla norma ISO**. Per validarla, usare un controllo indipendente con [veraPDF](https://verapdf.org/).
+
+Nello strumento Oscura puoi attivare **«Converti anche in PDF/A-2b»**, così ottieni direttamente il documento oscurato in formato di archiviazione.
+
+**Attenzione:** l'oscuramento è irreversibile nel file esportato. Verificare l'anteprima di tutte le pagine e ricontrollare il PDF scaricato prima di condividerlo. Alterazioni e conversioni possono rendere non valide le firme digitali. Conservare l'originale. La conversione può fallire su PDF con elementi incompatibili con PDF/A-2b; in tal caso viene mostrato un errore e l'originale non viene alterato.
+
+### Componenti offline e licenze
+
+La build GitHub Actions include Ghostscript e il relativo profilo colore nel pacchetto Windows: non serve una connessione Internet per lavorare con i PDF. **Ghostscript è distribuito con licenza GNU AGPLv3** e anche PyMuPDF ha condizioni AGPL/commerciali: prima di distribuire il pacchetto fuori dall'ambiente autorizzato occorre verificare con l'IT/ufficio competente gli obblighi di licenza e di disponibilità del codice sorgente. Vedi [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Test locali: `python tests/test_document_tools.py`; con `python server.py` avviato su 127.0.0.1:8765, eseguire `python tests/test_api_tools.py`. Per i test PDF/A occorre Ghostscript disponibile nel PATH e un profilo sRGB installato.
 
 ## Repository e distribuzione Windows
 
@@ -37,3 +54,4 @@ La repository deve restare **privata**. Non caricare PDF compilati contenenti da
 
 ### Documenti firmati
 L'estrazione di pagine PDF può invalidare firme digitali: conservare sempre il file originale e verificarne la validità prima dell'uso amministrativo.
+
