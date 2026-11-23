@@ -198,6 +198,9 @@ jobs:
             if (-not $ready) { throw 'Il backend compilato non si avvia correttamente' }
             $timer.Stop()
             Write-Host ("Backend disponibile dopo {0:n1} secondi" -f $timer.Elapsed.TotalSeconds)
+            $env:PDF_SUITE_TEST_PORT = '8766'
+            python tests/test_api_tools.py
+            if ($LASTEXITCODE -ne 0) { throw 'Oscuramento/PDF-A non funzionanti nel backend compilato' }
           } finally {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }

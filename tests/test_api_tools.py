@@ -1,11 +1,12 @@
 """Verifica HTTP dei due nuovi strumenti con dati di fantasia."""
 import io
 import json
+import os
 import urllib.request
 
 import pymupdf
 
-BASE = "http://127.0.0.1:8765"
+BASE = "http://127.0.0.1:" + os.getenv("PDF_SUITE_TEST_PORT", "8765")
 
 
 def request(path, data, contenttype="application/json"):
