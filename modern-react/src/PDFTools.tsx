@@ -235,15 +235,15 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       <div>
         <div className="eyebrow">STRUMENTI PDF / {isRedact ? "PRIVACY" : "ARCHIVIAZIONE"}</div>
         <h1>{isRedact ? "Oscura dati sensibili" : "Converti in PDF/A"}</h1>
-        <p>{isRedact ? "Seleziona con il mouse le informazioni da rimuovere definitivamente." : "Converti uno o più documenti PDF/A-2b per la conservazione documentale."}</p>
+        <p>{isRedact ? "Carica un PDF, disegna le aree da eliminare e scarica il documento protetto." : "Scegli uno o più PDF, converti e scarica il risultato in pochi passaggi."}</p>
       </div>
-      <button type="button" className="btn light" onClick={onBack}>← Panoramica</button>
+      <button type="button" className="btn light" onClick={onBack}>← Tutti gli strumenti</button>
     </div>
 
     <div className="tool-steps">
-      <span className="completed">01 · Carica PDF</span><span>›</span>
-      <span className={hasSelection ? "completed" : ""}>{isRedact ? "02 · Seleziona aree" : "02 · Seleziona documenti"}</span><span>›</span>
-      <span>03 · Esporta</span>
+      <span className={hasSelection ? "completed" : "current"}><b>{hasSelection ? "✓" : "1"}</b> Scegli {isRedact ? "il PDF" : "i PDF"}</span><i/>
+      <span className={hasSelection ? "current" : ""}><b>2</b> {isRedact ? "Oscura le aree" : "Converti"}</span><i/>
+      <span><b>3</b> Scarica</span>
     </div>
 
     <input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple={!isRedact} className="tool-hidden"
@@ -252,8 +252,8 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
     {!hasSelection ? <div className="tool-upload" onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); if (isRedact) upload(event.dataTransfer.files?.[0]); else addBatchFiles(Array.from(event.dataTransfer.files || []));}}>
       <div className="tool-upload-icon">{isRedact ? "▣" : "PDF/A"}</div>
-      <h2>{isRedact ? "Trascina qui il documento" : "Trascina qui tutti i tuoi PDF"}</h2>
-      <p>{isRedact ? "Oppure scegli un PDF dal computer. Puoi lavorare anche su documenti scansionati." : "Seleziona più documenti insieme: ogni file diventerà un PDF/A-2b separato."}</p>
+      <h2>{isRedact ? "Trascina qui il tuo PDF" : "Trascina qui i tuoi PDF"}</h2>
+      <p>{isRedact ? "Oppure scegli un documento dal computer, anche scansionato." : "Puoi selezionare più documenti insieme o aggiungerli in seguito."}</p>
       <button className="btn primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Caricamento…" : isRedact ? "Seleziona PDF" : "Seleziona uno o più PDF"}</button>
       <small>{isRedact ? "Massimo 80 MB" : "Fino a 30 PDF · 80 MB ciascuno · 500 MB complessivi"} · Solo elaborazione locale · Nessun cloud</small>
     </div> : isRedact && file ? <>
@@ -267,7 +267,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
       <div className="tool-redaction-workspace">
         <section className="tool-preview">
-          <div className="tool-panel-head"><div><h2>Anteprima e selezione</h2><p>Trascina il mouse per disegnare un rettangolo nero sulle informazioni da eliminare.</p></div><div className="tool-zoom"><button type="button" onClick={() => setZoom(z => Math.max(0.8, +(z - 0.2).toFixed(2)))} disabled={zoom <= 0.8}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" onClick={() => setZoom(z => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={zoom >= 2}>+</button></div></div>
+          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>Disegna un rettangolo nero sui dati da eliminare. Ripeti sulle altre pagine.</p></div><div className="tool-zoom"><button type="button" onClick={() => setZoom(z => Math.max(0.8, +(z - 0.2).toFixed(2)))} disabled={zoom <= 0.8}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" onClick={() => setZoom(z => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={zoom >= 2}>+</button></div></div>
           <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1); cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1); cancelDrawing();}}>Successiva →</button></div>
           <div className="tool-canvas-scroll"><div className="tool-image-wrap" style={{width: `${Math.round(zoom * 100)}%`}}>
             <img draggable={false} src={`/api/page/${page}?rev=${revision}`} alt={`Pagina ${page} da oscurare`}/>
@@ -286,21 +286,21 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
         <aside className="tool-options">
           <div className="tool-panel-head"><div><h2>Aree selezionate</h2><p>{boxes.length} {boxes.length === 1 ? "oscuramento" : "oscuramenti"} complessivi</p></div></div>
-          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark">Nessuna area selezionata. Apri la pagina che contiene i dati sensibili e disegna un riquadro sopra ciascun dato.</div>
+          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark"><strong>Come iniziare</strong><p>1. Trova il dato sensibile nella pagina.</p><p>2. Trascina il mouse per coprirlo.</p><p>3. Premi «Scarica PDF oscurato».</p></div>
             : boxes.map((box, index) => <div className="tool-mark" key={index}><div><strong>Oscuramento {index + 1}</strong><span>Pagina {box.page}</span></div><button type="button" title={`Rimuovi oscuramento ${index + 1}`} onClick={() => setBoxes(prev => prev.filter((_, i) => i !== index))}>Rimuovi</button></div>)}
           </div>
           <button className="tool-undo" type="button" disabled={boxes.length === 0} onClick={() => setBoxes(prev => prev.slice(0, -1))}>↶ Annulla ultima selezione</button>
-          <div className="tool-privacy-tip"><strong>Prima di esportare</strong><p>Verifica pagina per pagina: data e luogo di nascita, codice fiscale, firme e altri dati personali. I riquadri sono manuali anche nei PDF scansionati.</p></div>
+          <details className="tool-more"><summary>Prima di scaricare: cosa verificare</summary><p>Controlla tutte le pagine, comprese data e luogo di nascita, codice fiscale e firme. I riquadri sono manuali anche nei PDF scansionati.</p></details>
           <label className="tool-check"><input type="checkbox" checked={asPdfa} onChange={event => setAsPdfa(event.target.checked)}/> <span>Converti anche in PDF/A-2b</span></label>
-          <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={exportFile}>{busy ? "Elaborazione…" : asPdfa ? "Oscura e crea PDF/A" : "Applica e scarica PDF"}</button>
+          <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={exportFile}>{busy ? "Elaborazione…" : asPdfa ? "Scarica PDF oscurato in PDF/A" : "Scarica PDF oscurato"}</button>
           <small className="tool-hint">Il testo e i pixel interessati vengono rimossi, non soltanto coperti. Non si modifica il file originale.</small>
         </aside>
       </div>
     </> : <div className="tool-batch-workspace">
       <section className="tool-batch-panel">
         <div className="tool-batch-head">
-          <div><div className="eyebrow">DOCUMENTI DA CONVERTIRE</div><h2>{batch.length} {batch.length === 1 ? "documento selezionato" : "documenti selezionati"}</h2><p>Puoi aggiungere altri PDF oppure rimuovere quelli che non ti servono.</p></div>
-          <button className="btn small light" type="button" disabled={busy || batch.length >= MAX_BATCH_FILES} onClick={() => inputRef.current?.click()}>+ Aggiungi PDF</button>
+          <div><div className="eyebrow">I TUOI FILE</div><h2>{batch.length} {batch.length === 1 ? "PDF pronto" : "PDF pronti"}</h2><p>Controlla i documenti prima della conversione.</p></div>
+          <div className="tool-batch-actions"><button className="btn small light" type="button" disabled={busy || batch.length >= MAX_BATCH_FILES} onClick={() => inputRef.current?.click()}>+ Aggiungi PDF</button><button className="btn small plain" type="button" disabled={busy} onClick={() => {setBatch([]);setBatchProgress(0);setError("");setNotice("");}}>Svuota</button></div>
         </div>
         <div className="tool-batch-drop" onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); addBatchFiles(Array.from(event.dataTransfer.files || []));}}>Trascina altri documenti qui per aggiungerli alla lista</div>
         <ul className="tool-batch-list" aria-label="Documenti per conversione PDF/A">
@@ -318,12 +318,13 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       </section>
       <aside className="tool-batch-info">
         <div className="tool-pdfa-icon">A</div>
-        <div className="eyebrow">FORMATO DI ARCHIVIAZIONE</div>
-        <h2>PDF/A-2b</h2>
-        <p>Ogni documento viene convertito separatamente, conservando le dimensioni originali delle pagine. Nessun file originale viene modificato.</p>
-        <div className="tool-pdfa-features"><span>✓ Elaborazione offline</span><span>✓ Profilo sRGB</span><span>✓ Pre-verifica</span></div>
-        <div className="tool-privacy-tip">Con più documenti scaricherai un archivio ZIP con i PDF/A riusciti. I documenti non convertiti rimarranno indicati nell'elenco. Per la conformità ISO completa usa veraPDF. La conversione può invalidare le firme digitali.</div>
+        <div className="eyebrow">PRONTO PER L'ARCHIVIAZIONE</div>
+        <h2>Converti in PDF/A-2b</h2>
+        <p>Ogni PDF verrà convertito separatamente. Le dimensioni delle pagine e i file originali rimarranno invariati.</p>
+        <div className="tool-pdfa-features"><span>✓ Sul tuo PC</span><span>✓ Un PDF/A per file</span></div>
+        <div className="tool-batch-result"><strong>Il tuo download</strong><span>{batch.length === 1 ? "1 documento PDF/A-2b" : `1 archivio ZIP con ${batch.length} PDF/A-2b`}</span></div>
         <button className="btn primary tool-batch-convert" disabled={busy} type="button" onClick={convertBatch}>{busy ? `Conversione ${batchProgress}/${batch.length}…` : batch.length === 1 ? "Converti e scarica PDF/A" : `Converti ${batch.length} PDF e scarica ZIP`}</button>
+        <details className="tool-more batch"><summary>Informazioni sulla conversione</summary><p>La pre-verifica controlla i dati PDF/A e il profilo colore. Per la conformità ISO completa usa veraPDF. Le firme digitali possono perdere validità. Se un documento fallisce, gli altri vengono comunque esportati.</p></details>
       </aside>
     </div>}
 

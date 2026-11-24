@@ -2,6 +2,17 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Novità v0.9.0 — interfaccia semplificata
+
+La schermata iniziale adotta una **griglia unica degli strumenti**, ispirata alla semplicità dei flussi di iLovePDF e PDF24: le cinque funzioni disponibili sono riconoscibili subito, con una descrizione breve e una casella di ricerca. La navigazione laterale usa nomi completi quando c'è spazio e si compatta su schermi più piccoli.
+
+- **Divisione e riconoscimento**: selezionando il PDF, l'analisi parte **automaticamente**. Si passa direttamente al controllo dei risultati, senza dover premere un secondo pulsante. In caso di errore si può riprovare l'analisi dalla schermata di caricamento.
+- **Revisione**: l'anteprima del PDF ha più spazio orizzontale rispetto all'elenco. Ogni documento occupa una scheda compatta con nome, pagine e stato; il comando **Modifica nome e pagine** espande i campi solo quando servono. La barra superiore ha un pulsante chiaro **Scarica ZIP**.
+- **Conversione PDF/A**: elenco dei file semplificato, pulsanti **Aggiungi PDF** e **Svuota**, riepilogo del file che verrà scaricato e un pulsante principale per avviare la conversione. Le note tecniche aggiuntive restano accessibili in **Informazioni sulla conversione**.
+- **Oscuramento**: anteprima più ampia, istruzioni iniziali in tre passaggi e pulsante **Scarica PDF oscurato** ben visibile.
+
+Tutte le funzionalità restano locali e i documenti originali non vengono modificati. La conversione PDF/A continua a richiedere una verifica indipendente per la piena conformità ISO. Per usare la nuova interfaccia su Windows occorre ricompilare l'EXE con GitHub Actions.
+
 ## Novità v0.8.0 — conversione PDF/A di più documenti
 
 Nello strumento **Converti in PDF/A** ora puoi selezionare più file PDF contemporaneamente con il pulsante **Seleziona uno o più PDF**, oppure trascinarli nell'area di caricamento. La lista consente di aggiungere altri documenti, rimuoverne alcuni e controllare lo stato di ciascuna conversione.

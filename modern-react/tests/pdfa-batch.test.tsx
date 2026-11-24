@@ -66,7 +66,7 @@ describe("conversione PDF/A in blocco", () => {
     const picker = screen.getByLabelText("Carica uno o più PDF") as HTMLInputElement;
     expect(picker.multiple).toBe(true);
     fireEvent.change(picker, {target: {files: [pdfFile("Primo.pdf"), pdfFile("Secondo.pdf")]}});
-    expect(screen.getByText("2 documenti selezionati")).not.toBeNull();
+    expect(screen.getByText("2 PDF pronti")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", {name: "Converti 2 PDF e scarica ZIP"}));
     await waitFor(() => expect(names).toEqual(["PDF_Suite_PDF-A-2b.zip"]));
