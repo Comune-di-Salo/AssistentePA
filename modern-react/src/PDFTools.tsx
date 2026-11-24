@@ -1,16 +1,22 @@
 import * as React from "react";
+import JSZip from "jszip";
 import "./tools.css";
 
 export type PDFTool = "redact" | "pdfa";
 type Upload = {filename: string; pages: number; signatureFlag: number};
 type Box = {page: number; x0: number; y0: number; x1: number; y1: number};
 type Point = {x: number; y: number};
+type BatchStatus = "pending" | "converting" | "completed" | "failed";
+type BatchItem = {id: number; source: File; status: BatchStatus; message?: string};
+const MAX_PDF_SIZE = 80 * 1024 * 1024;
+const MAX_BATCH_FILES = 30;
+const MAX_BATCH_SIZE = 500 * 1024 * 1024;
 
 function basename(name: string) {
   return name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
 }
 
-function downloadPDF(blob: Blob, filename: string) {
+function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -51,13 +57,17 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const batchIdRef = React.useRef(0);
+  const [batch, setBatch] = React.useState<BatchItem[]>([]);
+  const [batchProgress, setBatchProgress] = React.useState(0);
   const isRedact = tool === "redact";
+  const hasSelection = isRedact ? Boolean(file) : batch.length > 0;
   const pageBoxes = boxes.filter(box => box.page === page);
 
   async function upload(candidate?: File) {
     if (!candidate || busy) return;
     if (!/\.pdf$/i.test(candidate.name)) {setError("Seleziona un documento PDF."); return;}
-    if (candidate.size > 80 * 1024 * 1024) {setError("Il limite per documento è 80 MB."); return;}
+    if (candidate.size > MAX_PDF_SIZE) {setError("Il limite per documento è 80 MB."); return;}
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/upload", {
@@ -73,6 +83,85 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       setNotice("Documento caricato. Il file originale resterà invariato.");
     } catch (err) {setError(err instanceof Error ? err.message : String(err));}
     finally {setBusy(false); if (inputRef.current) inputRef.current.value = "";}
+  }
+
+  function addBatchFiles(candidates: File[]) {
+    if (busy || candidates.length === 0) return;
+    setError(""); setNotice(""); setBatchProgress(0);
+    const rejected: string[] = [];
+    const accepted: BatchItem[] = [];
+    const known = new Set(batch.map(item => `${item.source.name}\u0000${item.source.size}\u0000${item.source.lastModified}`));
+    let size = batch.reduce((total, item) => total + item.source.size, 0);
+    for (const source of candidates) {
+      const identity = `${source.name}\u0000${source.size}\u0000${source.lastModified}`;
+      if (!/\.pdf$/i.test(source.name)) {rejected.push(`${source.name}: non è un PDF`); continue;}
+      if (source.size > MAX_PDF_SIZE) {rejected.push(`${source.name}: supera 80 MB`); continue;}
+      if (known.has(identity)) {rejected.push(`${source.name}: già nell'elenco`); continue;}
+      if (batch.length + accepted.length >= MAX_BATCH_FILES || size + source.size > MAX_BATCH_SIZE) {
+        rejected.push(`${source.name}: raggiunto il limite di 30 PDF o 500 MB complessivi`);
+        continue;
+      }
+      known.add(identity); size += source.size;
+      accepted.push({id: ++batchIdRef.current, source, status: "pending"});
+    }
+    if (accepted.length) setBatch(previous => [...previous, ...accepted]);
+    if (rejected.length) setError(rejected.slice(0, 4).join(" · ") + (rejected.length > 4 ? ` · e altri ${rejected.length - 4} file esclusi` : ""));
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  function markBatchItem(id: number, status: BatchStatus, message?: string) {
+    setBatch(previous => previous.map(item => item.id === id ? {...item, status, message} : item));
+  }
+
+  async function convertBatch() {
+    if (isRedact || busy || batch.length === 0) return;
+    setBusy(true); setError(""); setBatchProgress(0);
+    setBatch(previous => previous.map(item => ({...item, status: "pending", message: undefined})));
+    const archive = new JSZip();
+    const names = new Set<string>();
+    let successes = 0;
+    let signed = 0;
+    let onlyResult: {blob: Blob; name: string} | null = null;
+    try {
+      for (const [index, item] of batch.entries()) {
+        markBatchItem(item.id, "converting");
+        setNotice(`Conversione ${index + 1} di ${batch.length}: ${item.source.name}`);
+        try {
+          const response = await fetch("/api/upload", {
+            method: "POST",
+            headers: {"Content-Type": "application/pdf", "X-Pdf-Name": encodeURIComponent(item.source.name)},
+            body: await item.source.arrayBuffer(),
+          });
+          const meta = await response.json();
+          if (!response.ok) throw new Error(meta.error || "Caricamento non riuscito");
+          if (meta.signatureFlag > 0) signed += 1;
+          const blob = await downloadResult("/api/pdfa", {});
+          const stem = basename(item.source.name);
+          let name = `${stem}_PDF-A-2b.pdf`;
+          let number = 2;
+          while (names.has(name.toLowerCase())) name = `${stem}_${number++}_PDF-A-2b.pdf`;
+          names.add(name.toLowerCase());
+          archive.file(name, blob);
+          onlyResult = {blob, name};
+          successes++;
+          markBatchItem(item.id, "completed");
+        } catch (err) {
+          markBatchItem(item.id, "failed", err instanceof Error ? err.message : String(err));
+        }
+        setBatchProgress(index + 1);
+      }
+      if (successes === 1 && batch.length === 1 && onlyResult) {
+        downloadFile(onlyResult.blob, onlyResult.name);
+      } else if (successes > 0) {
+        setNotice(`Preparazione ZIP: ${successes} PDF convertiti…`);
+        const zip = await archive.generateAsync({type: "blob", compression: "STORE"});
+        downloadFile(zip, "PDF_Suite_PDF-A-2b.zip");
+      }
+      const failures = batch.length - successes;
+      if (failures) setError(`${failures} document${failures === 1 ? "o non è stato convertito" : "i non sono stati convertiti"}. Controlla gli errori nell'elenco e riprova. ${successes ? "I file riusciti sono stati scaricati." : ""}`);
+      setNotice(successes ? `${successes} PDF/A-2b ${successes === 1 ? "creato" : "creati"} e scaricato${successes === 1 ? "" : "i"}${successes > 1 || batch.length > 1 ? " in un ZIP" : ""}. ${signed ? `Attenzione: ${signed} PDF con firma digitale, che può essere invalidata dalla conversione. ` : ""}Per verificare la conformità ISO completa usa veraPDF.` : "");
+    } catch (err) {setNotice(""); setError(err instanceof Error ? err.message : String(err));}
+    finally {setBusy(false);}
   }
 
   function coordinates(event: React.PointerEvent<HTMLDivElement>): Point {
@@ -133,7 +222,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       const blob = await downloadResult(isRedact ? "/api/redact" : "/api/pdfa",
         isRedact ? {boxes, pdfa: asPdfa} : {});
       const suffix = isRedact ? (asPdfa ? "_OSCURATO_PDF-A-2b" : "_OSCURATO") : "_PDF-A-2b";
-      downloadPDF(blob, basename(file.filename) + suffix + ".pdf");
+      downloadFile(blob, basename(file.filename) + suffix + ".pdf");
       setNotice(isRedact
         ? `Esportazione completata: ${boxes.length} aree oscurate${asPdfa ? " e conversione PDF/A-2b" : ""}. Controlla il risultato prima di distribuirlo.`
         : "PDF/A-2b creato. Verificati metadati dichiarati e profilo colore; per la conformità ISO completa è necessaria una verifica indipendente con veraPDF.");
@@ -146,27 +235,28 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       <div>
         <div className="eyebrow">STRUMENTI PDF / {isRedact ? "PRIVACY" : "ARCHIVIAZIONE"}</div>
         <h1>{isRedact ? "Oscura dati sensibili" : "Converti in PDF/A"}</h1>
-        <p>{isRedact ? "Seleziona con il mouse le informazioni da rimuovere definitivamente." : "Prepara un documento PDF/A-2b per la conservazione documentale."}</p>
+        <p>{isRedact ? "Seleziona con il mouse le informazioni da rimuovere definitivamente." : "Converti uno o più documenti PDF/A-2b per la conservazione documentale."}</p>
       </div>
       <button type="button" className="btn light" onClick={onBack}>← Panoramica</button>
     </div>
 
     <div className="tool-steps">
       <span className="completed">01 · Carica PDF</span><span>›</span>
-      <span className={file ? "completed" : ""}>{isRedact ? "02 · Seleziona aree" : "02 · Verifica documento"}</span><span>›</span>
+      <span className={hasSelection ? "completed" : ""}>{isRedact ? "02 · Seleziona aree" : "02 · Seleziona documenti"}</span><span>›</span>
       <span>03 · Esporta</span>
     </div>
 
-    <input ref={inputRef} type="file" accept=".pdf,application/pdf" className="tool-hidden" aria-label="Carica un PDF"
-      onChange={event => upload(event.target.files?.[0])}/>
+    <input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple={!isRedact} className="tool-hidden"
+      aria-label={isRedact ? "Carica un PDF" : "Carica uno o più PDF"}
+      onChange={event => isRedact ? upload(event.target.files?.[0]) : addBatchFiles(Array.from(event.target.files || []))}/>
 
-    {!file ? <div className="tool-upload" onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); upload(event.dataTransfer.files?.[0]);}}>
+    {!hasSelection ? <div className="tool-upload" onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); if (isRedact) upload(event.dataTransfer.files?.[0]); else addBatchFiles(Array.from(event.dataTransfer.files || []));}}>
       <div className="tool-upload-icon">{isRedact ? "▣" : "PDF/A"}</div>
-      <h2>Trascina qui il documento</h2>
-      <p>Oppure scegli un PDF dal computer. Puoi lavorare anche su documenti scansionati.</p>
-      <button className="btn primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Caricamento…" : "Seleziona PDF"}</button>
-      <small>Massimo 80 MB · Solo elaborazione locale · Nessun caricamento su cloud</small>
-    </div> : <>
+      <h2>{isRedact ? "Trascina qui il documento" : "Trascina qui tutti i tuoi PDF"}</h2>
+      <p>{isRedact ? "Oppure scegli un PDF dal computer. Puoi lavorare anche su documenti scansionati." : "Seleziona più documenti insieme: ogni file diventerà un PDF/A-2b separato."}</p>
+      <button className="btn primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Caricamento…" : isRedact ? "Seleziona PDF" : "Seleziona uno o più PDF"}</button>
+      <small>{isRedact ? "Massimo 80 MB" : "Fino a 30 PDF · 80 MB ciascuno · 500 MB complessivi"} · Solo elaborazione locale · Nessun cloud</small>
+    </div> : isRedact && file ? <>
       <div className="tool-filebar">
         <div className="tool-filemark">PDF</div>
         <div className="tool-filename"><strong title={file.filename}>{file.filename}</strong><span>{file.pages} {file.pages === 1 ? "pagina" : "pagine"} · Documento originale conservato</span></div>
@@ -175,7 +265,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
       {file.signatureFlag > 0 && <div className="tool-warning" role="alert">Questo PDF contiene campi firma: conversione e oscuramento possono invalidare le firme digitali. Conserva l'originale e verifica il risultato.</div>}
 
-      {isRedact ? <div className="tool-redaction-workspace">
+      <div className="tool-redaction-workspace">
         <section className="tool-preview">
           <div className="tool-panel-head"><div><h2>Anteprima e selezione</h2><p>Trascina il mouse per disegnare un rettangolo nero sulle informazioni da eliminare.</p></div><div className="tool-zoom"><button type="button" onClick={() => setZoom(z => Math.max(0.8, +(z - 0.2).toFixed(2)))} disabled={zoom <= 0.8}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" onClick={() => setZoom(z => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={zoom >= 2}>+</button></div></div>
           <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1); cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1); cancelDrawing();}}>Successiva →</button></div>
@@ -205,15 +295,37 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
           <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={exportFile}>{busy ? "Elaborazione…" : asPdfa ? "Oscura e crea PDF/A" : "Applica e scarica PDF"}</button>
           <small className="tool-hint">Il testo e i pixel interessati vengono rimossi, non soltanto coperti. Non si modifica il file originale.</small>
         </aside>
-      </div> : <div className="tool-pdfa-workspace">
-        <div className="tool-pdfa-icon">A</div>
-        <div><div className="eyebrow">FORMATO DI ARCHIVIAZIONE</div><h2>PDF/A-2b</h2><p>Converte il PDF incorporando un profilo colore sRGB e le informazioni PDF/A necessarie all'archiviazione. Il formato delle pagine (A4, A3 ecc.) non viene volutamente modificato.</p>
-          <div className="tool-pdfa-features"><span>✓ Elaborazione offline</span><span>✓ Profilo colore integrato</span><span>✓ Pre-verifica automatica</span></div>
-          <div className="tool-privacy-tip">La verifica automatica controlla la dichiarazione PDF/A-2b e la presenza dell'OutputIntent. Per certificare la conformità completa alla norma ISO è necessario un validatore indipendente come veraPDF.</div>
-          <button className="btn primary" disabled={busy} type="button" onClick={exportFile}>{busy ? "Conversione in corso…" : "Converti e scarica PDF/A-2b"}</button>
+      </div>
+    </> : <div className="tool-batch-workspace">
+      <section className="tool-batch-panel">
+        <div className="tool-batch-head">
+          <div><div className="eyebrow">DOCUMENTI DA CONVERTIRE</div><h2>{batch.length} {batch.length === 1 ? "documento selezionato" : "documenti selezionati"}</h2><p>Puoi aggiungere altri PDF oppure rimuovere quelli che non ti servono.</p></div>
+          <button className="btn small light" type="button" disabled={busy || batch.length >= MAX_BATCH_FILES} onClick={() => inputRef.current?.click()}>+ Aggiungi PDF</button>
         </div>
-      </div>}
-    </>}
+        <div className="tool-batch-drop" onDragOver={event => event.preventDefault()} onDrop={event => {event.preventDefault(); addBatchFiles(Array.from(event.dataTransfer.files || []));}}>Trascina altri documenti qui per aggiungerli alla lista</div>
+        <ul className="tool-batch-list" aria-label="Documenti per conversione PDF/A">
+          {batch.map((item, index) => <li className="tool-batch-item" key={item.id}>
+            <div className="tool-batch-number">{index + 1}</div>
+            <div className="tool-batch-name"><strong title={item.source.name}>{item.source.name}</strong><span>{(item.source.size / 1024 / 1024).toLocaleString("it-IT", {maximumFractionDigits: 1})} MB</span>{item.message && <small role="alert">{item.message}</small>}</div>
+            <span className={`tool-batch-status ${item.status}`} aria-label={`Stato: ${item.status}`}>
+              {item.status === "pending" ? "In attesa" : item.status === "converting" ? "Conversione…" : item.status === "completed" ? "✓ Completato" : "✕ Errore"}
+            </span>
+            <button type="button" className="tool-batch-remove" title={`Rimuovi ${item.source.name}`} aria-label={`Rimuovi ${item.source.name}`} disabled={busy} onClick={() => {setBatch(previous => previous.filter(f => f.id !== item.id)); setBatchProgress(0); setError(""); setNotice("");}}>×</button>
+          </li>)}
+        </ul>
+        <div className="tool-batch-footer"><span>{(batch.reduce((total, item) => total + item.source.size, 0) / 1024 / 1024).toLocaleString("it-IT", {maximumFractionDigits: 1})} MB totali · Massimo 30 documenti</span><span>{busy ? `${batchProgress} di ${batch.length} elaborati` : batch.length === 1 ? "Download PDF" : "Download ZIP"}</span></div>
+        {busy && <progress className="tool-batch-progress" max={batch.length} value={batchProgress} aria-label="Avanzamento conversione PDF/A"/>}
+      </section>
+      <aside className="tool-batch-info">
+        <div className="tool-pdfa-icon">A</div>
+        <div className="eyebrow">FORMATO DI ARCHIVIAZIONE</div>
+        <h2>PDF/A-2b</h2>
+        <p>Ogni documento viene convertito separatamente, conservando le dimensioni originali delle pagine. Nessun file originale viene modificato.</p>
+        <div className="tool-pdfa-features"><span>✓ Elaborazione offline</span><span>✓ Profilo sRGB</span><span>✓ Pre-verifica</span></div>
+        <div className="tool-privacy-tip">Con più documenti scaricherai un archivio ZIP con i PDF/A riusciti. I documenti non convertiti rimarranno indicati nell'elenco. Per la conformità ISO completa usa veraPDF. La conversione può invalidare le firme digitali.</div>
+        <button className="btn primary tool-batch-convert" disabled={busy} type="button" onClick={convertBatch}>{busy ? `Conversione ${batchProgress}/${batch.length}…` : batch.length === 1 ? "Converti e scarica PDF/A" : `Converti ${batch.length} PDF e scarica ZIP`}</button>
+      </aside>
+    </div>}
 
     {(error || notice) && <div className={`tool-message ${error ? "tool-error" : ""}`} role={error ? "alert" : "status"}><span>{error || notice}</span><button type="button" onClick={() => {setError(""); setNotice("");}} aria-label="Chiudi messaggio">×</button></div>}
   </div>;

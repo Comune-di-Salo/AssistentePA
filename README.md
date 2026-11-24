@@ -2,6 +2,18 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Novità v0.8.0 — conversione PDF/A di più documenti
+
+Nello strumento **Converti in PDF/A** ora puoi selezionare più file PDF contemporaneamente con il pulsante **Seleziona uno o più PDF**, oppure trascinarli nell'area di caricamento. La lista consente di aggiungere altri documenti, rimuoverne alcuni e controllare lo stato di ciascuna conversione.
+
+- **Un solo PDF:** viene scaricato direttamente il relativo file `*_PDF-A-2b.pdf`.
+- **Più PDF:** i documenti vengono elaborati **in sequenza** dal motore locale e scaricati in un unico `PDF_Suite_PDF-A-2b.zip`, ciascuno come PDF/A-2b separato. Se un file fallisce, l'operazione continua sugli altri e l'interfaccia ne mostra l'errore.
+- Limiti: **80 MB per documento**, fino a **30 PDF** e **500 MB complessivi** per selezione. Nessuna elaborazione sul cloud; gli originali restano invariati.
+
+Il motore di conversione e la verifica preliminare restano invariati: la conformità ISO integrale va sempre verificata esternamente con veraPDF. La conversione può invalidare firme digitali. L'oscuramento manuale continua a funzionare su un PDF alla volta.
+
+Per ottenere la nuova funzione in Windows è necessario eseguire nuovamente il workflow GitHub Actions e scaricare il nuovo EXE (le versioni già scaricate non si aggiornano automaticamente).
+
 ## Correzione v0.7.1 — schermata bianca durante l'oscuramento
 
 La selezione dei rettangoli è stata riscritta con un livello HTML leggero e senza `setPointerCapture` su SVG. Durante il movimento del puntatore viene aggiornato soltanto il riquadro temporaneo: React non deve ridisegnare l'intero strumento a ogni movimento. Un componente di recupero segnala eventuali errori di rendering, evitando la sola finestra bianca.
