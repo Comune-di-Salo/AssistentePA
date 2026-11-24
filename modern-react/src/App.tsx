@@ -183,5 +183,22 @@ class PDFSuiteApp extends React.Component<{},typeof seedState> {
   renderHelp(){return <div className="secondaryPage"><div className="eyebrow">ASSISTENZA</div><h1>Guida rapida</h1><div className="secondaryCard"><h2>Oscura dati e PDF/A</h2><p>Per oscurare, scegli «Oscura» dalla barra laterale, carica un PDF e disegna un rettangolo sopra ciascuna informazione sensibile. Controlla tutte le pagine prima di esportare. Se vuoi anche il formato di archiviazione, attiva «Converti anche in PDF/A-2b».</p><p>Per convertire senza oscurare, apri «PDF/A» e carica il file. Il controllo integrato è preliminare: la conformità ISO completa richiede un validatore indipendente. Elaborare un documento firmato digitalmente può invalidarne la firma.</p><h2>Divisione PDF</h2><p>1. Scegli la modalità e carica il PDF. 2. Premi «Analizza documento». 3. Controlla e correggi i gruppi. 4. Usa «Elimina» e «Aggiungi documento» per sistemare gli intervalli. 5. Premi «Esporta».</p><button className="btn light" onClick={this.goHome}>Torna alla panoramica</button></div></div>}
   render(){const {screen,notice,error,busy}=this.state;return <div className="appFrame"><header className="appHeader"><div className="brand"><span className="brandIcon"><Icon name="files" size={21}/></span><span className="brandText"><strong>PDF<span>smart</span></strong><small>DOCUMENT WORKSPACE</small></span></div><span className="privacy"><Icon name="shield" size={15}/> Elaborazione locale</span></header><div className="appBody">{this.renderRail()}<main className="main">{screen==='home'?this.renderHome():screen==='tools'?<PDFTools key={this.state.tool} tool={this.state.tool} onBack={this.goHome}/>:screen==='upload'?this.renderUpload():screen==='review'?this.renderReview():screen==='settings'?this.renderSettings():this.renderHelp()}{(error||notice)&&<div className={'notice '+(error?'error':'')} role="status">{error?<Icon name="warn" size={18}/>:<Icon name={busy?'refresh':'check'} size={18}/>}<span>{error||notice}</span><button title="Chiudi messaggio" onClick={()=>this.setState({notice:'',error:''})}><Icon name="close" size={16}/></button></div>}</main></div>{this.renderExport()}{this.renderFull()}</div>}
 }
-createRoot(document.getElementById('root')!).render(<PDFSuiteApp/>);
+// Se un componente dell'interfaccia genera un errore durante il rendering,
+// mostra una schermata recuperabile invece di lasciare la finestra vuota.
+class UIErrorBoundary extends React.Component<{children: React.ReactNode}, {failed: boolean}> {
+  constructor(props: {children: React.ReactNode}) {super(props); this.state = {failed: false};}
+  static getDerivedStateFromError() {return {failed: true};}
+  componentDidCatch(error: Error) {console.error('Errore interfaccia PDF Suite:', error);}
+  render() {
+    if (this.state.failed) return <div className="secondaryPage" role="alert">
+      <div className="secondaryCard">
+        <h1>Impossibile mostrare questa schermata</h1>
+        <p>Si è verificato un problema nell'interfaccia. Il PDF originale non è stato modificato.</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>Ricarica PDF Suite</button>
+      </div>
+    </div>;
+    return this.props.children;
+  }
+}
+createRoot(document.getElementById('root')!).render(<UIErrorBoundary><PDFSuiteApp/></UIErrorBoundary>);
 

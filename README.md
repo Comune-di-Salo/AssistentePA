@@ -2,6 +2,12 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Correzione v0.7.1 — schermata bianca durante l'oscuramento
+
+La selezione dei rettangoli è stata riscritta con un livello HTML leggero e senza `setPointerCapture` su SVG. Durante il movimento del puntatore viene aggiornato soltanto il riquadro temporaneo: React non deve ridisegnare l'intero strumento a ogni movimento. Un componente di recupero segnala eventuali errori di rendering, evitando la sola finestra bianca.
+
+Entrambi i workflow Windows eseguono anche `npm run test:ui`, un test di interazione che simula il trascinamento e controlla che i riquadri e il contenuto rimangano visibili. Per ricevere la correzione è indispensabile **ricompilare e scaricare l'EXE v0.7.1**: il file v0.7.0 già scaricato non si aggiorna da solo.
+
 ## Novità v0.7.0 — Oscuramento e PDF/A
 
 La Home e la barra laterale contengono due nuovi strumenti:

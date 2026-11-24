@@ -43,7 +43,8 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const [page, setPage] = React.useState(1);
   const [revision, setRevision] = React.useState(0);
   const [boxes, setBoxes] = React.useState<Box[]>([]);
-  const [drag, setDrag] = React.useState<{start: Point; end: Point} | null>(null);
+  const dragRef = React.useRef<{start: Point; end: Point} | null>(null);
+  const previewRef = React.useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = React.useState(1);
   const [asPdfa, setAsPdfa] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -67,39 +68,61 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Caricamento non riuscito");
       setFile(result as Upload);
-      setPage(1); setBoxes([]); setDrag(null); setZoom(1);
+      setPage(1); setBoxes([]); cancelDrawing(); setZoom(1);
       setRevision(Date.now());
       setNotice("Documento caricato. Il file originale resterà invariato.");
     } catch (err) {setError(err instanceof Error ? err.message : String(err));}
     finally {setBusy(false); if (inputRef.current) inputRef.current.value = "";}
   }
 
-  function coordinates(event: React.PointerEvent<SVGSVGElement>): Point {
+  function coordinates(event: React.PointerEvent<HTMLDivElement>): Point {
     const r = event.currentTarget.getBoundingClientRect();
-    return {x: clamp((event.clientX - r.left) / r.width), y: clamp((event.clientY - r.top) / r.height)};
+    return {x: clamp((event.clientX - r.left) / Math.max(r.width, 1)),
+      y: clamp((event.clientY - r.top) / Math.max(r.height, 1))};
   }
 
-  function startDrawing(event: React.PointerEvent<SVGSVGElement>) {
+  function cancelDrawing() {
+    dragRef.current = null;
+    if (previewRef.current) previewRef.current.style.display = "none";
+  }
+
+  function updatePreview(start: Point, end: Point) {
+    const element = previewRef.current;
+    if (!element) return;
+    element.style.display = "block";
+    element.style.left = `${Math.min(start.x, end.x) * 100}%`;
+    element.style.top = `${Math.min(start.y, end.y) * 100}%`;
+    element.style.width = `${Math.abs(end.x - start.x) * 100}%`;
+    element.style.height = `${Math.abs(end.y - start.y) * 100}%`;
+  }
+
+  function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
     if (busy || boxes.length >= 500 || event.button !== 0) return;
+    // Evita setPointerCapture e i re-render continui dell'intera anteprima.
+    event.preventDefault();
     const point = coordinates(event);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({start: point, end: point});
+    const next = {start: point, end: point};
+    dragRef.current = next;
+    updatePreview(point, point);
   }
 
-  function moveDrawing(event: React.PointerEvent<SVGSVGElement>) {
-    if (drag) setDrag(prev => prev ? {...prev, end: coordinates(event)} : null);
+  function moveDrawing(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    const next = {...dragRef.current, end: coordinates(event)};
+    dragRef.current = next;
+    updatePreview(next.start, next.end);
   }
 
-  function stopDrawing(event: React.PointerEvent<SVGSVGElement>) {
-    if (!drag) return;
+  function stopDrawing(event: React.PointerEvent<HTMLDivElement>) {
+    const current = dragRef.current;
+    if (!current) return;
+    cancelDrawing();
     const end = coordinates(event);
-    const box: Box = {page, x0: Math.min(drag.start.x, end.x), y0: Math.min(drag.start.y, end.y),
-      x1: Math.max(drag.start.x, end.x), y1: Math.max(drag.start.y, end.y)};
+    const box: Box = {page, x0: Math.min(current.start.x, end.x), y0: Math.min(current.start.y, end.y),
+      x1: Math.max(current.start.x, end.x), y1: Math.max(current.start.y, end.y)};
     if (box.x1 - box.x0 > 0.002 && box.y1 - box.y0 > 0.002) {
       setBoxes(prev => [...prev, box]); setNotice(""); setError("");
     }
-    setDrag(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
   async function exportFile() {
@@ -118,9 +141,6 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     finally {setBusy(false);}
   }
 
-  const currentRect = drag && {x0: Math.min(drag.start.x, drag.end.x),
-    y0: Math.min(drag.start.y, drag.end.y),
-    x1: Math.max(drag.start.x, drag.end.x), y1: Math.max(drag.start.y, drag.end.y)};
   return <div className="tool-page">
     <div className="tool-heading">
       <div>
@@ -158,15 +178,18 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       {isRedact ? <div className="tool-redaction-workspace">
         <section className="tool-preview">
           <div className="tool-panel-head"><div><h2>Anteprima e selezione</h2><p>Trascina il mouse per disegnare un rettangolo nero sulle informazioni da eliminare.</p></div><div className="tool-zoom"><button type="button" onClick={() => setZoom(z => Math.max(0.8, +(z - 0.2).toFixed(2)))} disabled={zoom <= 0.8}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" onClick={() => setZoom(z => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={zoom >= 2}>+</button></div></div>
-          <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1); setDrag(null);}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1); setDrag(null);}}>Successiva →</button></div>
+          <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1); cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1); cancelDrawing();}}>Successiva →</button></div>
           <div className="tool-canvas-scroll"><div className="tool-image-wrap" style={{width: `${Math.round(zoom * 100)}%`}}>
             <img draggable={false} src={`/api/page/${page}?rev=${revision}`} alt={`Pagina ${page} da oscurare`}/>
-            <svg className="tool-draw-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none"
-              onPointerDown={startDrawing} onPointerMove={moveDrawing} onPointerUp={stopDrawing}
-              onPointerCancel={() => setDrag(null)} aria-label="Disegna le aree da oscurare">
-              {pageBoxes.map((box, index) => <rect key={index} x={box.x0 * 1000} y={box.y0 * 1000} width={(box.x1 - box.x0) * 1000} height={(box.y1 - box.y0) * 1000} fill="rgba(0,0,0,0.84)" stroke="#d9c6a4" strokeWidth="2" vectorEffect="non-scaling-stroke"/>)}
-              {currentRect && <rect x={currentRect.x0 * 1000} y={currentRect.y0 * 1000} width={(currentRect.x1 - currentRect.x0) * 1000} height={(currentRect.y1 - currentRect.y0) * 1000} fill="rgba(0,0,0,0.52)" stroke="#e49b50" strokeWidth="3" strokeDasharray="7 5" vectorEffect="non-scaling-stroke"/>}
-            </svg>
+            <div className="tool-draw-layer" onPointerDown={startDrawing} onPointerMove={moveDrawing}
+              onPointerUp={stopDrawing} onPointerLeave={stopDrawing}
+              onPointerCancel={cancelDrawing}
+              aria-label="Disegna le aree da oscurare">
+              {pageBoxes.map((box, index) => <div className="tool-redact-area" key={index}
+                style={{left: `${box.x0 * 100}%`, top: `${box.y0 * 100}%`,
+                  width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%`}}/>)}
+              <div ref={previewRef} className="tool-redact-area drawing" style={{display:"none"}}/>
+            </div>
           </div></div>
           <div className="tool-preview-caption">Il nero indica le aree che saranno effettivamente eliminate nel PDF esportato.</div>
         </section>

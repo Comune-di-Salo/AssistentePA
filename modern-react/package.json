@@ -1,11 +1,12 @@
 {
   "name": "pdf-suite-frontend",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
+    "test:ui": "vitest run",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
@@ -16,8 +17,11 @@
     "@vitejs/plugin-react": "5.1.0",
     "@types/react": "19.2.0",
     "@types/react-dom": "19.2.0",
+    "@testing-library/react": "16.3.0",
+    "jsdom": "27.0.1",
     "typescript": "5.9.3",
-    "vite": "7.1.11"
+    "vite": "7.1.11",
+    "vitest": "3.2.4"
   }
 }
 

@@ -94,6 +94,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Compilazione React fallita' }
           npx tsc --noEmit
           if ($LASTEXITCODE -ne 0) { throw 'Controllo TypeScript fallito' }
+          npm run test:ui
+          if ($LASTEXITCODE -ne 0) { throw 'Test interfaccia oscuramento falliti' }
 
       - name: 6b - Prepara Ghostscript per PDF/A offline
         run: |
