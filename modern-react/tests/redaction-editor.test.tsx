@@ -67,6 +67,7 @@ describe("editor di oscuramento", () => {
     expect(parseFloat(area.style.width)).toBeCloseTo(52.5);
 
     fireEvent.click(screen.getByTitle("Vai alla pagina 2"));
+    expect(screen.queryByRole("dialog", {name: "Editor PDF ingrandito"})).toBeNull();
     expect(view.container.querySelectorAll(".tool-redact-area.editable")).toHaveLength(0);
     expect((view.container.querySelector(".tool-image-wrap img") as HTMLImageElement).src).toContain("/api/page/2");
     fireEvent.click(screen.getByTitle("Vai alla pagina 1"));
@@ -107,6 +108,8 @@ describe("editor di oscuramento", () => {
     expect(parseFloat((view.container.querySelector(".tool-image-wrap") as HTMLDivElement).style.width)).toBeLessThan(980);
 
     fireEvent.click(screen.getByTitle("Vai alla pagina 2"));
+    expect(screen.queryByRole("dialog", {name: "Editor PDF ingrandito"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "⛶ Apri editor grande"}));
     expect(screen.getByRole("dialog", {name: "Editor PDF ingrandito"})).not.toBeNull();
     expect((view.container.querySelector(".tool-image-wrap img") as HTMLImageElement).src).toContain("hd=1");
     fireEvent.click(screen.getByRole("button", {name: "✋ Sposta pagina"}));

@@ -468,9 +468,9 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
           <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1);setSelectedBox(null);cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1);setSelectedBox(null);cancelDrawing();}}>Successiva →</button></div>
           <div className="tool-preview-body">
             <nav className="tool-thumbnails" aria-label="Miniature delle pagine">
-              <span className="tool-thumbnails-label">PAGINE <small>Clicca per ingrandire</small></span>
+              <span className="tool-thumbnails-label">PAGINE <small>Clicca per cambiare</small></span>
               {Array.from({length: file.pages}, (_, index) => index + 1).map(number => <button type="button" key={number} className={`tool-thumbnail ${page === number ? "active" : ""}`} aria-current={page === number ? "page" : undefined}
-                title={`Vai alla pagina ${number}`} onClick={() => openLargeEditor(number)}>
+                title={`Vai alla pagina ${number}`} onClick={() => {cancelDrawing(); stopPanning(); setPage(number); setSelectedBox(null);}}>
                 <img loading="lazy" src={`/api/page/${number}?thumb=1&rev=${revision}`} alt={`Miniatura pagina ${number}`}/>
                 <span>Pagina {number}</span>{pageCounts.has(number) && <b title={`${pageCounts.get(number)} aree oscurate`}>{pageCounts.get(number)}</b>}
               </button>)}

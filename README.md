@@ -2,6 +2,10 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Correzione v0.10.2 — miniature senza ingrandimento automatico
+
+Un clic su una miniatura **cambia soltanto pagina**, senza attivare la vista ingrandita. Per aprire l'editor grande premi **Apri editor grande** oppure fai doppio clic sulla pagina principale. La navigazione normale e le aree oscurate già selezionate restano disponibili. Il nuovo EXE va ricompilato da GitHub Actions.
+
 ## Novità v0.10.1 — anteprima completa e editor ingrandito
 
 - L'anteprima si apre in modalità **Adatta pagina**: la pagina PDF completa entra nello spazio disponibile, senza tagliare il fondo. Il pulsante **Larghezza** adatta alla larghezza e permette di scorrere verticalmente.
