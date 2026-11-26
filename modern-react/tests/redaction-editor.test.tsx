@@ -95,4 +95,37 @@ describe("editor di oscuramento", () => {
     expect(getExport()?.boxes[0].y0).toBeCloseTo(0.08333, 3);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("adatta la pagina alla finestra, apre l'editor grande e permette di scorrere trascinando con la mano", async () => {
+    const {view} = prepareEditor();
+    await waitFor(() => expect(view.container.querySelector(".tool-canvas-scroll")).not.toBeNull());
+    const viewport = view.container.querySelector(".tool-canvas-scroll") as HTMLDivElement;
+    Object.defineProperty(viewport, "clientWidth", {configurable: true, value: 980});
+    Object.defineProperty(viewport, "clientHeight", {configurable: true, value: 640});
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect((view.container.querySelector(".tool-image-wrap") as HTMLDivElement).style.width).toMatch(/px$/));
+    expect(parseFloat((view.container.querySelector(".tool-image-wrap") as HTMLDivElement).style.width)).toBeLessThan(980);
+
+    fireEvent.click(screen.getByTitle("Vai alla pagina 2"));
+    expect(screen.getByRole("dialog", {name: "Editor PDF ingrandito"})).not.toBeNull();
+    expect((view.container.querySelector(".tool-image-wrap img") as HTMLImageElement).src).toContain("hd=1");
+    fireEvent.click(screen.getByRole("button", {name: "✋ Sposta pagina"}));
+    fireEvent.pointerDown(viewport, {button: 0, clientX: 210, clientY: 310});
+    fireEvent.pointerMove(viewport, {button: 0, clientX: 170, clientY: 230});
+    expect(viewport.scrollLeft).toBe(40);
+    expect(viewport.scrollTop).toBe(80);
+    fireEvent.pointerUp(viewport, {button: 0, clientX: 170, clientY: 230});
+
+    fireEvent.click(screen.getByRole("button", {name: "▣ Seleziona area"}));
+    const layer = view.container.querySelector(".tool-draw-layer") as HTMLDivElement;
+    mockRect(layer);
+    fireEvent.pointerDown(layer, {button: 0, clientX: 150, clientY: 250});
+    fireEvent.pointerUp(layer, {button: 0, clientX: 320, clientY: 410});
+    expect(view.container.querySelectorAll(".tool-redact-area.editable")).toHaveLength(1);
+    fireEvent.keyDown(window, {key: "Escape"});
+    expect(screen.queryByRole("dialog", {name: "Editor PDF ingrandito"})).toBeNull();
+    expect(view.container.querySelectorAll(".tool-redact-area.editable")).toHaveLength(1);
+    fireEvent.doubleClick(layer);
+    expect(screen.getByRole("dialog", {name: "Editor PDF ingrandito"})).not.toBeNull();
+  });
 });

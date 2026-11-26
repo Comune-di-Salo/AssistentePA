@@ -159,8 +159,9 @@ class Handler(SimpleHTTPRequestHandler):
                         # Le miniature nella barra laterale usano immagini leggere:
                         # non serve rasterizzare ogni pagina a larghezza piena.
                         thumbnail = parse_qs(parsed.query).get("thumb", [""])[0] == "1"
-                        maxw = 180 if thumbnail else 1000
-                        scale = min(2.1, maxw / page.rect.width)
+                        high_resolution = parse_qs(parsed.query).get("hd", [""])[0] == "1"
+                        maxw = 180 if thumbnail else (1800 if high_resolution else 1000)
+                        scale = min(3.1 if high_resolution and not thumbnail else 2.1, maxw / page.rect.width)
                         pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                         result = pix.tobytes("png")
                 self.respond(200, result, "image/png")

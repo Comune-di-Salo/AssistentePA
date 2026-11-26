@@ -7,6 +7,7 @@ type Upload = {filename: string; pages: number; signatureFlag: number};
 type Box = {page: number; x0: number; y0: number; x1: number; y1: number};
 type Point = {x: number; y: number};
 type Corner = "nw" | "ne" | "sw" | "se";
+type EditorMode = "select" | "pan";
 type DrawAction =
   | {kind: "create"; start: Point; end: Point}
   | {kind: "move" | "resize"; start: Point; end: Point; index: number; original: Box; corner?: Corner};
@@ -57,7 +58,14 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const previewRef = React.useRef<HTMLDivElement>(null);
   const layerRef = React.useRef<HTMLDivElement>(null);
   const editingElementRef = React.useRef<HTMLElement | null>(null);
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  const panRef = React.useRef<{x: number; y: number; left: number; top: number} | null>(null);
   const [zoom, setZoom] = React.useState(1);
+  const [fitPage, setFitPage] = React.useState(true);
+  const [pageAspect, setPageAspect] = React.useState(595 / 842);
+  const [viewportSize, setViewportSize] = React.useState({width: 0, height: 0});
+  const [expanded, setExpanded] = React.useState(false);
+  const [editorMode, setEditorMode] = React.useState<EditorMode>("select");
   const [selectedBox, setSelectedBox] = React.useState<number | null>(null);
   const [undoStack, setUndoStack] = React.useState<Box[][]>([]);
   const [redoStack, setRedoStack] = React.useState<Box[][]>([]);
@@ -76,6 +84,10 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const pageBoxes = boxes.map((box, index) => ({box, index})).filter(item => item.box.page === page);
   const pageCounts = new Map<number, number>();
   for (const box of boxes) pageCounts.set(box.page, (pageCounts.get(box.page) || 0) + 1);
+  const fittedWidth = viewportSize.width > 0 && viewportSize.height > 0
+    ? Math.max(1, Math.floor(Math.min(viewportSize.width, viewportSize.height * pageAspect))) : 0;
+  const imageWidth = fitPage ? (fittedWidth ? `${fittedWidth}px` : "100%") : `${Math.round(zoom * 100)}%`;
+  const zoomDisplay = fitPage ? "Pagina intera" : `${Math.round(zoom * 100)}%`;
 
   async function upload(candidate?: File) {
     if (!candidate || busy) return;
@@ -93,6 +105,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       setFile(result as Upload);
       setPage(1); setBoxes([]); setSelectedBox(null); setUndoStack([]); setRedoStack([]);
       setReviewOpen(false); setReviewConfirmed(false); cancelDrawing(); setZoom(1);
+      setFitPage(true); setExpanded(false); setEditorMode("select"); panRef.current = null;
       setRevision(Date.now());
       setNotice("Documento caricato. Il file originale resterà invariato.");
     } catch (err) {setError(err instanceof Error ? err.message : String(err));}
@@ -191,6 +204,78 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     editingElementRef.current = null;
   }
 
+  React.useEffect(() => {
+    if (!isRedact || !file) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const measure = () => {
+      const style = window.getComputedStyle(viewport);
+      const horizontal = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+      const vertical = parseFloat(style.paddingTop || "0") + parseFloat(style.paddingBottom || "0");
+      setViewportSize({width: Math.max(0, viewport.clientWidth - horizontal),
+        height: Math.max(0, viewport.clientHeight - vertical)});
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(viewport);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [file, isRedact, expanded]);
+
+  React.useEffect(() => {
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+      viewportRef.current.scrollLeft = 0;
+    }
+    panRef.current = null;
+  }, [page, expanded]);
+
+  React.useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {document.body.style.overflow = previous;};
+  }, [expanded]);
+
+  function changeZoom(delta: number) {
+    cancelDrawing(); panRef.current = null;
+    const current = fitPage && viewportSize.width
+      ? Math.min(viewportSize.width, viewportSize.height * pageAspect) / viewportSize.width
+      : zoom;
+    setZoom(Math.max(0.5, Math.min(3, +(current + delta).toFixed(2))));
+    setFitPage(false);
+  }
+
+  function changeEditorMode(mode: EditorMode) {
+    cancelDrawing(); panRef.current = null;
+    setEditorMode(mode); setSelectedBox(null);
+  }
+
+  function openLargeEditor(nextPage = page) {
+    cancelDrawing(); panRef.current = null; setSelectedBox(null);
+    setPage(nextPage); setExpanded(true); setFitPage(true); setEditorMode("select");
+  }
+
+  function startPanning(event: React.PointerEvent<HTMLDivElement>) {
+    if (editorMode !== "pan" || busy || event.button !== 0 || !viewportRef.current) return;
+    event.preventDefault();
+    const viewport = viewportRef.current;
+    panRef.current = {x: event.clientX, y: event.clientY,
+      left: viewport.scrollLeft, top: viewport.scrollTop};
+  }
+
+  function movePanning(event: React.PointerEvent<HTMLDivElement>) {
+    const start = panRef.current, viewport = viewportRef.current;
+    if (!start || !viewport) return;
+    viewport.scrollLeft = start.left + start.x - event.clientX;
+    viewport.scrollTop = start.top + start.y - event.clientY;
+  }
+
+  function stopPanning() {panRef.current = null;}
+
   function updatePreview(box: Box) {
     const element = previewRef.current;
     if (!element) return;
@@ -249,6 +334,9 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   React.useEffect(() => {
     if (!isRedact || !file) return;
     function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && expanded && !reviewOpen) {
+        event.preventDefault(); cancelDrawing(); stopPanning(); setExpanded(false); return;
+      }
       if (event.target instanceof HTMLElement && event.target.closest("input,textarea,[contenteditable='true']")) return;
       if (reviewOpen) {
         if (event.key === "Escape") setReviewOpen(false);
@@ -266,10 +354,10 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isRedact, file, boxes, undoStack, redoStack, selectedBox, busy, reviewOpen]);
+  }, [isRedact, file, boxes, undoStack, redoStack, selectedBox, busy, reviewOpen, expanded]);
 
   function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
-    if (busy || boxes.length >= 500 || event.button !== 0) return;
+    if (editorMode !== "select" || busy || boxes.length >= 500 || event.button !== 0) return;
     // Un solo riquadro temporaneo viene aggiornato durante il movimento;
     // nessun setState per frame né setPointerCapture (evita la schermata bianca).
     event.preventDefault();
@@ -280,7 +368,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   }
 
   function startEditing(event: React.PointerEvent<HTMLElement>, index: number, kind: "move" | "resize", corner?: Corner) {
-    if (busy || event.button !== 0) return;
+    if (editorMode !== "select" || busy || event.button !== 0) return;
     event.preventDefault(); event.stopPropagation();
     const original = boxes[index];
     if (!original) return;
@@ -369,27 +457,30 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       {file.signatureFlag > 0 && <div className="tool-warning" role="alert">Questo PDF contiene campi firma: conversione e oscuramento possono invalidare le firme digitali. Conserva l'originale e verifica il risultato.</div>}
 
       <div className="tool-redaction-workspace">
-        <section className="tool-preview">
-          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>Disegna un riquadro; poi trascinalo per spostarlo o usa gli angoli per ridimensionarlo.</p></div></div>
+        {expanded && <div className="tool-editor-backdrop" onClick={() => {cancelDrawing(); stopPanning(); setExpanded(false);}} aria-hidden="true"/>}
+        <section className={`tool-preview ${expanded ? "expanded" : ""}`} role={expanded ? "dialog" : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? "Editor PDF ingrandito" : undefined}>
+          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>{expanded ? "Editor ingrandito: usa il mouse per selezionare o la mano per spostare la pagina." : "Disegna un riquadro; poi trascinalo per spostarlo o usa gli angoli per ridimensionarlo."}</p></div>
+            <button type="button" className="btn small light tool-expand-button" onClick={() => expanded ? (cancelDrawing(), stopPanning(), setExpanded(false)) : openLargeEditor()}>{expanded ? "✕ Chiudi vista grande" : "⛶ Apri editor grande"}</button></div>
           <div className="tool-editor-toolbar">
-            <div className="tool-editor-actions"><span className="tool-mode-active">▣ Seleziona area</span><button type="button" className="btn small light" onClick={undo} disabled={busy || undoStack.length === 0} title="Annulla (Ctrl+Z)">↶ Annulla</button><button type="button" className="btn small light" onClick={redo} disabled={busy || redoStack.length === 0} title="Ripristina (Ctrl+Y)">↷ Ripristina</button></div>
-            <div className="tool-zoom"><button type="button" aria-label="Riduci zoom" onClick={() => {cancelDrawing();setZoom(z => Math.max(0.5, +(z - 0.2).toFixed(2)));}} disabled={zoom <= 0.5}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" aria-label="Aumenta zoom" onClick={() => {cancelDrawing();setZoom(z => Math.min(3, +(z + 0.2).toFixed(2)));}} disabled={zoom >= 3}>+</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setZoom(1);}} title="Adatta pagina">Adatta</button></div>
+            <div className="tool-editor-actions"><button type="button" className={editorMode === "select" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "select"} onClick={() => changeEditorMode("select")}>▣ Seleziona area</button><button type="button" className={editorMode === "pan" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "pan"} onClick={() => changeEditorMode("pan")}>✋ Sposta pagina</button><button type="button" className="btn small light" onClick={undo} disabled={busy || undoStack.length === 0} title="Annulla (Ctrl+Z)">↶ Annulla</button><button type="button" className="btn small light" onClick={redo} disabled={busy || redoStack.length === 0} title="Ripristina (Ctrl+Y)">↷ Ripristina</button></div>
+            <div className="tool-zoom"><button type="button" aria-label="Riduci zoom" onClick={() => changeZoom(-0.2)} disabled={!fitPage && zoom <= 0.5}>−</button><span className="tool-zoom-value">{zoomDisplay}</span><button type="button" aria-label="Aumenta zoom" onClick={() => changeZoom(0.2)} disabled={!fitPage && zoom >= 3}>+</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setFitPage(true);}} title="Mostra l'intera pagina">Adatta pagina</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setZoom(1);setFitPage(false);}} title="Adatta alla larghezza">Larghezza</button></div>
           </div>
           <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1);setSelectedBox(null);cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1);setSelectedBox(null);cancelDrawing();}}>Successiva →</button></div>
           <div className="tool-preview-body">
             <nav className="tool-thumbnails" aria-label="Miniature delle pagine">
-              <span className="tool-thumbnails-label">PAGINE</span>
+              <span className="tool-thumbnails-label">PAGINE <small>Clicca per ingrandire</small></span>
               {Array.from({length: file.pages}, (_, index) => index + 1).map(number => <button type="button" key={number} className={`tool-thumbnail ${page === number ? "active" : ""}`} aria-current={page === number ? "page" : undefined}
-                title={`Vai alla pagina ${number}`} onClick={() => {setPage(number);setSelectedBox(null);cancelDrawing();}}>
+                title={`Vai alla pagina ${number}`} onClick={() => openLargeEditor(number)}>
                 <img loading="lazy" src={`/api/page/${number}?thumb=1&rev=${revision}`} alt={`Miniatura pagina ${number}`}/>
                 <span>Pagina {number}</span>{pageCounts.has(number) && <b title={`${pageCounts.get(number)} aree oscurate`}>{pageCounts.get(number)}</b>}
               </button>)}
             </nav>
-          <div className="tool-canvas-scroll"><div className="tool-image-wrap" style={{width: `${Math.round(zoom * 100)}%`}}>
-            <img draggable={false} src={`/api/page/${page}?rev=${revision}`} alt={`Pagina ${page} da oscurare`}/>
-            <div ref={layerRef} className="tool-draw-layer" onPointerDown={startDrawing} onPointerMove={moveDrawing}
+          <div ref={viewportRef} className={`tool-canvas-scroll ${editorMode === "pan" ? "pan-mode" : ""}`} onPointerDown={startPanning} onPointerMove={movePanning} onPointerUp={stopPanning} onPointerCancel={stopPanning} onPointerLeave={stopPanning}><div className="tool-image-wrap" style={{width: imageWidth}}>
+            <img draggable={false} src={`/api/page/${page}?${expanded ? "hd=1&" : ""}rev=${revision}`} alt={`Pagina ${page} da oscurare`} onLoad={event => {const img = event.currentTarget; if (img.naturalWidth && img.naturalHeight) setPageAspect(img.naturalWidth / img.naturalHeight);}}/>
+            <div ref={layerRef} className={`tool-draw-layer ${editorMode === "pan" ? "pan-mode" : ""}`} onPointerDown={startDrawing} onPointerMove={moveDrawing}
               onPointerUp={stopDrawing} onPointerLeave={stopDrawing}
               onPointerCancel={cancelDrawing}
+              onDoubleClick={() => {if (!expanded) openLargeEditor();}}
               aria-label="Disegna le aree da oscurare">
               {pageBoxes.map(({box, index}) => <div className={`tool-redact-area editable ${selectedBox === index ? "selected" : ""}`} key={index}
                 onPointerDown={event => startEditing(event, index, "move")}
@@ -403,7 +494,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
             </div>
           </div></div>
           </div>
-          <div className="tool-preview-caption">I riquadri neri indicano le aree da eliminare · Trascina per spostare · Usa gli angoli per ridimensionare · Ctrl+Z per annullare.</div>
+          <div className="tool-preview-caption">Doppio clic sulla pagina: ingrandisci l'editor · Rotellina: scorri · «Sposta pagina»: trascina per navigare · «Seleziona area»: disegna o modifica gli oscuramenti · Ctrl+Z: annulla.</div>
         </section>
 
         <aside className="tool-options">

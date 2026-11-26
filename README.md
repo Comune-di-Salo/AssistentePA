@@ -2,6 +2,15 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Novità v0.10.1 — anteprima completa e editor ingrandito
+
+- L'anteprima si apre in modalità **Adatta pagina**: la pagina PDF completa entra nello spazio disponibile, senza tagliare il fondo. Il pulsante **Larghezza** adatta alla larghezza e permette di scorrere verticalmente.
+- Quando la pagina è ingrandita, usa la **rotellina del mouse** per scorrere. Attiva **Sposta pagina** e trascina il documento per spostarti anche orizzontalmente; torna a **Seleziona area** per disegnare, spostare o ridimensionare gli oscuramenti.
+- Cliccando una **miniatura**, facendo **doppio clic sulla pagina** oppure premendo **Apri editor grande** si apre una vista ampia a tutta finestra, nella quale puoi effettuare tutte le modifiche. Il tasto Esc o **Chiudi vista grande** riporta alla schermata normale.
+- L'editor ingrandito carica immagini più definite (`/api/page/N?hd=1`, fino a 1800 px di larghezza). Le miniature continuano a essere leggere. Le coordinate degli oscuramenti sono indipendenti dallo zoom e i PDF originali restano invariati.
+
+L'oscuramento rimane una rimozione permanente del contenuto, non una semplice copertura nera. Prima di condividere un documento esportato è sempre necessario verificarne il risultato. La versione Windows richiede una nuova compilazione da GitHub Actions.
+
 ## Novità v0.10.0 — editor visivo di oscuramento (Fase 1)
 
 Lo strumento **Oscura dati** ora dispone di un'interfaccia di revisione più comoda:

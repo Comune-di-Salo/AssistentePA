@@ -174,3 +174,28 @@
 .tool-review-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:1050px){.tool-redaction-workspace{grid-template-columns:minmax(0,1fr)}.tool-preview-body{max-height:72vh}}
 @media(max-width:620px){.tool-preview-body{grid-template-columns:81px minmax(0,1fr);min-height:340px;max-height:65vh}.tool-thumbnails{padding:9px 5px}.tool-thumbnail{padding:5px 2px;min-height:65px}.tool-thumbnail img{width:55px;max-height:80px}.tool-preview-body .tool-canvas-scroll{min-height:340px;padding:9px}.tool-editor-toolbar{padding:9px}.tool-zoom{max-width:100%}.tool-review-dialog{padding:20px 16px}.tool-review-actions .btn{flex:1;white-space:normal}}
+
+/* v0.10.1 — pagina intera visibile, navigazione manuale e editor grande. */
+.tool-preview-body{height:clamp(465px,68vh,800px);max-height:none;min-height:0;grid-template-rows:minmax(0,1fr)}
+.tool-thumbnails{min-height:0}
+.tool-thumbnails-label small{display:block;margin-top:6px;font-size:9px;line-height:1.3;letter-spacing:0;text-transform:none;font-weight:600}
+.tool-preview-body .tool-canvas-scroll{height:100%;min-height:0;max-height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-color:#9bbdad #edf2ef}
+.tool-canvas-scroll::-webkit-scrollbar{width:12px;height:12px}
+.tool-canvas-scroll::-webkit-scrollbar-thumb{background:#9bbdad;border:3px solid #edf2ef;border-radius:10px}
+.tool-canvas-scroll::-webkit-scrollbar-track{background:#edf2ef}
+.tool-editor-toolbar .tool-mode-active{cursor:pointer;border-radius:10px}
+.tool-mode-button{display:flex;align-items:center;min-height:36px;border:1px solid #dbe7df;background:white;color:#718b7b;font-size:11px;font-weight:850;padding:8px 11px;border-radius:10px;cursor:pointer}
+.tool-mode-button:hover{background:#f1f8f3;color:#286c58}
+.tool-zoom{max-width:100%}.tool-zoom .tool-zoom-value{min-width:86px;padding:0 5px;white-space:nowrap}
+.tool-expand-button{white-space:nowrap;flex-shrink:0}
+.tool-canvas-scroll.pan-mode,.tool-canvas-scroll.pan-mode .tool-draw-layer,.tool-canvas-scroll.pan-mode .tool-redact-area.editable{cursor:grab!important}
+.tool-canvas-scroll.pan-mode:active,.tool-canvas-scroll.pan-mode:active .tool-draw-layer,.tool-canvas-scroll.pan-mode:active .tool-redact-area.editable{cursor:grabbing!important}
+.tool-editor-backdrop{position:fixed;inset:0;background:#102a29c9;z-index:100}
+.tool-preview.expanded{position:fixed;inset:18px;z-index:101;display:flex;flex-direction:column;width:auto;height:calc(100dvh - 36px);max-height:none;overflow:hidden;box-shadow:0 24px 85px #051e1a80;border:1px solid #cfe4d7}
+.tool-preview.expanded .tool-panel-head{flex-shrink:0}
+.tool-preview.expanded .tool-editor-toolbar,.tool-preview.expanded .tool-pagenav,.tool-preview.expanded .tool-preview-caption{flex-shrink:0}
+.tool-preview.expanded .tool-preview-body{height:auto;flex:1;min-height:0;max-height:none;grid-template-columns:138px minmax(0,1fr)}
+.tool-preview.expanded .tool-thumbnail img{width:92px;max-height:133px}
+.tool-preview.expanded .tool-canvas-scroll{height:100%;max-height:100%;min-height:0}
+@media(max-width:800px){.tool-preview .tool-panel-head{flex-wrap:wrap}.tool-preview.expanded{inset:8px;height:calc(100dvh - 16px)}.tool-preview.expanded .tool-preview-body{grid-template-columns:90px minmax(0,1fr)}.tool-preview.expanded .tool-thumbnail img{width:62px;max-height:94px}}
+@media(max-width:620px){.tool-preview-body{height:clamp(330px,62vh,660px);max-height:none;min-height:0}.tool-preview-body .tool-canvas-scroll{min-height:0;padding:9px}.tool-preview.expanded .tool-panel-head{padding:10px 12px}.tool-preview.expanded .tool-panel-head h2{font-size:15px}.tool-preview.expanded .tool-panel-head p{font-size:10px}.tool-preview.expanded .tool-editor-toolbar{padding:7px}.tool-preview.expanded .tool-preview-caption{font-size:9px;padding:8px}.tool-preview.expanded .tool-preview-body{grid-template-columns:70px minmax(0,1fr)}.tool-preview.expanded .tool-thumbnails{padding:7px 3px}.tool-preview.expanded .tool-thumbnail img{width:46px;max-height:68px}.tool-zoom .tool-zoom-value{min-width:78px}.tool-expand-button{font-size:10px}}

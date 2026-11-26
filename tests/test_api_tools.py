@@ -59,6 +59,14 @@ thumb_width, thumb_height = struct.unpack(">II", thumbnail[16:24])
 assert 0 < thumb_width <= 180 and thumb_height > 0
 print("THUMBNAIL OK", thumb_width, thumb_height)
 
+# La vista ingrandita carica una pagina più definita della preview ordinaria.
+with urllib.request.urlopen(BASE + "/api/page/1?hd=1", timeout=30) as response:
+    large_preview = response.read()
+assert large_preview[:8] == b"\x89PNG\r\n\x1a\n"
+large_width, large_height = struct.unpack(">II", large_preview[16:24])
+assert thumb_width < large_width <= 1800 and large_height > thumb_height
+print("LARGE PREVIEW OK", large_width, large_height)
+
 data = request("/api/redact", json.dumps({"boxes": [box]}).encode())
 with pymupdf.open(stream=data, filetype="pdf") as result:
     text = result[0].get_text()
