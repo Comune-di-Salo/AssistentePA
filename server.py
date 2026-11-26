@@ -19,7 +19,7 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Timer
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, parse_qs, unquote
 
 import pymupdf as fitz
 
@@ -141,7 +141,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.check_local_host() or not self.authenticated():
             self.fail("Accesso locale non autorizzato", 403)
             return
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path == "/api/health":
             self.respond(200, as_json({"ready": True, "file": bool(self.server.source)}))
             return
@@ -155,7 +156,10 @@ class Handler(SimpleHTTPRequestHandler):
                         if page_no < 1 or page_no > doc.page_count:
                             raise ValueError("Pagina inesistente")
                         page = doc[page_no - 1]
-                        maxw = 1000
+                        # Le miniature nella barra laterale usano immagini leggere:
+                        # non serve rasterizzare ogni pagina a larghezza piena.
+                        thumbnail = parse_qs(parsed.query).get("thumb", [""])[0] == "1"
+                        maxw = 180 if thumbnail else 1000
                         scale = min(2.1, maxw / page.rect.width)
                         pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                         result = pix.tobytes("png")

@@ -2,11 +2,33 @@
 import io
 import json
 import os
+import struct
+import atexit
+import threading
 import urllib.request
+import sys
+from pathlib import Path
 
 import pymupdf
 
-BASE = "http://127.0.0.1:" + os.getenv("PDF_SUITE_TEST_PORT", "8765")
+# Per il collaudo automatico avvia un server isolato sulla porta libera del
+# sistema. Con PDF_SUITE_TEST_PORT impostata si può usare un server esterno.
+if os.getenv("PDF_SUITE_TEST_PORT"):
+    BASE = "http://127.0.0.1:" + os.environ["PDF_SUITE_TEST_PORT"]
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from server import Handler, Server
+
+    local_server = Server(("127.0.0.1", 0), Handler)
+    threading.Thread(target=local_server.serve_forever, daemon=True).start()
+    BASE = f"http://127.0.0.1:{local_server.server_address[1]}"
+
+    def close_local_server():
+        local_server.shutdown()
+        local_server.server_close()
+        local_server.tmp.cleanup()
+
+    atexit.register(close_local_server)
 
 
 def request(path, data, contenttype="application/json"):
@@ -28,6 +50,14 @@ with pymupdf.open() as original:
     raw = original.tobytes()
 
 print("UPLOAD", request("/api/upload", raw, "application/pdf")[:100])
+
+# La barra laterale usa miniature molto più piccole dell'anteprima principale.
+with urllib.request.urlopen(BASE + "/api/page/1?thumb=1", timeout=30) as response:
+    thumbnail = response.read()
+assert thumbnail[:8] == b"\x89PNG\r\n\x1a\n"
+thumb_width, thumb_height = struct.unpack(">II", thumbnail[16:24])
+assert 0 < thumb_width <= 180 and thumb_height > 0
+print("THUMBNAIL OK", thumb_width, thumb_height)
 
 data = request("/api/redact", json.dumps({"boxes": [box]}).encode())
 with pymupdf.open(stream=data, filetype="pdf") as result:

@@ -6,6 +6,10 @@ export type PDFTool = "redact" | "pdfa";
 type Upload = {filename: string; pages: number; signatureFlag: number};
 type Box = {page: number; x0: number; y0: number; x1: number; y1: number};
 type Point = {x: number; y: number};
+type Corner = "nw" | "ne" | "sw" | "se";
+type DrawAction =
+  | {kind: "create"; start: Point; end: Point}
+  | {kind: "move" | "resize"; start: Point; end: Point; index: number; original: Box; corner?: Corner};
 type BatchStatus = "pending" | "converting" | "completed" | "failed";
 type BatchItem = {id: number; source: File; status: BatchStatus; message?: string};
 const MAX_PDF_SIZE = 80 * 1024 * 1024;
@@ -49,9 +53,16 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const [page, setPage] = React.useState(1);
   const [revision, setRevision] = React.useState(0);
   const [boxes, setBoxes] = React.useState<Box[]>([]);
-  const dragRef = React.useRef<{start: Point; end: Point} | null>(null);
+  const dragRef = React.useRef<DrawAction | null>(null);
   const previewRef = React.useRef<HTMLDivElement>(null);
+  const layerRef = React.useRef<HTMLDivElement>(null);
+  const editingElementRef = React.useRef<HTMLElement | null>(null);
   const [zoom, setZoom] = React.useState(1);
+  const [selectedBox, setSelectedBox] = React.useState<number | null>(null);
+  const [undoStack, setUndoStack] = React.useState<Box[][]>([]);
+  const [redoStack, setRedoStack] = React.useState<Box[][]>([]);
+  const [reviewOpen, setReviewOpen] = React.useState(false);
+  const [reviewConfirmed, setReviewConfirmed] = React.useState(false);
   const [asPdfa, setAsPdfa] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -62,7 +73,9 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const [batchProgress, setBatchProgress] = React.useState(0);
   const isRedact = tool === "redact";
   const hasSelection = isRedact ? Boolean(file) : batch.length > 0;
-  const pageBoxes = boxes.filter(box => box.page === page);
+  const pageBoxes = boxes.map((box, index) => ({box, index})).filter(item => item.box.page === page);
+  const pageCounts = new Map<number, number>();
+  for (const box of boxes) pageCounts.set(box.page, (pageCounts.get(box.page) || 0) + 1);
 
   async function upload(candidate?: File) {
     if (!candidate || busy) return;
@@ -78,7 +91,8 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Caricamento non riuscito");
       setFile(result as Upload);
-      setPage(1); setBoxes([]); cancelDrawing(); setZoom(1);
+      setPage(1); setBoxes([]); setSelectedBox(null); setUndoStack([]); setRedoStack([]);
+      setReviewOpen(false); setReviewConfirmed(false); cancelDrawing(); setZoom(1);
       setRevision(Date.now());
       setNotice("Documento caricato. Il file originale resterà invariato.");
     } catch (err) {setError(err instanceof Error ? err.message : String(err));}
@@ -164,8 +178,8 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     finally {setBusy(false);}
   }
 
-  function coordinates(event: React.PointerEvent<HTMLDivElement>): Point {
-    const r = event.currentTarget.getBoundingClientRect();
+  function coordinates(event: React.PointerEvent<HTMLElement>): Point {
+    const r = (layerRef.current || event.currentTarget).getBoundingClientRect();
     return {x: clamp((event.clientX - r.left) / Math.max(r.width, 1)),
       y: clamp((event.clientY - r.top) / Math.max(r.height, 1))};
   }
@@ -173,50 +187,139 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   function cancelDrawing() {
     dragRef.current = null;
     if (previewRef.current) previewRef.current.style.display = "none";
+    if (editingElementRef.current) editingElementRef.current.style.visibility = "";
+    editingElementRef.current = null;
   }
 
-  function updatePreview(start: Point, end: Point) {
+  function updatePreview(box: Box) {
     const element = previewRef.current;
     if (!element) return;
     element.style.display = "block";
-    element.style.left = `${Math.min(start.x, end.x) * 100}%`;
-    element.style.top = `${Math.min(start.y, end.y) * 100}%`;
-    element.style.width = `${Math.abs(end.x - start.x) * 100}%`;
-    element.style.height = `${Math.abs(end.y - start.y) * 100}%`;
+    element.style.left = `${box.x0 * 100}%`;
+    element.style.top = `${box.y0 * 100}%`;
+    element.style.width = `${(box.x1 - box.x0) * 100}%`;
+    element.style.height = `${(box.y1 - box.y0) * 100}%`;
   }
+
+  function candidateBox(action: DrawAction, end: Point): Box {
+    if (action.kind === "create") return {page,
+      x0: Math.min(action.start.x, end.x), y0: Math.min(action.start.y, end.y),
+      x1: Math.max(action.start.x, end.x), y1: Math.max(action.start.y, end.y)};
+    const original = action.original;
+    if (action.kind === "move") {
+      const width = original.x1 - original.x0, height = original.y1 - original.y0;
+      const x0 = Math.max(0, Math.min(1 - width, original.x0 + end.x - action.start.x));
+      const y0 = Math.max(0, Math.min(1 - height, original.y0 + end.y - action.start.y));
+      return {...original, x0, x1: x0 + width, y0, y1: y0 + height};
+    }
+    const minSize = 0.006;
+    const corner = action.corner || "se";
+    return {...original,
+      x0: corner.includes("w") ? Math.min(end.x, original.x1 - minSize) : original.x0,
+      x1: corner.includes("e") ? Math.max(end.x, original.x0 + minSize) : original.x1,
+      y0: corner.includes("n") ? Math.min(end.y, original.y1 - minSize) : original.y0,
+      y1: corner.includes("s") ? Math.max(end.y, original.y0 + minSize) : original.y1};
+  }
+
+  function commitBoxes(next: Box[]) {
+    setUndoStack(previous => [...previous.slice(-49), boxes]);
+    setRedoStack([]); setBoxes(next); setNotice(""); setError("");
+  }
+
+  function undo() {
+    if (busy || undoStack.length === 0) return;
+    setRedoStack(previous => [...previous, boxes]);
+    setBoxes(undoStack[undoStack.length - 1]); setUndoStack(undoStack.slice(0, -1));
+    setSelectedBox(null); setReviewConfirmed(false); cancelDrawing();
+  }
+
+  function redo() {
+    if (busy || redoStack.length === 0) return;
+    setUndoStack(previous => [...previous, boxes]);
+    setBoxes(redoStack[redoStack.length - 1]); setRedoStack(redoStack.slice(0, -1));
+    setSelectedBox(null); setReviewConfirmed(false); cancelDrawing();
+  }
+
+  function removeBox(index: number) {
+    if (busy) return;
+    commitBoxes(boxes.filter((_, i) => i !== index));
+    setSelectedBox(null); setReviewConfirmed(false);
+  }
+
+  React.useEffect(() => {
+    if (!isRedact || !file) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.target instanceof HTMLElement && event.target.closest("input,textarea,[contenteditable='true']")) return;
+      if (reviewOpen) {
+        if (event.key === "Escape") setReviewOpen(false);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault(); if (event.shiftKey) redo(); else undo();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+        event.preventDefault(); redo();
+      } else if (event.key === "Escape") {
+        cancelDrawing(); setSelectedBox(null);
+      } else if ((event.key === "Delete" || event.key === "Backspace") && selectedBox !== null) {
+        event.preventDefault(); removeBox(selectedBox);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isRedact, file, boxes, undoStack, redoStack, selectedBox, busy, reviewOpen]);
 
   function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
     if (busy || boxes.length >= 500 || event.button !== 0) return;
-    // Evita setPointerCapture e i re-render continui dell'intera anteprima.
+    // Un solo riquadro temporaneo viene aggiornato durante il movimento;
+    // nessun setState per frame né setPointerCapture (evita la schermata bianca).
     event.preventDefault();
     const point = coordinates(event);
-    const next = {start: point, end: point};
-    dragRef.current = next;
-    updatePreview(point, point);
+    dragRef.current = {kind: "create", start: point, end: point};
+    setSelectedBox(null);
+    updatePreview({page, x0: point.x, y0: point.y, x1: point.x, y1: point.y});
+  }
+
+  function startEditing(event: React.PointerEvent<HTMLElement>, index: number, kind: "move" | "resize", corner?: Corner) {
+    if (busy || event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    const original = boxes[index];
+    if (!original) return;
+    const start = coordinates(event);
+    dragRef.current = {kind, start, end: start, original, index, corner};
+    setSelectedBox(index);
+    editingElementRef.current = kind === "resize"
+      ? (event.currentTarget.parentElement as HTMLElement) : event.currentTarget;
+    editingElementRef.current.style.visibility = "hidden";
+    updatePreview(original);
   }
 
   function moveDrawing(event: React.PointerEvent<HTMLDivElement>) {
     if (!dragRef.current) return;
-    const next = {...dragRef.current, end: coordinates(event)};
-    dragRef.current = next;
-    updatePreview(next.start, next.end);
+    const end = coordinates(event);
+    dragRef.current = {...dragRef.current, end};
+    updatePreview(candidateBox(dragRef.current, end));
   }
 
   function stopDrawing(event: React.PointerEvent<HTMLDivElement>) {
     const current = dragRef.current;
     if (!current) return;
+    const box = candidateBox(current, coordinates(event));
     cancelDrawing();
-    const end = coordinates(event);
-    const box: Box = {page, x0: Math.min(current.start.x, end.x), y0: Math.min(current.start.y, end.y),
-      x1: Math.max(current.start.x, end.x), y1: Math.max(current.start.y, end.y)};
     if (box.x1 - box.x0 > 0.002 && box.y1 - box.y0 > 0.002) {
-      setBoxes(prev => [...prev, box]); setNotice(""); setError("");
+      if (current.kind === "create") {
+        commitBoxes([...boxes, box]); setSelectedBox(boxes.length);
+      } else if (JSON.stringify(box) !== JSON.stringify(current.original)) {
+        commitBoxes(boxes.map((existing, i) => i === current.index ? box : existing));
+        setSelectedBox(current.index);
+      }
+      setReviewConfirmed(false);
     }
   }
 
   async function exportFile() {
     if (!file || busy || (isRedact && boxes.length === 0)) return;
-    if (isRedact && !window.confirm(`Applicare definitivamente ${boxes.length} oscuramenti al nuovo PDF? Le aree selezionate non saranno più recuperabili dal file esportato. L'originale resterà invariato.`)) return;
+    if (isRedact && !reviewConfirmed) return;
+    setReviewOpen(false);
     setBusy(true); setError(""); setNotice(isRedact ? "Applicazione degli oscuramenti in corso…" : "Conversione PDF/A-2b in corso…");
     try {
       const blob = await downloadResult(isRedact ? "/api/redact" : "/api/pdfa",
@@ -243,7 +346,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     <div className="tool-steps">
       <span className={hasSelection ? "completed" : "current"}><b>{hasSelection ? "✓" : "1"}</b> Scegli {isRedact ? "il PDF" : "i PDF"}</span><i/>
       <span className={hasSelection ? "current" : ""}><b>2</b> {isRedact ? "Oscura le aree" : "Converti"}</span><i/>
-      <span><b>3</b> Scarica</span>
+      <span className={reviewOpen ? "current" : ""}><b>3</b> Verifica e scarica</span>
     </div>
 
     <input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple={!isRedact} className="tool-hidden"
@@ -267,32 +370,51 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
       <div className="tool-redaction-workspace">
         <section className="tool-preview">
-          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>Disegna un rettangolo nero sui dati da eliminare. Ripeti sulle altre pagine.</p></div><div className="tool-zoom"><button type="button" onClick={() => setZoom(z => Math.max(0.8, +(z - 0.2).toFixed(2)))} disabled={zoom <= 0.8}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" onClick={() => setZoom(z => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={zoom >= 2}>+</button></div></div>
-          <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1); cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1); cancelDrawing();}}>Successiva →</button></div>
+          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>Disegna un riquadro; poi trascinalo per spostarlo o usa gli angoli per ridimensionarlo.</p></div></div>
+          <div className="tool-editor-toolbar">
+            <div className="tool-editor-actions"><span className="tool-mode-active">▣ Seleziona area</span><button type="button" className="btn small light" onClick={undo} disabled={busy || undoStack.length === 0} title="Annulla (Ctrl+Z)">↶ Annulla</button><button type="button" className="btn small light" onClick={redo} disabled={busy || redoStack.length === 0} title="Ripristina (Ctrl+Y)">↷ Ripristina</button></div>
+            <div className="tool-zoom"><button type="button" aria-label="Riduci zoom" onClick={() => {cancelDrawing();setZoom(z => Math.max(0.5, +(z - 0.2).toFixed(2)));}} disabled={zoom <= 0.5}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" aria-label="Aumenta zoom" onClick={() => {cancelDrawing();setZoom(z => Math.min(3, +(z + 0.2).toFixed(2)));}} disabled={zoom >= 3}>+</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setZoom(1);}} title="Adatta pagina">Adatta</button></div>
+          </div>
+          <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1);setSelectedBox(null);cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1);setSelectedBox(null);cancelDrawing();}}>Successiva →</button></div>
+          <div className="tool-preview-body">
+            <nav className="tool-thumbnails" aria-label="Miniature delle pagine">
+              <span className="tool-thumbnails-label">PAGINE</span>
+              {Array.from({length: file.pages}, (_, index) => index + 1).map(number => <button type="button" key={number} className={`tool-thumbnail ${page === number ? "active" : ""}`} aria-current={page === number ? "page" : undefined}
+                title={`Vai alla pagina ${number}`} onClick={() => {setPage(number);setSelectedBox(null);cancelDrawing();}}>
+                <img loading="lazy" src={`/api/page/${number}?thumb=1&rev=${revision}`} alt={`Miniatura pagina ${number}`}/>
+                <span>Pagina {number}</span>{pageCounts.has(number) && <b title={`${pageCounts.get(number)} aree oscurate`}>{pageCounts.get(number)}</b>}
+              </button>)}
+            </nav>
           <div className="tool-canvas-scroll"><div className="tool-image-wrap" style={{width: `${Math.round(zoom * 100)}%`}}>
             <img draggable={false} src={`/api/page/${page}?rev=${revision}`} alt={`Pagina ${page} da oscurare`}/>
-            <div className="tool-draw-layer" onPointerDown={startDrawing} onPointerMove={moveDrawing}
+            <div ref={layerRef} className="tool-draw-layer" onPointerDown={startDrawing} onPointerMove={moveDrawing}
               onPointerUp={stopDrawing} onPointerLeave={stopDrawing}
               onPointerCancel={cancelDrawing}
               aria-label="Disegna le aree da oscurare">
-              {pageBoxes.map((box, index) => <div className="tool-redact-area" key={index}
+              {pageBoxes.map(({box, index}) => <div className={`tool-redact-area editable ${selectedBox === index ? "selected" : ""}`} key={index}
+                onPointerDown={event => startEditing(event, index, "move")}
+                title={`Oscuramento ${index + 1}: trascina per spostare, usa gli angoli per ridimensionare`}
                 style={{left: `${box.x0 * 100}%`, top: `${box.y0 * 100}%`,
-                  width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%`}}/>)}
+                  width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%`}}>
+                {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => <span key={corner} className={`tool-resize-handle ${corner}`} title={`Ridimensiona ${corner}`}
+                  onPointerDown={event => startEditing(event, index, "resize", corner)}/>)}
+              </div>)}
               <div ref={previewRef} className="tool-redact-area drawing" style={{display:"none"}}/>
             </div>
           </div></div>
-          <div className="tool-preview-caption">Il nero indica le aree che saranno effettivamente eliminate nel PDF esportato.</div>
+          </div>
+          <div className="tool-preview-caption">I riquadri neri indicano le aree da eliminare · Trascina per spostare · Usa gli angoli per ridimensionare · Ctrl+Z per annullare.</div>
         </section>
 
         <aside className="tool-options">
           <div className="tool-panel-head"><div><h2>Aree selezionate</h2><p>{boxes.length} {boxes.length === 1 ? "oscuramento" : "oscuramenti"} complessivi</p></div></div>
-          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark"><strong>Come iniziare</strong><p>1. Trova il dato sensibile nella pagina.</p><p>2. Trascina il mouse per coprirlo.</p><p>3. Premi «Scarica PDF oscurato».</p></div>
-            : boxes.map((box, index) => <div className="tool-mark" key={index}><div><strong>Oscuramento {index + 1}</strong><span>Pagina {box.page}</span></div><button type="button" title={`Rimuovi oscuramento ${index + 1}`} onClick={() => setBoxes(prev => prev.filter((_, i) => i !== index))}>Rimuovi</button></div>)}
+          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark"><strong>Come iniziare</strong><p>1. Trova il dato sensibile nella pagina.</p><p>2. Trascina il mouse per coprirlo.</p><p>3. Premi «Verifica e scarica».</p></div>
+            : boxes.map((box, index) => <div className={`tool-mark ${selectedBox === index ? "selected" : ""}`} key={index}><button className="tool-mark-goto" type="button" onClick={() => {setPage(box.page);setSelectedBox(index);cancelDrawing();}}><strong>Oscuramento {index + 1}</strong><span>Pagina {box.page}</span></button><button type="button" title={`Rimuovi oscuramento ${index + 1}`} onClick={() => removeBox(index)}>Rimuovi</button></div>)}
           </div>
-          <button className="tool-undo" type="button" disabled={boxes.length === 0} onClick={() => setBoxes(prev => prev.slice(0, -1))}>↶ Annulla ultima selezione</button>
+          <div className="tool-selection-summary">{pageCounts.size} {pageCounts.size === 1 ? "pagina con oscuramenti" : "pagine con oscuramenti"} su {file.pages}</div>
           <details className="tool-more"><summary>Prima di scaricare: cosa verificare</summary><p>Controlla tutte le pagine, comprese data e luogo di nascita, codice fiscale e firme. I riquadri sono manuali anche nei PDF scansionati.</p></details>
           <label className="tool-check"><input type="checkbox" checked={asPdfa} onChange={event => setAsPdfa(event.target.checked)}/> <span>Converti anche in PDF/A-2b</span></label>
-          <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={exportFile}>{busy ? "Elaborazione…" : asPdfa ? "Scarica PDF oscurato in PDF/A" : "Scarica PDF oscurato"}</button>
+          <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={() => {setReviewConfirmed(false);setReviewOpen(true);}}>{busy ? "Elaborazione…" : "Verifica e scarica PDF"}</button>
           <small className="tool-hint">Il testo e i pixel interessati vengono rimossi, non soltanto coperti. Non si modifica il file originale.</small>
         </aside>
       </div>
@@ -329,5 +451,20 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     </div>}
 
     {(error || notice) && <div className={`tool-message ${error ? "tool-error" : ""}`} role={error ? "alert" : "status"}><span>{error || notice}</span><button type="button" onClick={() => {setError(""); setNotice("");}} aria-label="Chiudi messaggio">×</button></div>}
+    {isRedact && file && reviewOpen && <div className="tool-review-overlay" onMouseDown={event => {if (event.target === event.currentTarget && !busy) setReviewOpen(false);}}>
+      <section className="tool-review-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-review-title">
+        <div className="tool-review-head"><div><div className="eyebrow">ULTIMO CONTROLLO</div><h2 id="tool-review-title">Verifica gli oscuramenti</h2></div><button className="tool-review-close" type="button" disabled={busy} onClick={() => setReviewOpen(false)} aria-label="Chiudi verifica">×</button></div>
+        <p>Stai per creare un nuovo PDF con i dati selezionati eliminati definitivamente. Il documento originale non verrà modificato.</p>
+        <div className="tool-review-stats"><div><strong>{boxes.length}</strong><span>aree da eliminare</span></div><div><strong>{pageCounts.size} / {file.pages}</strong><span>pagine con oscuramenti</span></div></div>
+        <div className="tool-review-pages" aria-label="Pagine con aree da oscurare">
+          {[...pageCounts.entries()].sort((a,b) => a[0] - b[0]).map(([number,count]) => <button type="button" key={number} onClick={() => {setPage(number);setSelectedBox(null);setReviewOpen(false);}}>
+            <span>Pagina {number}</span><strong>{count} {count === 1 ? "area" : "aree"}</strong><span>Controlla →</span>
+          </button>)}
+        </div>
+        {file.signatureFlag > 0 && <div className="tool-warning">Il documento contiene firme digitali: la modifica potrebbe invalidarle. Conserva l'originale.</div>}
+        <label className="tool-review-confirm"><input type="checkbox" checked={reviewConfirmed} onChange={event => setReviewConfirmed(event.target.checked)}/><span>Ho controllato tutte le pagine e confermo che le aree selezionate devono essere eliminate definitivamente.</span></label>
+        <div className="tool-review-actions"><button className="btn light" type="button" disabled={busy} onClick={() => setReviewOpen(false)}>Torna a modificare</button><button className="btn primary" type="button" disabled={busy || !reviewConfirmed} onClick={exportFile}>{busy ? "Elaborazione…" : asPdfa ? "Conferma e scarica PDF/A" : "Conferma e scarica PDF"}</button></div>
+      </section>
+    </div>}
   </div>;
 }

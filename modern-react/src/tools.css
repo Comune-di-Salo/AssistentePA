@@ -127,3 +127,50 @@
 .tool-more.batch{margin:15px 0 0}
 @media(max-width:1050px){.tool-redaction-workspace,.tool-batch-workspace{grid-template-columns:minmax(0,1fr)}.tool-options{max-width:none}.tool-batch-info{max-width:none}}
 @media(max-width:620px){.tool-page{padding:17px 11px}.tool-heading{gap:12px}.tool-steps{gap:7px;flex-wrap:wrap}.tool-steps>span{font-size:10px}.tool-steps i{width:11px}.tool-upload{padding:26px 17px;min-height:315px}.tool-upload h2{font-size:21px}.tool-batch-head{padding:17px;align-items:flex-start}.tool-batch-actions{justify-content:flex-start}.tool-batch-drop{margin:0 12px 12px}.tool-batch-list{padding:0 10px}.tool-batch-footer{padding:14px 13px}.tool-batch-info{padding:21px}.tool-canvas-scroll{min-height:340px}}
+
+/* v1.0 — Editor di oscuramento: miniature, manipolazione diretta, verifica finale. */
+.tool-redaction-workspace{grid-template-columns:minmax(0,2.15fr) minmax(295px,.83fr)}
+.tool-preview-body{display:grid;grid-template-columns:116px minmax(0,1fr);min-height:460px;max-height:min(76vh,870px);background:#edf2ef}
+.tool-thumbnails{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 10px;overflow-y:auto;overflow-x:hidden;background:#f7faf8;border-right:1px solid #dce9e0}
+.tool-thumbnails-label{font-size:9px;letter-spacing:1.3px;color:#769489;font-weight:900;text-align:center;margin-bottom:4px}
+.tool-thumbnail{position:relative;display:flex;flex-direction:column;gap:5px;align-items:center;padding:6px 5px 8px;min-height:83px;border-radius:9px;border:2px solid transparent;background:transparent;color:#789185;text-align:center;font-size:10px;font-weight:700}
+.tool-thumbnail:hover{background:#eaf5ee}.tool-thumbnail.active{background:#e0f2e8;border-color:#208d78;color:#176c5b}
+.tool-thumbnail img{width:72px;max-height:103px;object-fit:contain;background:white;border:1px solid #d5e2da;box-shadow:0 2px 5px #1e3e2b18;pointer-events:none}
+.tool-thumbnail b{position:absolute;top:4px;right:3px;display:grid;place-items:center;border-radius:99px;min-width:20px;height:20px;padding:0 4px;background:#146e62;color:white;font-size:10px}
+.tool-preview-body .tool-canvas-scroll{min-width:0;min-height:460px;max-height:none;height:100%;overflow:auto;padding:19px}
+.tool-editor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 16px;background:#fbfdfb;border-bottom:1px solid #e3ede6}
+.tool-editor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tool-mode-active{display:flex;align-items:center;min-height:36px;border:1px solid #b8decc;background:#e7f5ee;color:#187b65;font-size:11px;font-weight:900;padding:8px 11px;border-radius:10px}
+.tool-zoom{height:36px}.tool-zoom button{height:36px}.tool-zoom-fit{width:auto!important;min-width:55px;padding:0 7px!important;font-size:10px!important;font-weight:800}
+.tool-redact-area.editable{pointer-events:auto;cursor:move;background:rgba(20,25,24,.85);outline:2px solid #d5bf94;outline-offset:-1px;touch-action:none}
+.tool-redact-area.editable.selected{outline:2px solid #1d9e83;outline-offset:1px;box-shadow:0 0 0 3px #f4faf3a8}
+.tool-redact-area.editable:hover{outline-color:#2eae8d}
+.tool-resize-handle{position:absolute;width:12px;height:12px;border:2px solid #147e70;background:#fff;box-shadow:0 1px 5px #14352c5e;z-index:2;pointer-events:auto;border-radius:3px}
+.tool-resize-handle.nw{top:-6px;left:-6px;cursor:nwse-resize}
+.tool-resize-handle.ne{top:-6px;right:-6px;cursor:nesw-resize}
+.tool-resize-handle.sw{bottom:-6px;left:-6px;cursor:nesw-resize}
+.tool-resize-handle.se{bottom:-6px;right:-6px;cursor:nwse-resize}
+.tool-redact-area.drawing{z-index:3;pointer-events:none;outline-color:#21a88f}
+.tool-mark.selected{border-color:#2aa68b;background:#eef9f1}
+.tool-mark-goto{display:flex;align-items:flex-start;flex-direction:column;gap:4px;flex:1;text-align:left;padding:0!important;color:#335c49!important}
+.tool-mark-goto:hover{background:none!important;text-decoration:underline}
+.tool-mark-goto strong{font-size:12px}.tool-mark-goto span{font-size:10px;color:#8b9f90}
+.tool-selection-summary{padding:0 16px 15px;color:#639077;font-size:11px;font-weight:800}
+.tool-privacy-tip{margin-top:7px}
+.tool-review-overlay{position:fixed;inset:0;z-index:90;background:#142b2bbf;display:flex;align-items:center;justify-content:center;padding:20px}
+.tool-review-dialog{width:min(100%,610px);max-height:92vh;overflow-y:auto;background:white;border-radius:22px;box-shadow:0 24px 60px #071e1940;padding:25px}
+.tool-review-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.tool-review-head h2{font-size:27px;margin-top:7px;color:#264638}
+.tool-review-close{border:1px solid #e4ebe6;background:white;border-radius:10px;width:35px;height:35px;font-size:23px;color:#668073}
+.tool-review-dialog>p{font-size:13px;line-height:1.65;color:#748a7f;margin:13px 0 18px}
+.tool-review-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.tool-review-stats>div{display:flex;flex-direction:column;gap:4px;background:#f0f8f3;border:1px solid #dfede4;border-radius:12px;padding:14px}
+.tool-review-stats strong{font-size:25px;color:#177963}.tool-review-stats span{font-size:11px;color:#729080}
+.tool-review-pages{max-height:165px;overflow:auto;border:1px solid #e1ebe5;border-radius:11px;margin-bottom:15px}
+.tool-review-pages button{display:flex;justify-content:space-between;gap:9px;align-items:center;width:100%;border:0;border-bottom:1px solid #e8efeb;background:#fff;padding:12px 15px;color:#557565;text-align:left;font-size:12px}
+.tool-review-pages button:last-child{border-bottom:0}.tool-review-pages button:hover{background:#f4faf6}.tool-review-pages strong{color:#277e64}
+.tool-review-confirm{display:flex;gap:11px;align-items:flex-start;padding:13px;border-radius:11px;background:#fff9ec;border:1px solid #e9ddc0;font-size:12px;line-height:1.6;color:#755e32;cursor:pointer}
+.tool-review-confirm input{margin-top:3px;width:17px;height:17px;accent-color:#158473;flex-shrink:0}
+.tool-review-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
+@media(max-width:1050px){.tool-redaction-workspace{grid-template-columns:minmax(0,1fr)}.tool-preview-body{max-height:72vh}}
+@media(max-width:620px){.tool-preview-body{grid-template-columns:81px minmax(0,1fr);min-height:340px;max-height:65vh}.tool-thumbnails{padding:9px 5px}.tool-thumbnail{padding:5px 2px;min-height:65px}.tool-thumbnail img{width:55px;max-height:80px}.tool-preview-body .tool-canvas-scroll{min-height:340px;padding:9px}.tool-editor-toolbar{padding:9px}.tool-zoom{max-width:100%}.tool-review-dialog{padding:20px 16px}.tool-review-actions .btn{flex:1;white-space:normal}}

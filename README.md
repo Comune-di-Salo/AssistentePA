@@ -2,6 +2,21 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Novità v0.10.0 — editor visivo di oscuramento (Fase 1)
+
+Lo strumento **Oscura dati** ora dispone di un'interfaccia di revisione più comoda:
+
+1. Carica un PDF e scegli la pagina dalle **miniature laterali**. Il motore locale restituisce immagini piccole (`/api/page/N?thumb=1`) per non caricare inutilmente le anteprime a piena risoluzione.
+2. Trascina il puntatore sulla pagina per creare il riquadro nero. Per correggerlo, **trascina il riquadro** oppure **ridimensionalo dagli angoli**. Le coordinate restano proporzionali alla pagina anche quando cambi lo zoom.
+3. Usa **Annulla / Ripristina** (anche Ctrl+Z e Ctrl+Y), oppure rimuovi un oscuramento dall'elenco. Le miniature segnalano le pagine sulle quali sono presenti aree selezionate. Lo zoom può andare dal 50% al 300%.
+4. Premi **Verifica e scarica PDF**: una finestra mostra il numero di aree e pagine interessate e permette di tornare su ciascuna pagina. Per esportare devi confermare esplicitamente di aver controllato gli oscuramenti. Puoi continuare a scegliere l'esportazione in PDF/A-2b.
+
+Come nella versione precedente, **i riquadri vengono trasformati in vere cancellazioni del contenuto**, non in semplici coperture nere. Il PDF originale rimane invariato. Il trascinamento usa un livello HTML leggero e aggiorna solo il riquadro temporaneo, senza `setPointerCapture` o re-render React continui, per evitare la vecchia schermata bianca.
+
+L'oscuramento resta **manuale**: il rilevamento automatico dei dati personali e l'OCR assistito appartengono a una fase successiva. Ricontrollare sempre il PDF esportato prima della distribuzione, in particolare se sono presenti dati sensibili o firme digitali.
+
+Per ottenere l'aggiornamento su Windows, ricompilare l'EXE da GitHub Actions e scaricare il nuovo Artifact.
+
 ## Novità v0.9.0 — interfaccia semplificata
 
 La schermata iniziale adotta una **griglia unica degli strumenti**, ispirata alla semplicità dei flussi di iLovePDF e PDF24: le cinque funzioni disponibili sono riconoscibili subito, con una descrizione breve e una casella di ricerca. La navigazione laterale usa nomi completi quando c'è spazio e si compatta su schermi più piccoli.
