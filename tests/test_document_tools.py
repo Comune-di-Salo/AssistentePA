@@ -1,8 +1,11 @@
 """Test autonomi e privi di dati personali per i due nuovi strumenti."""
 import tempfile
 import unittest
+import os
+import shutil
 from pathlib import Path
 import sys
+from unittest import mock
 
 import pymupdf
 
@@ -90,6 +93,44 @@ class DocumentToolsTests(unittest.TestCase):
             self.assertIn("Documento di prova", result[0].get_text())
             self.assertIn("pdfaid:part='2'", result.get_xml_metadata())
             self.assertNotEqual(result.xref_get_key(result.pdf_catalog(), "OutputIntents")[0], "null")
+
+    def test_pdfa_conversion_with_accented_windows_paths(self):
+        # Riproduce il problema delle cartelle "Comune di Salò" e dei nomi
+        # utente con accenti, incluso un TEMP Unicode.
+        base = Path(self.work.name) / "Utente Salò"
+        profile_folder = base / "PDF Suite città"
+        temporary_folder = base / "Temp"
+        profile_folder.mkdir(parents=True)
+        temporary_folder.mkdir(parents=True)
+        source = base / "Documento più recente.pdf"
+        shutil.copyfile(self.file, source)
+        from document_tools import _icc_profile, _gs_binary
+        profile = profile_folder / "profilo sRGB.icc"
+        shutil.copyfile(_icc_profile(_gs_binary()), profile)
+        with mock.patch.dict(os.environ, {"PDF_SUITE_GS_ICC": str(profile)}), \
+             mock.patch.object(tempfile, "tempdir", str(temporary_folder)):
+            output, report = convert_pdfa(source)
+        self.assertTrue(report["preflight"])
+        with pymupdf.open(stream=output, filetype="pdf") as converted:
+            self.assertIn("Documento di prova", converted[0].get_text())
+            self.assertIn("pdfaid:part='2'", converted.get_xml_metadata())
+
+        # Anche il flusso «Oscura dati + converti in PDF/A» usa la stessa
+        # conversione; il documento intermedio può trovarsi in un TEMP accentato.
+        with pymupdf.open(source) as original:
+            page = original[0]
+            target = page.search_for("INFORMAZIONE_RISERVATA")[0] + (-2, -2, 2, 2)
+            mark = {"page": 1, "x0": target.x0 / page.rect.width,
+                    "y0": target.y0 / page.rect.height,
+                    "x1": target.x1 / page.rect.width, "y1": target.y1 / page.rect.height}
+        redacted_source = base / "Documento oscurato più recente.pdf"
+        redacted_source.write_bytes(redact_pdf(source, [mark]))
+        with mock.patch.dict(os.environ, {"PDF_SUITE_GS_ICC": str(profile)}), \
+             mock.patch.object(tempfile, "tempdir", str(temporary_folder)):
+            redacted_pdfa, report = convert_pdfa(redacted_source)
+        self.assertTrue(report["preflight"])
+        with pymupdf.open(stream=redacted_pdfa, filetype="pdf") as converted:
+            self.assertNotIn("INFORMAZIONE_RISERVATA", converted[0].get_text())
 
 
 if __name__ == "__main__":

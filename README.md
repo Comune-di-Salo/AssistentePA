@@ -2,6 +2,14 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Correzione v0.10.3 — PDF/A e percorsi Windows con accenti
+
+Risolto l'errore `ascii codec can't encode character` che poteva comparire durante la conversione PDF/A, specialmente se la cartella dell'app, il nome utente Windows o il percorso del profilo colore contenevano lettere accentate (per esempio **Salò**).
+
+Il motore Ghostscript usa ora una cartella temporanea privata con nomi relativi ASCII (`srgb.icc`, `input.pdf`, `pdfa_profile.ps`), anziché incorporare percorsi Unicode in un file PostScript scritto in ASCII. Il cambiamento si applica sia a **Converti PDF/A** sia a **Oscura dati + Converti anche in PDF/A-2b**. I file originali rimangono invariati e nessun dato viene inviato online.
+
+È stato aggiunto un test di regressione con cartelle, profilo ICC, file sorgente e cartella temporanea contenenti caratteri accentati. Per aggiornare il programma Windows, ricompilare l'EXE da GitHub Actions e scaricare il nuovo Artifact.
+
 ## Correzione v0.10.2 — miniature senza ingrandimento automatico
 
 Un clic su una miniatura **cambia soltanto pagina**, senza attivare la vista ingrandita. Per aprire l'editor grande premi **Apri editor grande** oppure fai doppio clic sulla pagina principale. La navigazione normale e le aree oscurate già selezionate restano disponibili. Il nuovo EXE va ricompilato da GitHub Actions.

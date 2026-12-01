@@ -143,16 +143,25 @@ def convert_pdfa(source: Path) -> tuple[bytes, dict]:
         tempdir = Path(temp)
         prefix = tempdir / "pdfa_profile.ps"
         result = tempdir / "archivio_pdfa2b.pdf"
-        prefix.write_text(_pdfa_prefix(profile), encoding="ascii")
+        # Ghostscript riceve solo nomi relativi ASCII: in Windows la cartella
+        # dell'app, il profilo sRGB o il TEMP dell'utente possono contenere
+        # accenti (es. "Salò"). Il percorso completo dentro al PostScript
+        # causava UnicodeEncodeError durante write_text(encoding="ascii").
+        # Usiamo cwd per risolvere i file, senza esporre quei percorsi al PS.
+        shutil.copyfile(profile, tempdir / "srgb.icc")
+        shutil.copyfile(source, tempdir / "input.pdf")
+        prefix.write_text(_pdfa_prefix(Path("srgb.icc")), encoding="ascii")
         command = [
             ghostscript, "-dBATCH", "-dNOPAUSE", "-dSAFER", "-q",
             "-sDEVICE=pdfwrite", "-dPDFA=2", "-dPDFACompatibilityPolicy=2",
             "-sColorConversionStrategy=RGB", "-dEmbedAllFonts=true", "-dSubsetFonts=true",
-            "-dDetectDuplicateImages=true", f"--permit-file-read={profile}",
-            f"-sOutputFile={result}", str(prefix), str(source),
+            "-dDetectDuplicateImages=true", "--permit-file-read=srgb.icc",
+            "-sOutputFile=archivio_pdfa2b.pdf", "pdfa_profile.ps", "input.pdf",
         ]
         try:
-            job = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+            job = subprocess.run(command, cwd=tempdir, capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace",
+                                 timeout=180, check=False)
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("Conversione PDF/A interrotta dopo tre minuti") from exc
         if job.returncode != 0 or not result.is_file():

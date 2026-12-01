@@ -6,6 +6,7 @@ import struct
 import atexit
 import threading
 import urllib.request
+from urllib.parse import quote
 import sys
 from pathlib import Path
 
@@ -31,10 +32,13 @@ else:
     atexit.register(close_local_server)
 
 
-def request(path, data, contenttype="application/json"):
+def request(path, data, contenttype="application/json", filename=None):
+    headers = {"Content-Type": contenttype}
+    if filename:
+        headers["X-Pdf-Name"] = quote(filename)
     req = urllib.request.Request(
         BASE + path, data=data,
-        headers={"Content-Type": contenttype}, method="POST",
+        headers=headers, method="POST",
     )
     with urllib.request.urlopen(req, timeout=200) as response:
         return response.read()
@@ -49,7 +53,9 @@ with pymupdf.open() as original:
            "x1": target.x1 / page.rect.width, "y1": target.y1 / page.rect.height}
     raw = original.tobytes()
 
-print("UPLOAD", request("/api/upload", raw, "application/pdf")[:100])
+upload_info = json.loads(request("/api/upload", raw, "application/pdf", "Comune di Salò.pdf"))
+assert upload_info["filename"] == "Comune di Salò.pdf"
+print("UPLOAD OK", upload_info["pages"], "pagina/e, nome con accento")
 
 # La barra laterale usa miniature molto più piccole dell'anteprima principale.
 with urllib.request.urlopen(BASE + "/api/page/1?thumb=1", timeout=30) as response:
