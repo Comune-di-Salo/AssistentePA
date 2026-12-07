@@ -6,6 +6,7 @@ import * as React from "react";
 import {createRoot} from "react-dom/client";
 import {PDFTools} from "./PDFTools";
 import type {PDFTool} from "./PDFTools";
+import pkg from "../package.json";
 
 type Group = {
   id: string;
@@ -83,7 +84,7 @@ function contiguousFirstGap(gaps:number[]){if(!gaps.length)return null;let end=g
 async function jsonFetch(url:string,options?:RequestInit) {
   const r=await fetch(url,options);const body=await r.json().catch(()=>({error:'Risposta non valida'}));if(!r.ok)throw Error(body.error||'Errore del server locale');return body;
 }
-const FALLBACK_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.11.0-beta.1';
+const FALLBACK_VERSION = pkg.version || '0.11.0';
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? 'beta' : 'stable';
 const REPO_URL = 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop';
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === 'beta' ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
