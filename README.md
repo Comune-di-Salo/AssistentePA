@@ -2,6 +2,28 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Installazione (Windows)
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) *(link diretto all'ultima versione stabile pubblicata)*.
+2. Scarica l'installer Windows più recente (a partire dalla versione `v0.11.0`, es. `pdf_suite_setup_v0.11.0.exe`).
+3. Avvia il file di setup e segui la procedura guidata:
+   - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
+   - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
+4. Avvia **PDF Suite** dal menu Start (o dal collegamento sul Desktop, se selezionato).
+
+- **Ultima versione Beta (test):** [PDF Suite Beta `v0.11.1-beta.1`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.11.1-beta.1) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione e badge BETA)*.
+- **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases).
+
+## Aggiornamenti Automatici
+- Ad ogni avvio dell'applicazione installata su Windows, viene effettuato un controllo in background sulle [GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) senza rallentare l'apertura della finestra e senza mai inviare alcun documento o dato personale.
+- Se viene rilevata una versione più recente sul proprio canale (`Stabile` o `Beta`), compare un avviso che chiede conferma; è sempre possibile controllare e forzare l'aggiornamento anche da **Impostazioni → Controlla aggiornamenti**.
+- Alla conferma, l'app scarica il nuovo installer mostrando la barra di avanzamento, esegue l'aggiornamento in modalità silenziosa tramite Inno Setup e riavvia automaticamente la nuova versione.
+- In assenza di connessione internet (o se la versione è già aggiornata), il controllo viene saltato silenziosamente e l'app funziona normalmente offline.
+
+### Pubblicare una nuova versione e test Beta (Manutentori)
+Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
+- **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.11.1-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.11.1-beta.1.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
+- **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.11.1` o `1.0.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.11.1.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
 ## Novità v0.11.0 — Installer unico Windows, aggiornamenti automatici e doppio canale Stabile / Beta
 
 - **Unico installer Windows (`.exe`)**: GitHub Actions (`.github/workflows/release.yml`) compila e pubblica automaticamente un solo eseguibile di installazione Inno Setup (`pdf_suite_setup_v<versione>.exe` sul canale Stabile, `pdf_suite_setup_beta_v<versione>.exe` sul canale Beta). L'installazione è **per-utente** (non richiede permessi di amministratore), aggiunge il collegamento nel menu Start (e facoltativamente sul Desktop) e avvia l'app senza estrazioni temporanee.
