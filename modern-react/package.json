@@ -1,6 +1,6 @@
 {
   "name": "pdf-suite-frontend",
-  "version": "0.11.0",
+  "version": "0.11.1-beta.1",
   "private": true,
   "type": "module",
   "scripts": {

@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.11.1-beta.1] - 2026-12-07
+### Prima Pre-release del canale Beta (`PDF Suite Beta`)
+- Allineata funzionalmente alla stabile `v0.11.0`, pronta come base per lo sviluppo delle nuove funzionalità Beta (tra cui la futura integrazione AI di anonimizzazione).
+- Installabile e utilizzabile in parallelo a `PDF Suite` Stabile con icona arancione dedicata (`icon_beta.ico`), badge **BETA** esplicito e aggiornamenti automatici dedicati alle Pre-release.
+
+---
+
 ## [0.11.0] - 2026-12-07
 ### Prima release con installer unico Windows, aggiornamenti automatici e doppio canale
 - **Installer Windows unico (Inno Setup)**: un solo eseguibile (`pdf_suite_setup_v0.11.0.exe` su canale Stabile, `pdf_suite_setup_beta_v<versione>.exe` su canale Beta) installabile per-utente senza permessi di amministratore, con avvio rapido, scorciatoia Start/Desktop e disinstallazione pulita.
