@@ -1,13 +1,13 @@
 {
   "name": "pdf-suite-desktop",
   "productName": "PDF Suite",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "description": "PDF Suite: oscuramento definitivo, conversione PDF/A-2b e gestione locale dei documenti",
-  "author": "PDF Suite contributors",
+  "author": "Comune di Salò",
   "private": true,
   "main": "main.cjs",
   "scripts": {
-    "dist:win": "electron-builder --win portable --x64"
+    "dist:win": "electron-builder --win dir --x64"
   },
   "devDependencies": {
     "electron": "44.9.3",
@@ -23,6 +23,8 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "updater.cjs",
       "package.json"
     ],
     "extraResources": [
@@ -35,6 +37,10 @@
         "to": "icon.ico"
       },
       {
+        "from": "build/icon_beta.ico",
+        "to": "icon_beta.ico"
+      },
+      {
         "from": "../dist/ghostscript",
         "to": "ghostscript"
       }
@@ -42,17 +48,15 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "dir",
           "arch": [
             "x64"
           ]
         }
       ],
-      "artifactName": "${productName}-${version}-Windows-Portable.${ext}",
       "signAndEditExecutable": true,
       "icon": "build/icon.ico",
       "signExecutable": false
     }
   }
 }
-

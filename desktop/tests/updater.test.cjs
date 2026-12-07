@@ -1,0 +1,80 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const updater = require('../updater.cjs');
+
+test('parseVersion e compareVersions gestiscono beta e stable correttamente', () => {
+  assert.equal(updater.getChannel('0.11.0-beta.1'), 'beta');
+  assert.equal(updater.getChannel('1.0.0'), 'stable');
+  assert.equal(updater.compareVersions('0.11.0-beta.2', '0.11.0-beta.1'), 1);
+  assert.equal(updater.compareVersions('0.11.0', '0.11.0-beta.9'), 1);
+  assert.equal(updater.compareVersions('0.11.0-beta.1', '0.11.0-beta.1'), 0);
+  assert.equal(updater.compareVersions('0.10.3', '0.11.0-beta.1'), -1);
+  assert.equal(updater.compareVersions('1.0.0-rc.1', '1.0.0-beta.3'), 1);
+});
+
+test('selectSetupAsset sceglie solo l installer coerente col canale', () => {
+  const assets = [
+    { name: 'pdf_suite_setup_v1.0.0.exe', browser_download_url: 'https://github.com/a/stable.exe', size: 100 },
+    { name: 'pdf_suite_setup_beta_v1.0.1-beta.1.exe', browser_download_url: 'https://github.com/a/beta.exe', size: 120 },
+    { name: 'notes.txt', browser_download_url: 'https://github.com/a/notes.txt', size: 10 },
+  ];
+  assert.equal(updater.selectSetupAsset(assets, 'beta')?.assetName, 'pdf_suite_setup_beta_v1.0.1-beta.1.exe');
+  assert.equal(updater.selectSetupAsset(assets, 'stable')?.assetName, 'pdf_suite_setup_v1.0.0.exe');
+});
+
+test('fetchLatestRelease in canale beta seleziona la pre-release più recente', async () => {
+  const fakeFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      {
+        tag_name: 'v0.11.0-beta.1',
+        draft: false,
+        prerelease: true,
+        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.1.exe', browser_download_url: 'https://github.com/r/b1.exe' }],
+      },
+      {
+        tag_name: 'v0.11.0-beta.3',
+        draft: false,
+        prerelease: true,
+        html_url: 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.11.0-beta.3',
+        body: 'Novità beta 3',
+        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.3.exe', browser_download_url: 'https://github.com/r/b3.exe' }],
+      },
+      {
+        tag_name: 'v0.11.0-beta.2',
+        draft: false,
+        prerelease: true,
+        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.2.exe', browser_download_url: 'https://github.com/r/b2.exe' }],
+      },
+    ],
+  });
+
+  const rel = await updater.fetchLatestRelease('0.11.0-beta.1', { fetch: fakeFetch });
+  assert.equal(rel?.version, '0.11.0-beta.3');
+  assert.equal(rel?.assetName, 'pdf_suite_setup_beta_v0.11.0-beta.3.exe');
+  assert.equal(rel?.channel, 'beta');
+
+  const upToDate = await updater.fetchLatestRelease('0.11.0-beta.3', { fetch: fakeFetch });
+  assert.equal(upToDate, null);
+});
+
+test('fetchLatestRelease in canale stable ignora le pre-release', async () => {
+  const fakeFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      tag_name: 'v1.1.0',
+      draft: false,
+      prerelease: false,
+      html_url: 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v1.1.0',
+      assets: [{ name: 'pdf_suite_setup_v1.1.0.exe', browser_download_url: 'https://github.com/r/s11.exe' }],
+    }),
+  });
+
+  const rel = await updater.fetchLatestRelease('1.0.0', { fetch: fakeFetch });
+  assert.equal(rel?.version, '1.1.0');
+  assert.equal(rel?.channel, 'stable');
+});

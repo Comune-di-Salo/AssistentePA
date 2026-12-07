@@ -3,6 +3,7 @@ import * as React from "react";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {PDFSuiteApp} from "../src/App";
+import pkg from "../package.json";
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
@@ -46,5 +47,20 @@ describe("esperienza utente semplificata", () => {
     expect(screen.getByLabelText("Nome del PDF Divisione manuale")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Scarica ZIP"}));
     expect(screen.getByRole("dialog", {name: "Esporta documenti"})).not.toBeNull();
+  });
+
+  it("mostra lo stato del canale e la sezione aggiornamenti in Impostazioni", () => {
+    const isBeta = /-(alpha|beta|rc)/i.test(pkg.version);
+    render(<PDFSuiteApp/>);
+    if (isBeta) {
+      expect(screen.getAllByText("BETA").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Versione Beta/i).length).toBeGreaterThan(0);
+    } else {
+      expect(screen.queryByText("BETA")).toBeNull();
+    }
+    fireEvent.click(screen.getByTitle("Impostazioni"));
+    expect(screen.getByRole("heading", {name: "Impostazioni e informazioni"})).not.toBeNull();
+    expect(screen.getByText(isBeta ? /Beta \(Test \/ Pre-release\)/i : /Stabile \(Produzione\)/i)).not.toBeNull();
+    expect(screen.getByRole("button", {name: /Controlla aggiornamenti/i})).not.toBeNull();
   });
 });

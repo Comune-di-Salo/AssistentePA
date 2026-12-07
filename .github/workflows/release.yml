@@ -1,0 +1,405 @@
+name: Build & Release Windows Installer
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'LICENZE_E_PRIVACY.md'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-2025
+    timeout-minutes: 60
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: 1 - Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 2 - Leggi versione, determina canale e verifica se rilasciare
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $desktopPkg = Get-Content -Raw -Path "desktop/package.json" | ConvertFrom-Json
+          $reactPkg = Get-Content -Raw -Path "modern-react/package.json" | ConvertFrom-Json
+          $ver = [string]$desktopPkg.version
+          $reactVer = [string]$reactPkg.version
+
+          if (-not $ver) {
+            throw "Versione mancante in desktop/package.json"
+          }
+          if ($ver -ne $reactVer) {
+            throw "Versioni disallineate: desktop/package.json=$ver, modern-react/package.json=$reactVer"
+          }
+
+          $tag = "v$ver"
+          $isBeta = $ver -match '-(alpha|beta|rc)'
+          $refName = "${{ github.ref_name }}"
+          $refType = "${{ github.ref_type }}"
+          $eventName = "${{ github.event_name }}"
+
+          # Protezioni anti-pasticcio tra branch main (Stabile) e branch dev (Beta), come su qr_generator
+          if ($refType -eq "branch" -and $refName -eq "main") {
+            if ($isBeta) {
+              throw "BLOCCATO: version='$ver' è una versione beta/pre-release ma sei sul branch 'main'! Rimuovi '-beta...' prima di rilasciare in produzione."
+            }
+            $channel = "stable"
+          } elseif ($refType -eq "branch" -and $refName -eq "dev") {
+            if (-not $isBeta) {
+              Write-Host "Branch 'dev' con versione stabile '$ver' (probabile riallineamento da main). Build saltata per sicurezza: su 'dev' usa versioni '-beta.X' (es. 0.11.1-beta.1)."
+              "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+              exit 0
+            }
+            $channel = "beta"
+          } else {
+            $channel = if ($isBeta) { "beta" } else { "stable" }
+          }
+          $setupFile = if ($channel -eq "beta") {
+            "releases/pdf_suite_setup_beta_v$ver.exe"
+          } else {
+            "releases/pdf_suite_setup_v$ver.exe"
+          }
+
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "setup_file=$setupFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          $releaseExists = $false
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            $releaseExists = $true
+          }
+          $global:LASTEXITCODE = 0
+          $ErrorActionPreference = $prevEap
+
+          if ($eventName -eq "workflow_dispatch" -or $refType -eq "tag" -or -not $releaseExists) {
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "release_exists=$releaseExists" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Channel=$channel | Release $tag verrà compilata e pubblicata (esistente=$releaseExists)."
+          } else {
+            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Channel=$channel | La release $tag esiste già. Build saltata: incrementa 'version' in desktop/package.json e modern-react/package.json per pubblicare un nuovo aggiornamento."
+          }
+
+      - name: 3 - Controlla i file necessari
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          $required = @(
+            'server.py',
+            'requirements.txt',
+            'installer.iss',
+            'modern-react/package.json',
+            'modern-react/index.html',
+            'desktop/package.json',
+            'desktop/main.cjs',
+            'desktop/preload.cjs',
+            'desktop/updater.cjs',
+            'desktop/build/generate_icon.py',
+            'desktop/set-app-name.cjs',
+            'engine/motore_pdf.py',
+            'engine/motore_moduli.py',
+            'engine/document_tools.py',
+            'modern-react/src/PDFTools.tsx',
+            'modern-react/src/tools.css',
+            'engine/references/Esenzione DURC.pdf',
+            'engine/references/Dichiarazione requisiti.pdf',
+            'engine/references/Conto corrente dedicato.pdf',
+            'engine/references/Comunicazione CCNL.pdf',
+            'tests/test_api.py',
+            'tests/test_document_tools.py',
+            'tests/test_api_tools.py',
+            'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "File mancante: ${file}"
+            }
+          }
+          Write-Host "Tutti i file richiesti sono presenti."
+
+      - name: 4 - Installa Python
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+
+      - name: 5 - Installa Node.js
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 6 - Configura icona e metadati del canale
+        if: steps.version.outputs.should_release == 'true'
+        env:
+          APP_NAME: PDF Suite
+        run: |
+          node desktop/set-app-name.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Configurazione desktop fallita' }
+          node --test desktop/tests/updater.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Test auto-updater falliti' }
+
+      - name: 7 - Installa le dipendenze Python
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento pip fallito' }
+          python -m pip install -r requirements.txt 'pyinstaller>=6.10,<7' 'Pillow>=11,<13'
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione dipendenze Python fallita' }
+
+      - name: 8 - Compila e verifica l'interfaccia React
+        if: steps.version.outputs.should_release == 'true'
+        working-directory: modern-react
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione React fallita' }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Compilazione React fallita' }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { throw 'Controllo TypeScript fallito' }
+          npm run test:ui
+          if ($LASTEXITCODE -ne 0) { throw 'Test interfaccia falliti' }
+
+      - name: 9 - Prepara Ghostscript per PDF/A offline
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          $installedRoot = Join-Path $env:ProgramFiles 'gs'
+          if (-not (Test-Path $installedRoot)) {
+            choco install ghostscript --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installazione Ghostscript fallita' }
+          }
+          $versions = @(Get-ChildItem $installedRoot -Directory | Where-Object {
+            Test-Path (Join-Path $_.FullName 'bin/gswin64c.exe')
+          } | Sort-Object Name -Descending)
+          if ($versions.Count -eq 0) { throw 'Ghostscript x64 non trovato' }
+          $root = $versions[0].FullName
+          New-Item -Path 'dist' -ItemType Directory -Force | Out-Null
+          $destination = Join-Path (Resolve-Path 'dist').Path 'ghostscript'
+          Copy-Item -LiteralPath $root -Destination $destination -Recurse -Force
+          $bin = Join-Path $destination 'bin/gswin64c.exe'
+          $icc = Join-Path $destination 'iccprofiles/srgb.icc'
+          if (-not (Test-Path $bin)) { throw 'Binario Ghostscript non copiato' }
+          if (-not (Test-Path $icc)) { throw 'Profilo sRGB per PDF/A non trovato nel pacchetto' }
+          "PDF_SUITE_GS_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PDF_SUITE_GS_ICC=$icc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & $bin -version
+          if ($LASTEXITCODE -ne 0) { throw 'Ghostscript non eseguibile' }
+
+      - name: 10 - Copia il frontend nel backend ed esegui i test Python
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          if (Test-Path 'web') { Remove-Item 'web' -Recurse -Force }
+          Copy-Item 'modern-react/dist' 'web' -Recurse
+          if (-not (Test-Path 'web/index.html')) { throw 'web/index.html mancante' }
+
+          $env:PDF_SUITE_PORT = '8765'
+          $env:PDF_SUITE_NO_BROWSER = '1'
+          $process = Start-Process -FilePath 'python' -ArgumentList 'server.py' -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $result = Invoke-RestMethod 'http://127.0.0.1:8765/api/health' -TimeoutSec 2
+                if ($result.ready) { $ready = $true; break }
+              } catch { }
+              if ($process.HasExited) { break }
+            }
+            if (-not $ready) { throw 'Server PDF locale non disponibile per i test' }
+            python tests/test_api.py
+            if ($LASTEXITCODE -ne 0) { throw 'Test API PDF falliti' }
+            python tests/test_api_tools.py
+            if ($LASTEXITCODE -ne 0) { throw 'Test API oscuramento e PDF/A falliti' }
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+          python tests/test_document_tools.py
+          if ($LASTEXITCODE -ne 0) { throw 'Test motore oscuramento e PDF/A falliti' }
+
+      - name: 11 - Genera e verifica il backend Python EXE
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          $arguments = @(
+            '--noconfirm',
+            '--clean',
+            '--onedir',
+            '--name', 'pdfsuite-backend',
+            '--paths', 'engine',
+            '--hidden-import', 'motore_moduli',
+            '--hidden-import', 'motore_pdf',
+            '--hidden-import', 'document_tools',
+            '--add-data', 'engine;engine',
+            '--add-data', 'web;web',
+            'server.py'
+          )
+          & python -m PyInstaller @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller non ha completato il backend' }
+          if (-not (Test-Path 'dist/pdfsuite-backend/pdfsuite-backend.exe')) {
+            throw 'dist/pdfsuite-backend/pdfsuite-backend.exe non generato'
+          }
+
+          $env:PDF_SUITE_PORT = '8766'
+          $env:PDF_SUITE_NO_BROWSER = '1'
+          $exe = (Resolve-Path 'dist/pdfsuite-backend/pdfsuite-backend.exe').Path
+          $process = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $result = Invoke-RestMethod 'http://127.0.0.1:8766/api/health' -TimeoutSec 2
+                if ($result.ready) { $ready = $true; break }
+              } catch { }
+              if ($process.HasExited) { break }
+            }
+            if (-not $ready) { throw 'Il backend compilato non si avvia correttamente' }
+            $env:PDF_SUITE_TEST_PORT = '8766'
+            python tests/test_api_tools.py
+            if ($LASTEXITCODE -ne 0) { throw 'Oscuramento/PDF-A non funzionanti nel backend compilato' }
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: 12 - Genera icone Windows (Stabile + Beta)
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          python desktop/build/generate_icon.py
+          if ($LASTEXITCODE -ne 0) { throw 'Generazione icone fallita' }
+          if (-not (Test-Path 'desktop/build/icon.ico')) { throw 'icon.ico mancante' }
+          if (-not (Test-Path 'desktop/build/icon_beta.ico')) { throw 'icon_beta.ico mancante' }
+
+      - name: 13 - Impacchetta Electron (win-unpacked)
+        if: steps.version.outputs.should_release == 'true'
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Installazione Electron fallita' }
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Electron Builder ha restituito un errore' }
+          if (-not (Test-Path '../release/win-unpacked/PDF Suite.exe')) {
+            throw 'Eseguibile Electron win-unpacked non trovato'
+          }
+
+      - name: 14 - Compila unico installer Windows con Inno Setup
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Installazione Inno Setup fallita' }
+          }
+          $ver = "${{ steps.version.outputs.version }}"
+          $channel = "${{ steps.version.outputs.channel }}"
+          & $iscc "/DMyAppVersion=$ver" "/DAppChannel=$channel" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup ha restituito un errore' }
+
+          $setupFile = "${{ steps.version.outputs.setup_file }}"
+          if (-not (Test-Path $setupFile)) {
+            throw "Installer atteso non generato: $setupFile"
+          }
+          Get-Item $setupFile | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}} | Format-Table
+
+      - name: 15 - Pubblica GitHub Release
+        if: steps.version.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $ver = "${{ steps.version.outputs.version }}"
+          $channel = "${{ steps.version.outputs.channel }}"
+          $setupFile = "${{ steps.version.outputs.setup_file }}"
+
+          $allTags = git tag --sort=-v:refname | Where-Object { $_ -and $_ -ne $tag }
+          if ($channel -eq "stable") {
+            $prevTag = $allTags | Where-Object { $_ -notmatch '-(alpha|beta|rc)' } | Select-Object -First 1
+          } else {
+            $prevTag = $allTags | Select-Object -First 1
+          }
+
+          $notesLines = @()
+          if (Test-Path "CHANGELOG.md") {
+            $cl = Get-Content -Raw -Path "CHANGELOG.md" -Encoding UTF8
+            $escapedVer = [regex]::Escape($ver)
+            $pattern = "(?ms)^##\s+\[$escapedVer\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)"
+            if ($cl -match $pattern) {
+              $sectionBody = $Matches[1].Trim()
+              $sectionBody = ($sectionBody -replace '(?m)^---\s*$', '').Trim()
+              if ($sectionBody) {
+                $notesLines += $sectionBody
+              }
+            }
+          }
+
+          if ($notesLines.Count -eq 0) {
+            if ($prevTag) {
+              $notesLines += "### Modifiche rispetto a $prevTag"
+              $commits = git log "$prevTag..HEAD" --no-merges --pretty=format:"- %s (%h)"
+            } else {
+              $notesLines += "### Modifiche incluse in questa release"
+              $commits = git log -n 20 --no-merges --pretty=format:"- %s (%h)"
+            }
+            if ($commits) {
+              $notesLines += $commits
+            } else {
+              $notesLines += "- Aggiornamento alla versione $ver."
+            }
+          }
+
+          if ($prevTag) {
+            $notesLines += ""
+            $notesLines += "---"
+            $notesLines += "**Confronto completo delle modifiche:** https://github.com/${{ github.repository }}/compare/$prevTag...$tag"
+          }
+
+          $notesFile = "release_notes.md"
+          ($notesLines -join "`n") | Set-Content -Path $notesFile -Encoding UTF8
+
+          if ("${{ steps.version.outputs.release_exists }}" -eq "true") {
+            gh release upload $tag $setupFile --clobber
+            gh release edit $tag --notes-file $notesFile
+          } elseif ($channel -eq "beta") {
+            gh release create $tag $setupFile `
+              --title "PDF Suite Beta v$ver" `
+              --prerelease `
+              --notes-file $notesFile
+          } else {
+            gh release create $tag $setupFile `
+              --title "PDF Suite v$ver" `
+              --notes-file $notesFile
+          }
+
+      - name: 16 - Carica installer come artifact di backup
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-Suite-Windows-Setup
+          path: ${{ steps.version.outputs.setup_file }}
+          if-no-files-found: error
+          retention-days: 30

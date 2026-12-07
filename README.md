@@ -2,6 +2,15 @@
 
 Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
 
+## Novità v0.11.0 — Installer unico Windows, aggiornamenti automatici e doppio canale Stabile / Beta
+
+- **Unico installer Windows (`.exe`)**: GitHub Actions (`.github/workflows/release.yml`) compila e pubblica automaticamente un solo eseguibile di installazione Inno Setup (`pdf_suite_setup_v<versione>.exe` sul canale Stabile, `pdf_suite_setup_beta_v<versione>.exe` sul canale Beta). L'installazione è **per-utente** (non richiede permessi di amministratore), aggiunge il collegamento nel menu Start (e facoltativamente sul Desktop) e avvia l'app senza estrazioni temporanee.
+- **Aggiornamenti automatici da GitHub Releases**: ad ogni avvio dell'app installata (o manualmente da **Impostazioni → Controlla aggiornamenti**), Electron interroga GitHub Releases sul canale corrispondente (`Stabile` / `Beta`), scarica il nuovo installer e aggiorna l'applicazione in modalità silenziosa riavviandola automaticamente. Nessun documento o dato personale lascia mai il PC.
+- **Doppio branch `main` (Stabile) e `dev` (Beta)**:
+  - `main`: versioni stabili senza suffisso (es. `0.11.0`) → `PDF Suite`, icona verde petrolio, Release ufficiale.
+  - `dev`: versioni pre-release con suffisso `-beta.X` (es. `0.11.1-beta.1`) → `PDF Suite Beta`, icona arancione, badge **BETA** ovunque, `Pre-release` su GitHub.
+  - Le due versioni hanno cartella, `AppId`, profilo utente e aggiornamenti separati: possono essere **installate e tenute aperte contemporaneamente** sullo stesso PC.
+
 ## Correzione v0.10.3 — PDF/A e percorsi Windows con accenti
 
 Risolto l'errore `ascii codec can't encode character` che poteva comparire durante la conversione PDF/A, specialmente se la cartella dell'app, il nome utente Windows o il percorso del profilo colore contenevano lettere accentate (per esempio **Salò**).
@@ -84,38 +93,14 @@ La build GitHub Actions include Ghostscript e il relativo profilo colore nel pac
 
 Test locali: `python tests/test_document_tools.py`; con `python server.py` avviato su 127.0.0.1:8765, eseguire `python tests/test_api_tools.py`. Per i test PDF/A occorre Ghostscript disponibile nel PATH e un profilo sRGB installato.
 
-## Repository e distribuzione Windows
+## Repository, build e distribuzione Windows
 
-La repository usa il nome corretto `PDF-Suite-Desktop`. Per compilare l'eseguibile aggiornato, vai in **Actions → PDF Suite - EXE Windows portatile → Run workflow**. Il workflow e' manuale per evitare compilazioni sovrapposte. A fine compilazione, scarica l'archivio `PDF-Suite-Windows-Portable` dalla sezione **Artifacts** della run riuscita.
+La repository pubblica è `Comune-di-Salo/PDF-Suite-Desktop`. Il workflow `.github/workflows/release.yml` compila automaticamente l'unico installer Windows e pubblica la relativa **GitHub Release** quando viene incrementata la versione in `desktop/package.json` e `modern-react/package.json` e pushato il commit:
+- su **`main`** (versioni stabili, es. `0.11.0`): pubblica la Release stabile (blocca per sicurezza eventuali versioni `-beta`).
+- su **`dev`** (versioni beta, es. `0.11.1-beta.1`): pubblica una `Pre-release` per il canale Beta (salta la build se la versione non è `-beta`).
 
-### Versione v0.6.0: nome libero e avvio più rapido
-
-Il workflow manuale in Actions ora ha il campo `app_name`: scrivi un nome come `Archivio PDF Salò`, senza caratteri vietati nei percorsi Windows. Il nome scelto compare nel file EXE e nella finestra.
-
-Scarica gli artifact dalla run:
-- **PDF-Suite-Windows-Portable**: un unico file EXE, comodo ma con estrazione all'avvio.
-- **PDF-Suite-Windows-Fast**: ZIP da estrarre una volta sola. Per avviarlo esegui il file EXE nella cartella estratta; **non spostarlo separatamente**, perché ha bisogno delle altre cartelle accanto.
-
-Il backend PyInstaller ora usa `--onedir` per evitare estrazioni ripetute. Una schermata di avvio appare mentre parte il motore. Non è possibile garantire tempi identici su tutti i PC, specialmente con antivirus aziendali.
-
-### Icona personalizzata (v0.5.1)
-
-L'icona originale verde petrolio riprende l'interfaccia Floot. I sorgenti sono in `desktop/build/icon.svg` e `desktop/build/generate_icon.py`. Durante la build, il generatore crea `desktop/build/icon.ico` (16-256 px) e `icon.png`; Electron Builder incorpora il file ICO nell'EXE, e la finestra usa la stessa icona via `extraResources`. Per rigenerarla in locale: `pip install Pillow` e poi `python desktop/build/generate_icon.py`.
-
-**Importante:** il flag `signAndEditExecutable` ora e' attivo per scrivere icona e metadati sull'EXE, mentre `signExecutable` e' disattivato (nessun certificato di firma incluso). Il file Windows resta non firmato.
-
-### Struttura
-- `modern-react/` — interfaccia React/TypeScript
-- `desktop/` — wrapper Electron e configurazione dell'eseguibile Windows
-- `server.py`, `engine/` — backend Python e riconoscimento locale dei documenti
-- `engine/references/` — quattro modelli PDF vuoti necessari al riconoscimento
-- `tests/` — test API e documento sintetico, senza dati personali
-- `.github/workflows/main.yml` — compilazione Windows via GitHub Actions
-
-La compilazione include un backend autonomo PyInstaller: l'utilizzatore non dovrebbe aver bisogno di installare Python o Node. Il risultato va comunque **collaudato su Windows** e autorizzato dall'IT del Comune, se richiesto. L'EXE non è firmato digitalmente.
-
-### Riservatezza
-La repository deve restare **privata**. Non caricare PDF compilati contenenti dati personali, codici fiscali, firme o contratti di terzi. I quattro modelli in `engine/references/` devono rimanere i soli riferimenti reali presenti nel repository; i documenti di prova in `tests/fixtures/` devono essere sintetici.
+### Riservatezza dei documenti
+La repository è **pubblica**: non caricare mai PDF compilati contenenti dati personali, codici fiscali, firme o contratti di terzi. I quattro modelli in `engine/references/` devono rimanere vuoti e privi di compilazioni; i documenti di prova in `tests/fixtures/` devono essere sintetici.
 
 ### Documenti firmati
 L'estrazione di pagine PDF può invalidare firme digitali: conservare sempre il file originale e verificarne la validità prima dell'uso amministrativo.

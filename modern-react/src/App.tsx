@@ -83,12 +83,95 @@ function contiguousFirstGap(gaps:number[]){if(!gaps.length)return null;let end=g
 async function jsonFetch(url:string,options?:RequestInit) {
   const r=await fetch(url,options);const body=await r.json().catch(()=>({error:'Risposta non valida'}));if(!r.ok)throw Error(body.error||'Errore del server locale');return body;
 }
-const seedState={screen:'home' as Screen,mode:'moduli' as Mode,tool:'redact' as PDFTool,search:'',filename:'',fileMeta:null,groups:[] as Group[],original:[] as Group[],history:[] as Group[][],selected:'',page:1,version:0,busy:false,error:'',notice:'',identityOpen:'',newName:'Nuovo_documento',showAdd:false,full:false,exportOpen:false,csv:true};
+const FALLBACK_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.11.0-beta.1';
+const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? 'beta' : 'stable';
+const REPO_URL = 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop';
+const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === 'beta' ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
+const defaultDesktopInfo = {
+  version: FALLBACK_VERSION,
+  channel: FALLBACK_CHANNEL,
+  displayName: FALLBACK_CHANNEL === 'beta' ? 'PDF Suite Beta' : 'PDF Suite',
+  repoUrl: REPO_URL,
+  releasesUrl: DEFAULT_RELEASES_URL,
+  isPackaged: false,
+  canUninstall: false,
+};
+const defaultUpdateState = {
+  status: 'idle',
+  currentVersion: FALLBACK_VERSION,
+  channel: FALLBACK_CHANNEL,
+  remoteVersion: null as string | null,
+  releaseUrl: DEFAULT_RELEASES_URL,
+  notes: '',
+  progress: null as number | null,
+  message: '',
+};
+const seedState={screen:'home' as Screen,mode:'moduli' as Mode,tool:'redact' as PDFTool,search:'',filename:'',fileMeta:null,groups:[] as Group[],original:[] as Group[],history:[] as Group[][],selected:'',page:1,version:0,busy:false,error:'',notice:'',identityOpen:'',newName:'Nuovo_documento',showAdd:false,full:false,exportOpen:false,csv:true,appInfo:defaultDesktopInfo,updateState:defaultUpdateState,updateDismissed:false};
 export class PDFSuiteApp extends React.Component<{},typeof seedState> {
   fileInput:any;
-  constructor(props:any){super(props);this.state={...seedState};this.fileInput={current:null};}
-  switchMode=(mode:Mode)=>this.setState({...seedState,mode,screen:'upload',version:this.state.version+1});
-  openTool=(tool:PDFTool)=>this.setState({...seedState,tool,screen:'tools',version:this.state.version+1});
+  unsubscribeUpdates:any;
+  constructor(props:any){super(props);this.state={...seedState};this.fileInput={current:null};this.unsubscribeUpdates=null;}
+  componentDidMount(){
+    const bridge=(window as any).pdfSuiteDesktop;
+    if(!bridge)return;
+    bridge.getAppInfo?.().then((info:any)=>{
+      if(!info)return;
+      this.setState({
+        appInfo:{...defaultDesktopInfo,...info},
+        updateState:info.updateState?{...defaultUpdateState,...info.updateState}:this.state.updateState,
+      });
+    }).catch(()=>{});
+    if(typeof bridge.onUpdateState==='function'){
+      this.unsubscribeUpdates=bridge.onUpdateState((next:any)=>{
+        if(!next)return;
+        this.setState(prev=>({
+          updateState:{...prev.updateState,...next},
+          updateDismissed:next.status==='available'?false:prev.updateDismissed,
+        }));
+      });
+    }
+  }
+  componentWillUnmount(){if(typeof this.unsubscribeUpdates==='function')this.unsubscribeUpdates();}
+  checkUpdates=async()=>{
+    const bridge=(window as any).pdfSuiteDesktop;
+    if(!bridge?.checkForUpdates){
+      this.setState({notice:'Il controllo aggiornamenti automatico è attivo nella versione desktop installata su Windows.'});
+      return;
+    }
+    try{
+      const next=await bridge.checkForUpdates();
+      if(next)this.setState({updateState:{...defaultUpdateState,...next}});
+    }catch(e:any){
+      this.setState({error:e?.message||String(e)});
+    }
+  };
+  installUpdate=async()=>{
+    const bridge=(window as any).pdfSuiteDesktop;
+    if(!bridge?.installUpdate)return;
+    try{
+      const next=await bridge.installUpdate();
+      if(next)this.setState({updateState:{...defaultUpdateState,...next}});
+    }catch(e:any){
+      this.setState({error:e?.message||String(e)});
+    }
+  };
+  uninstallApp=async()=>{
+    const bridge=(window as any).pdfSuiteDesktop;
+    if(!bridge?.uninstallApp)return;
+    try{
+      const res=await bridge.uninstallApp();
+      if(res?.message)this.setState({notice:res.message});
+    }catch(e:any){
+      this.setState({error:e?.message||String(e)});
+    }
+  };
+  openRepoUrl=(url:string)=>{
+    const bridge=(window as any).pdfSuiteDesktop;
+    if(bridge?.openExternal){bridge.openExternal(url);return;}
+    window.open(url,'_blank','noopener,noreferrer');
+  };
+  switchMode=(mode:Mode)=>this.setState({...seedState,appInfo:this.state.appInfo,updateState:this.state.updateState,updateDismissed:this.state.updateDismissed,mode,screen:'upload',version:this.state.version+1});
+  openTool=(tool:PDFTool)=>this.setState({...seedState,appInfo:this.state.appInfo,updateState:this.state.updateState,updateDismissed:this.state.updateDismissed,tool,screen:'tools',version:this.state.version+1});
   goHome=()=>this.setState({screen:'home',notice:'',full:false});
   async receiveFile(file:File|null){if(!file)return;this.setState({busy:true,error:'',notice:''});try{
     const array=await file.arrayBuffer();const response=await jsonFetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/pdf','X-Pdf-Name':encodeURIComponent(file.name)},body:array});
@@ -157,15 +240,17 @@ export class PDFSuiteApp extends React.Component<{},typeof seedState> {
     ];
     const query=this.state.search.trim().toLocaleLowerCase('it');
     const filtered=tools.filter(t=>(t.name+' '+t.desc+' '+t.category).toLocaleLowerCase('it').includes(query));
+    const isBeta=this.state.appInfo.channel==='beta';
     return <div className="home-screen">
       <section className="homeHero">
-        <div className="homeHeroText"><div className="homeHeroTag"><span className="statusDot"/> PDF SUITE DESKTOP · TUTTO IN LOCALE</div>
+        <div className="homeHeroText"><div className="homeHeroTag"><span className={'statusDot'+(isBeta?' beta':'')}/> {isBeta?`PDF SUITE DESKTOP · VERSIONE BETA v${this.state.appInfo.version} · TUTTO IN LOCALE`:`PDF SUITE DESKTOP · v${this.state.appInfo.version} · TUTTO IN LOCALE`}</div>
           <h1>Che cosa vuoi fare<br/>con i tuoi <em>PDF?</em></h1>
           <p>Seleziona uno strumento, aggiungi i tuoi documenti e scarica il risultato. Semplice, senza account e senza inviare file online.</p>
           <label className="homeSearch"><Icon name="search" size={21}/><input value={this.state.search} onChange={e=>this.setState({search:e.target.value})} placeholder="Cerca uno strumento, es. PDF/A, pagoPA…" aria-label="Cerca uno strumento"/>{this.state.search&&<button type="button" onClick={()=>this.setState({search:''})} aria-label="Cancella ricerca"><Icon name="close" size={17}/></button>}</label>
         </div>
         <div className="homeVisual" aria-hidden="true"><div className="homeVisualGlow"/><div className="homeSheet behind"><span/><span/><span/></div><div className="homeSheet front"><div className="homeSheetTop"><span>PDF</span><Icon name="files" size={24}/></div><i/><i/><i className="short"/><div className="homeSheetCheck"><Icon name="check" size={25}/></div></div><div className="homeVisualChip"><Icon name="shield" size={16}/> Privacy protetta</div></div>
       </section>
+      {isBeta&&<div className="betaNotice" role="note"><Icon name="warn" size={16}/><span><strong>Versione Beta ({`v${this.state.appInfo.version}`})</strong> — Applicazione in fase di test: controlla sempre i PDF esportati e conserva i documenti originali. Gli aggiornamenti vengono verificati automaticamente da GitHub.</span></div>}
       <div className="homeToolsTitle"><div><span className="eyebrow">I TUOI STRUMENTI</span><h2>{query ? `${filtered.length} ${filtered.length===1?'risultato':'risultati'}` : 'Tutto quello che ti serve'}</h2></div><span>Seleziona una funzione per iniziare</span></div>
       {filtered.length ? <div className="homeToolGrid">{filtered.map(t=><button type="button" key={t.id} className={`homeToolCard ${t.color}`} onClick={t.action}>
         <span className="homeToolIcon"><Icon name={t.icon} size={29}/></span><span className="homeToolCategory">{t.category}</span><strong>{t.name}</strong><p>{t.desc}</p><span className="homeToolLink">Apri strumento <Icon name="right" size={17}/></span>
@@ -203,9 +288,53 @@ export class PDFSuiteApp extends React.Component<{},typeof seedState> {
   renderExport(){if(!this.state.exportOpen)return null;const warningCount=this.state.groups.filter(g=>['format','mismatch'].includes(identity(g))).length;
     return <div className="dialogBackdrop" onMouseDown={e=>{if(e.target===e.currentTarget)this.setState({exportOpen:false})}}><div className="dialog" role="dialog" aria-modal="true" aria-labelledby="exportDialogTitle"><div className="dialogTop"><div><div className="eyebrow">ULTIMO PASSAGGIO</div><h2 id="exportDialogTitle">Esporta documenti</h2></div><button className="squareBtn" onClick={()=>this.setState({exportOpen:false})}><Icon name="close"/></button></div><p>Verrà creato un archivio ZIP locale contenente i PDF separati. Il documento sorgente rimane invariato.</p><div className="exportList">{this.state.groups.map(g=><div key={g.id}><span>{sanitizeName(g.name)}.pdf</span><b>{g.start}–{g.end}</b></div>)}</div><label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e=>this.setState({csv:e.target.checked})}/> Includi indice CSV dei documenti</label>{warningCount>0&&<div className="exportWarning"><Icon name="warn" size={18}/> Sono presenti {warningCount} avvisi su nome e codice fiscale. Controlla i dati prima dell'uso amministrativo.</div>}<div className="securityNote"><Icon name="lock" size={16}/> La suddivisione può invalidare eventuali firme digitali: conserva sempre l'originale.</div><div className="dialogActions"><button className="btn light" onClick={()=>this.setState({exportOpen:false})}>Indietro</button><button className="btn primary" disabled={this.state.busy} onClick={this.export}><Icon name="down" size={16}/>{this.state.busy?'Generazione…':'Genera ZIP'}</button></div></div></div>}
   renderFull(){if(!this.state.full)return null;return <div className="fullPreview"><div className="fullPreviewTop"><div><strong>{this.current()?.label||'Documento'}</strong><span>Pagina {this.state.page} di {this.state.fileMeta?.pages}</span></div><div><button className="btn light" disabled={this.state.page<=1} onClick={()=>this.page(-1)}><Icon name="left"/> Precedente</button><button className="btn light" disabled={this.state.page>=(this.state.fileMeta?.pages||1)} onClick={()=>this.page(1)}>Successiva <Icon name="right"/></button><button className="btn light" onClick={()=>this.setState({full:false})}><Icon name="close"/> Chiudi</button></div></div><div className="fullImage"><img src={'/api/page/'+this.state.page+'?rev='+this.state.version} alt="Anteprima PDF ingrandita"/></div></div>}
-  renderSettings(){return <div className="secondaryPage"><div className="eyebrow">PERSONALIZZAZIONE</div><h1>Impostazioni</h1><div className="secondaryCard"><h2>Esportazione locale</h2><label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e=>this.setState({csv:e.target.checked})}/> Includi indice CSV nell'archivio ZIP</label><p>Le impostazioni e le modifiche non vengono salvate online. La prova mantiene un solo PDF per volta sul computer.</p><button className="btn light" onClick={()=>this.route(this.state.fileMeta&&this.state.groups.length?'review':'home')}>Indietro</button></div></div>}
+  renderSettings(){
+    const {appInfo,updateState}=this.state;
+    const isBeta=appInfo.channel==='beta';
+    const isBusyUpdate=updateState.status==='checking'||updateState.status==='downloading'||updateState.status==='installing';
+    const hasDesktopBridge=Boolean((window as any).pdfSuiteDesktop);
+    return <div className="secondaryPage">
+      <div className="eyebrow">PERSONALIZZAZIONE E AGGIORNAMENTI</div>
+      <h1>Impostazioni e informazioni</h1>
+      <div className="secondaryCard">
+        <div className="versionCardHead">
+          <div>
+            <h2>{appInfo.displayName}</h2>
+            <p className="versionSubtitle">Comune di Salò · Gestione locale dei documenti PDF</p>
+          </div>
+          {isBeta&&<span className="betaPill">BETA</span>}
+        </div>
+        <div className="infoGrid">
+          <div><span>Versione installata</span><strong>v{appInfo.version}</strong></div>
+          <div><span>Canale aggiornamenti</span><strong>{isBeta?'Beta (Test / Pre-release)':'Stabile (Produzione)'}</strong></div>
+          <div><span>Repository GitHub</span><button type="button" className="link" onClick={()=>this.openRepoUrl(appInfo.repoUrl)}>{appInfo.repoUrl.replace(/^https:\/\//,'')}</button></div>
+        </div>
+        <div className={'updateBox '+updateState.status}>
+          <div className="updateStatusText">
+            <strong>{
+              updateState.status==='available'?`Nuova versione disponibile: v${updateState.remoteVersion}`:
+              updateState.status==='up-to-date'?`Applicazione aggiornata (v${appInfo.version})`:
+              updateState.status==='checking'?'Controllo aggiornamenti su GitHub in corso…':
+              updateState.status==='downloading'?`Download versione v${updateState.remoteVersion}${updateState.progress!==null?` (${updateState.progress}%)`:'…'}`:
+              updateState.status==='installing'?`Installazione versione v${updateState.remoteVersion} in corso…`:
+              updateState.status==='error'?'Verifica aggiornamenti non riuscita':
+              'Aggiornamenti automatici da GitHub Releases'
+            }</strong>
+            <span>{updateState.message||(hasDesktopBridge?'All\'avvio l\'app verifica automaticamente nuove release compatibili col tuo canale.':'In modalità sviluppo web il controllo automatico è disattivo; usa la versione installata su Windows.')}</span>
+          </div>
+          {updateState.status==='downloading'&&<progress className="updateProgress" max={100} value={updateState.progress??0}/>}
+          <div className="updateActions">
+            {updateState.status==='available'&&<button type="button" className="btn primary small" disabled={isBusyUpdate} onClick={this.installUpdate}><Icon name="down" size={15}/> Aggiorna ora a v{updateState.remoteVersion}</button>}
+            <button type="button" className="btn light small" disabled={isBusyUpdate} onClick={this.checkUpdates}><Icon name="refresh" size={15}/> {updateState.status==='checking'?'Controllo…':'Controlla aggiornamenti'}</button>
+            <button type="button" className="btn plain small" onClick={()=>this.openRepoUrl(updateState.releaseUrl||appInfo.releasesUrl)}>Apri GitHub Releases</button>
+          </div>
+        </div>
+        {appInfo.canUninstall&&<div className="uninstallRow"><button type="button" className="btn danger small" onClick={this.uninstallApp}><Icon name="trash" size={15}/> Disinstalla {appInfo.displayName}</button><small>Rimuove il programma installato senza toccare i tuoi PDF.</small></div>}
+      </div>
+      <div className="secondaryCard"><h2>Esportazione locale</h2><label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e=>this.setState({csv:e.target.checked})}/> Includi indice CSV nell'archivio ZIP</label><p>Le impostazioni e i documenti restano sul tuo PC. Solo la verifica della versione contatta GitHub, senza mai inviare alcun file o dato personale.</p><button className="btn light" onClick={()=>this.route(this.state.fileMeta&&this.state.groups.length?'review':'home')}>Indietro</button></div>
+    </div>;}
   renderHelp(){return <div className="secondaryPage"><div className="eyebrow">ASSISTENZA</div><h1>Guida rapida</h1><div className="secondaryCard"><h2>Tre passi per lavorare sui PDF</h2><p>1. Apri uno strumento dalla schermata iniziale. 2. Scegli o trascina i tuoi PDF e segui le indicazioni sullo schermo. 3. Scarica il risultato. Non devi creare un account.</p><h2>Oscura dati</h2><p>Carica un PDF: la pagina si adatta completamente alla finestra. Clicca una miniatura per cambiare pagina senza ingrandimenti. Premi «Apri editor grande» oppure fai doppio clic sulla pagina per una vista più ampia. Usa la rotellina per scorrere, «Sposta pagina» per trascinarla e «Seleziona area» per creare i rettangoli. Puoi spostare e ridimensionare ogni rettangolo dagli angoli, annullare e ripristinare e usare «Adatta pagina» o «Larghezza» per regolare lo zoom. Premi «Verifica e scarica PDF», controlla il riepilogo e conferma l'eliminazione permanente. Il file originale resta intatto. Puoi anche attivare «Converti anche in PDF/A-2b».</p><h2>Converti PDF/A</h2><p>Apri «Converti in PDF/A»: seleziona uno o più documenti, avvia la conversione e scarica il PDF oppure lo ZIP. La verifica ISO completa richiede un validatore indipendente come veraPDF. La conversione può invalidare le firme digitali.</p><h2>Divisione PDF</h2><p>Apri «Dividi moduli», «Separa pagoPA» oppure «Dividi per pagine»: dopo il caricamento l'analisi si avvia automaticamente. Controlla i gruppi proposti e correggi, se necessario, nomi e intervalli. Infine premi «Esporta» per scaricare lo ZIP.</p><button className="btn light" onClick={this.goHome}>Torna agli strumenti</button></div></div>}
-  render(){const {screen,notice,error,busy}=this.state;return <div className="appFrame"><header className="appHeader"><button className="brand" type="button" onClick={this.goHome} title="Torna a tutti gli strumenti"><span className="brandIcon"><Icon name="files" size={21}/></span><span className="brandText"><strong>PDF<span> Suite</span></strong><small>STRUMENTI PER I DOCUMENTI</small></span></button><span className="privacy"><Icon name="shield" size={15}/> I tuoi file restano sul PC</span></header><div className="appBody">{this.renderRail()}<main className="main">{screen==='home'?this.renderHome():screen==='tools'?<PDFTools key={this.state.tool} tool={this.state.tool} onBack={this.goHome}/>:screen==='upload'?this.renderUpload():screen==='review'?this.renderReview():screen==='settings'?this.renderSettings():this.renderHelp()}{(error||notice)&&<div className={'notice '+(error?'error':'')} role="status">{error?<Icon name="warn" size={18}/>:<Icon name={busy?'refresh':'check'} size={18}/>}<span>{error||notice}</span><button title="Chiudi messaggio" onClick={()=>this.setState({notice:'',error:''})}><Icon name="close" size={16}/></button></div>}</main></div>{this.renderExport()}{this.renderFull()}</div>}
+  render(){const {screen,notice,error,busy,appInfo,updateState,updateDismissed}=this.state;const isBeta=appInfo.channel==='beta';return <div className="appFrame"><header className="appHeader"><button className="brand" type="button" onClick={this.goHome} title="Torna a tutti gli strumenti"><span className={'brandIcon'+(isBeta?' beta':'')}><Icon name="files" size={21}/></span><span className="brandText"><strong>PDF<span> Suite</span>{isBeta&&<em className="brandBeta">BETA</em>}</strong><small>{isBeta?`VERSIONE BETA · v${appInfo.version}`:`STRUMENTI PER I DOCUMENTI · v${appInfo.version}`}</small></span></button><div className="headerRight">{updateState.status==='available'&&<button type="button" className="updateHeaderPill" onClick={()=>this.route('settings')} title="Nuovo aggiornamento disponibile"><Icon name="down" size={14}/> Aggiornamento v{updateState.remoteVersion}</button>}{(updateState.status==='downloading'||updateState.status==='installing')&&<button type="button" className="updateHeaderPill" onClick={()=>this.route('settings')}><Icon name="refresh" size={14}/> {updateState.status==='downloading'?`Download ${updateState.progress??0}%`:'Installazione…'}</button>}<span className="privacy"><Icon name="shield" size={15}/> I tuoi file restano sul PC</span></div></header><div className="appBody">{this.renderRail()}<main className="main">{updateState.status==='available'&&!updateDismissed&&screen!=='settings'&&<div className="updateBanner" role="status"><Icon name="down" size={17}/><span>È disponibile <strong>v{updateState.remoteVersion}</strong> (attuale: v{appInfo.version}).</span><button type="button" className="btn primary small" onClick={this.installUpdate}>Aggiorna ora</button><button type="button" className="btn light small" onClick={()=>this.setState({updateDismissed:true})}>Più tardi</button></div>}{screen==='home'?this.renderHome():screen==='tools'?<PDFTools key={this.state.tool} tool={this.state.tool} onBack={this.goHome}/>:screen==='upload'?this.renderUpload():screen==='review'?this.renderReview():screen==='settings'?this.renderSettings():this.renderHelp()}{(error||notice)&&<div className={'notice '+(error?'error':'')} role="status">{error?<Icon name="warn" size={18}/>:<Icon name={busy?'refresh':'check'} size={18}/>}<span>{error||notice}</span><button title="Chiudi messaggio" onClick={()=>this.setState({notice:'',error:''})}><Icon name="close" size={16}/></button></div>}</main></div>{this.renderExport()}{this.renderFull()}</div>}
 }
 // Se un componente dell'interfaccia genera un errore durante il rendering,
 // mostra una schermata recuperabile invece di lasciare la finestra vuota.

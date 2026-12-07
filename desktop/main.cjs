@@ -1,17 +1,55 @@
 'use strict';
 
-// Shell Electron: solo codice locale, nessun preload privilegiato esposto al renderer.
-const { app, BrowserWindow, dialog, session } = require('electron');
+// Shell Electron: codice locale, preload minimo per versione e aggiornamenti GitHub.
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const net = require('node:net');
 const path = require('node:path');
 const fs = require('node:fs');
 const { randomBytes } = require('node:crypto');
 
+const updater = require('./updater.cjs');
+
 let backend = null;
 let win = null;
 let shuttingDown = false;
+let updateBusy = false;
+let availableRelease = null;
 const token = randomBytes(32).toString('hex');
+
+const APP_VERSION = app.getVersion();
+const APP_CHANNEL = updater.getChannel(APP_VERSION);
+const APP_DISPLAY_NAME = updater.getDisplayName(APP_VERSION);
+const WINDOW_TITLE =
+  APP_CHANNEL === 'beta'
+    ? `PDF Suite [BETA] — v${APP_VERSION}`
+    : `PDF Suite — v${APP_VERSION}`;
+
+// Separa profilo e single-instance lock tra Beta e Stabile così le due versioni
+// possono essere installate e tenute aperte contemporaneamente sullo stesso PC.
+if (APP_CHANNEL === 'beta') {
+  app.setName('PDF Suite Beta');
+  app.setPath('userData', path.join(app.getPath('appData'), 'PDF Suite Beta'));
+}
+
+let updateState = {
+  status: 'idle', // idle | checking | available | up-to-date | downloading | installing | error
+  currentVersion: APP_VERSION,
+  channel: APP_CHANNEL,
+  remoteVersion: null,
+  releaseUrl: updater.getReleasesUrl(APP_VERSION),
+  notes: '',
+  progress: null,
+  message: '',
+};
+
+function publishUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('pdfsuite:update-state', updateState);
+  }
+  return updateState;
+}
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -25,7 +63,9 @@ function getFreePort() {
 }
 
 function backendFile() {
-  if (app.isPackaged) return path.join(process.resourcesPath, 'bin', 'pdfsuite-backend', 'pdfsuite-backend.exe');
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'bin', 'pdfsuite-backend', 'pdfsuite-backend.exe');
+  }
   return path.resolve(__dirname, '..', 'dist', 'pdfsuite-backend', 'pdfsuite-backend.exe');
 }
 
@@ -39,27 +79,206 @@ async function waitForBackend(url, timeoutMs = 90000) {
     try {
       const r = await fetch(url + '/api/health', {
         headers: { 'X-PDF-Suite-Token': token },
-        signal: AbortSignal.timeout(2500)
+        signal: AbortSignal.timeout(2500),
       });
       if (r.ok && (await r.json()).ready) return;
       lastError = `HTTP ${r.status}`;
-    } catch (e) { lastError = String(e); }
-    await new Promise(resolve => setTimeout(resolve, 450));
+    } catch (e) {
+      lastError = String(e);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 450));
   }
   throw new Error('Il motore locale non risponde. ' + lastError);
 }
 
 function stopBackend() {
   shuttingDown = true;
-  if (backend && backend.exitCode === null && !backend.killed) backend.kill();
+  if (backend && backend.exitCode === null && !backend.killed) {
+    backend.kill();
+  }
   backend = null;
 }
 
 function windowIcon() {
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'icon.ico')
-    : path.join(__dirname, 'build', 'icon.ico');
-  return fs.existsSync(iconPath) ? iconPath : undefined;
+  const iconName = APP_CHANNEL === 'beta' ? 'icon_beta.ico' : 'icon.ico';
+  const candidates = app.isPackaged
+    ? [
+        path.join(process.resourcesPath, iconName),
+        path.join(process.resourcesPath, 'icon.ico'),
+      ]
+    : [
+        path.join(__dirname, 'build', iconName),
+        path.join(__dirname, 'build', 'icon.ico'),
+      ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+async function checkUpdates({ promptUser = false } = {}) {
+  if (updateBusy) return updateState;
+  updateBusy = true;
+  publishUpdateState({
+    status: 'checking',
+    progress: null,
+    message: 'Controllo aggiornamenti su GitHub in corso…',
+  });
+  try {
+    const release = await updater.fetchLatestRelease(APP_VERSION, { channel: APP_CHANNEL });
+    if (release) {
+      availableRelease = release;
+      publishUpdateState({
+        status: 'available',
+        remoteVersion: release.version,
+        releaseUrl: release.releaseUrl,
+        notes: release.notes || '',
+        progress: null,
+        message: `È disponibile la versione v${release.version} (attuale: v${APP_VERSION}).`,
+      });
+      if (promptUser && win && !win.isDestroyed()) {
+        const answer = await dialog.showMessageBox(win, {
+          type: 'info',
+          buttons: ['Aggiorna ora', 'Più tardi'],
+          defaultId: 0,
+          cancelId: 1,
+          title: `Aggiornamento disponibile — ${APP_DISPLAY_NAME}`,
+          message: `È disponibile una nuova versione: v${release.version}`,
+          detail:
+            `Versione installata: v${APP_VERSION} (canale ${APP_CHANNEL === 'beta' ? 'Beta' : 'Stabile'}).\n` +
+            "Vuoi scaricare e installare l'aggiornamento automaticamente ora?",
+        });
+        updateBusy = false;
+        if (answer.response === 0) {
+          return installAvailableUpdate();
+        }
+        return updateState;
+      }
+    } else {
+      availableRelease = null;
+      publishUpdateState({
+        status: 'up-to-date',
+        remoteVersion: null,
+        progress: null,
+        message: `Applicazione aggiornata all'ultima versione disponibile (v${APP_VERSION}).`,
+      });
+    }
+  } catch (err) {
+    publishUpdateState({
+      status: 'error',
+      progress: null,
+      message: 'Impossibile verificare gli aggiornamenti (offline o GitHub non raggiungibile).',
+    });
+  } finally {
+    updateBusy = false;
+  }
+  return updateState;
+}
+
+async function installAvailableUpdate() {
+  if (updateBusy) return updateState;
+  if (!availableRelease) {
+    await checkUpdates({ promptUser: false });
+  }
+  if (!availableRelease) return updateState;
+
+  updateBusy = true;
+  const target = availableRelease;
+  publishUpdateState({
+    status: 'downloading',
+    remoteVersion: target.version,
+    progress: 0,
+    message: `Download versione v${target.version} in corso…`,
+  });
+  try {
+    const installerPath = await updater.downloadInstaller(
+      target.downloadUrl,
+      target.assetName,
+      APP_VERSION,
+      ({ percent }) => {
+        publishUpdateState({
+          status: 'downloading',
+          progress: percent,
+          message:
+            percent !== null
+              ? `Download versione v${target.version}: ${percent}%`
+              : `Download versione v${target.version} in corso…`,
+        });
+      }
+    );
+    publishUpdateState({
+      status: 'installing',
+      progress: 100,
+      message: `Avvio installazione v${target.version}…`,
+    });
+    stopBackend();
+    updater.launchSilentInstaller(installerPath);
+    app.quit();
+    return updateState;
+  } catch (err) {
+    publishUpdateState({
+      status: 'error',
+      progress: null,
+      message: `Aggiornamento non riuscito: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return updateState;
+  } finally {
+    updateBusy = false;
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle('pdfsuite:get-app-info', () => ({
+    version: APP_VERSION,
+    channel: APP_CHANNEL,
+    displayName: APP_DISPLAY_NAME,
+    repoUrl: updater.GITHUB_REPO_URL,
+    releasesUrl: updater.getReleasesUrl(APP_VERSION),
+    isPackaged: app.isPackaged,
+    canUninstall: app.isPackaged && Boolean(updater.findUninstaller(process.execPath)),
+    updateState,
+  }));
+
+  ipcMain.handle('pdfsuite:check-updates', () => checkUpdates({ promptUser: false }));
+  ipcMain.handle('pdfsuite:install-update', () => installAvailableUpdate());
+
+  ipcMain.handle('pdfsuite:uninstall-app', async () => {
+    if (!app.isPackaged) {
+      return { started: false, message: 'Disponibile solo nella versione installata tramite setup Windows.' };
+    }
+    const uninstaller = updater.findUninstaller(process.execPath);
+    if (!uninstaller) {
+      return { started: false, message: 'Programma di disinstallazione non trovato nella cartella di installazione.' };
+    }
+    const confirm = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Disinstalla', 'Annulla'],
+      defaultId: 1,
+      cancelId: 1,
+      title: `Disinstalla ${APP_DISPLAY_NAME}`,
+      message: `Vuoi disinstallare completamente ${APP_DISPLAY_NAME}?`,
+      detail: "L'applicazione verrà chiusa e tutti i file installati saranno rimossi. I tuoi documenti PDF non saranno toccati.",
+    });
+    if (confirm.response !== 0) return { started: false, cancelled: true };
+    stopBackend();
+    updater.launchUninstaller(uninstaller);
+    app.quit();
+    return { started: true };
+  });
+
+  ipcMain.handle('pdfsuite:open-external', async (_event, targetUrl) => {
+    try {
+      const parsed = new URL(String(targetUrl || ''));
+      if (
+        parsed.protocol === 'https:' &&
+        parsed.hostname === 'github.com' &&
+        parsed.pathname.startsWith('/Comune-di-Salo/PDF-Suite-Desktop')
+      ) {
+        await shell.openExternal(parsed.toString());
+        return true;
+      }
+    } catch (_) {
+      // ignora URL non validi
+    }
+    return false;
+  });
 }
 
 async function launch() {
@@ -75,7 +294,7 @@ async function launch() {
   const gsIcc = path.join(gsRoot, 'iccprofiles', 'srgb.icc');
 
   // Associa il token a tutte le chiamate API, comprese le miniature <img>.
-  session.defaultSession.webRequest.onBeforeSendHeaders({urls: [base + '/*']}, (details, callback) => {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [base + '/*'] }, (details, callback) => {
     callback({ requestHeaders: { ...details.requestHeaders, 'X-PDF-Suite-Token': token } });
   });
 
@@ -86,14 +305,20 @@ async function launch() {
       PDF_SUITE_PORT: String(port),
       PDF_SUITE_NO_BROWSER: '1',
       PDF_SUITE_AUTH_TOKEN: token,
+      PDF_SUITE_APP_VERSION: APP_VERSION,
       ...(fs.existsSync(gsBin) ? { PDF_SUITE_GS_BIN: gsBin } : {}),
-      ...(fs.existsSync(gsIcc) ? { PDF_SUITE_GS_ICC: gsIcc } : {})
+      ...(fs.existsSync(gsIcc) ? { PDF_SUITE_GS_ICC: gsIcc } : {}),
     },
     windowsHide: true,
-    stdio: 'ignore'
+    stdio: 'ignore',
   });
-  backend.on('error', err => { if (!shuttingDown) dialog.showErrorBox('Errore PDF Suite', String(err)); });
-  backend.on('exit', () => { if (!shuttingDown) app.quit(); });
+  backend.on('error', (err) => {
+    if (!shuttingDown) dialog.showErrorBox('Errore PDF Suite', String(err));
+  });
+  backend.on('exit', () => {
+    if (!shuttingDown) app.quit();
+  });
+
   win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -102,55 +327,83 @@ async function launch() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f6f7f5',
-    title: app.getName(),
+    title: WINDOW_TITLE,
     icon: windowIcon(),
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
       webSecurity: true,
-      webviewTag: false
-    }
+      webviewTag: false,
+    },
   });
   win.once('ready-to-show', () => win && win.show());
-  win.webContents.on('page-title-updated', event => {
+  win.webContents.on('page-title-updated', (event) => {
     event.preventDefault();
-    if (win && !win.isDestroyed()) win.setTitle(app.getName());
+    if (win && !win.isDestroyed()) win.setTitle(WINDOW_TITLE);
   });
-  win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, destination) => {
     try {
       const u = new URL(destination);
       if (u.origin !== allowedURL.origin) event.preventDefault();
-    } catch (_) { event.preventDefault(); }
+    } catch (_) {
+      event.preventDefault();
+    }
   });
-  // La schermata di caricamento appare senza attendere il backend Python.
+
+  const isBeta = APP_CHANNEL === 'beta';
+  const accent = isBeta ? '#d97706' : '#147b73';
+  const badgeHtml = isBeta
+    ? `<div class="beta">VERSIONE BETA · v${APP_VERSION}</div>`
+    : `<div class="ver">v${APP_VERSION}</div>`;
   const splash = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><style>
   body{margin:0;background:#f6f7f5;color:#182b35;min-height:100vh;display:grid;place-items:center;
-  font-family:Segoe UI,Arial,sans-serif}main{text-align:center;max-width:350px}
-  .icon{background:#147b73;color:#fff;border-radius:22px;width:80px;height:80px;margin:0 auto 20px;
-  display:grid;place-items:center;font-size:37px}h1{font-size:23px;margin:12px 0}
-  p{color:#677d73;font-size:14px}.track{background:#d8e9dd;border-radius:9px;height:5px;overflow:hidden;margin-top:25px}
-  .bar{background:#147b73;width:40%;height:100%;animation:move 1.4s ease-in-out infinite alternate}
+  font-family:Segoe UI,Arial,sans-serif}main{text-align:center;max-width:360px}
+  .icon{background:${accent};color:#fff;border-radius:22px;width:80px;height:80px;margin:0 auto 18px;
+  display:grid;place-items:center;font-size:37px}h1{font-size:23px;margin:10px 0 6px}
+  .beta{display:inline-block;background:#fef3c7;color:#b45309;border:1px solid #f59e0b;border-radius:99px;
+  padding:4px 12px;font-size:11px;font-weight:800;letter-spacing:.8px;margin-bottom:8px}
+  .ver{color:#677d73;font-size:12px;font-weight:700;margin-bottom:8px}
+  p{color:#677d73;font-size:14px;margin:6px 0}.track{background:#d8e9dd;border-radius:9px;height:5px;overflow:hidden;margin-top:24px}
+  .bar{background:${accent};width:40%;height:100%;animation:move 1.4s ease-in-out infinite alternate}
   @keyframes move{from{transform:translateX(0)}to{transform:translateX(150%)}}
-  </style></head><body><main><div class="icon">▤</div><h1>Avvio applicazione</h1>
+  </style></head><body><main><div class="icon">▤</div><h1>${APP_DISPLAY_NAME}</h1>${badgeHtml}
   <p>Preparazione del motore PDF locale…</p><div class="track"><div class="bar"></div></div>
   </main></body></html>`;
+
   await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
   await waitForBackend(base);
   await win.loadURL(base);
-  win.setTitle(app.getName());
+  win.setTitle(WINDOW_TITLE);
+
+  // Controllo aggiornamenti in background all'avvio (solo eseguibile installato)
+  if (app.isPackaged) {
+    setTimeout(() => {
+      checkUpdates({ promptUser: true }).catch(() => {});
+    }, 2000);
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-  app.whenReady().then(launch).catch(err => {
-    dialog.showErrorBox('Avvio PDF Suite non riuscito', String(err.message || err));
-    app.quit();
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
   });
+  app.whenReady()
+    .then(() => {
+      registerIpc();
+      return launch();
+    })
+    .catch((err) => {
+      dialog.showErrorBox('Avvio PDF Suite non riuscito', String(err.message || err));
+      app.quit();
+    });
 }
 app.on('before-quit', stopBackend);
 app.on('window-all-closed', () => app.quit());
-

@@ -35,6 +35,23 @@ MAX_SIZE = 80 * 1024 * 1024
 CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "Conto corrente dedicato", "Comunicazione CCNL"]
 
 
+def _detect_app_version():
+    env_ver = os.getenv("PDF_SUITE_APP_VERSION", "").strip()
+    if env_ver:
+        return env_ver
+    pkg_file = BASE / "desktop" / "package.json"
+    if pkg_file.is_file():
+        try:
+            return str(json.loads(pkg_file.read_text(encoding="utf-8")).get("version") or "").strip() or "0.0.0"
+        except Exception:
+            pass
+    return "0.0.0"
+
+
+APP_VERSION = _detect_app_version()
+APP_CHANNEL = "beta" if re.search(r"-(alpha|beta|rc)", APP_VERSION, re.IGNORECASE) else "stable"
+
+
 def as_json(payload):
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -144,7 +161,12 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         if path == "/api/health":
-            self.respond(200, as_json({"ready": True, "file": bool(self.server.source)}))
+            self.respond(200, as_json({
+                "ready": True,
+                "file": bool(self.server.source),
+                "version": APP_VERSION,
+                "channel": APP_CHANNEL,
+            }))
             return
         m = re.fullmatch(r"/api/page/(\d+)", path)
         if m:

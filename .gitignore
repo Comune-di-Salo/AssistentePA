@@ -7,6 +7,8 @@
 node_modules/
 dist/
 release/
+releases/
+release_notes.md
 web/
 /build/
 # Risorse grafiche generate durante GitHub Actions
