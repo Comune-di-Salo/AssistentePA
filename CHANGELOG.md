@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.3] - 2026-12-08
+### Fix definitivo errore "Access is denied (code 5)" su `PDF Suite.exe` in auto-update
+- **Chiusura processi 64-bit dall'installer Inno Setup 32-bit**: `PrepareToInstall` in `installer.iss` usa ora `Get-CimInstance Win32_Process` in un ciclo di verifica (fino a 0 processi residui) invece di `Get-Process`, superando il blocco WOW64 32-bit→64-bit che impediva di terminare tutti i sottoprocessi Electron (`PDF Suite.exe`) e causava il rollback dell'aggiornamento con codice 5.
+
+---
+
 ## [0.12.0-beta.2] - 2026-12-08
 ### Fix critico aggiornamento automatico Windows e installazione pulita
 - **Chiusura affidabile dei processi prima dell'aggiornamento**: `main.cjs` attende ora la chiusura completa del backend `pdfsuite-backend.exe` (`taskkill /F /T`) prima di lanciare l'installer con un ritardo di sicurezza di 2 secondi, e `installer.iss` (`PrepareToInstall`) termina eventuali processi residui **solo nella cartella del canale in aggiornamento** (senza toccare l'altro canale Stabile/Beta aperto in parallelo).

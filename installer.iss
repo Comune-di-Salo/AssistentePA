@@ -3,7 +3,7 @@
 ; compatibile con aggiornamenti automatici silenziosi da GitHub Releases.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.12.0-beta.2"
+  #define MyAppVersion "0.12.0-beta.3"
 #endif
 
 #ifndef AppChannel
@@ -97,18 +97,23 @@ begin
   AppDir := AddBackslash(ExpandConstant('{app}'));
   if DirExists(AppDir) then
   begin
-    { Chiude eventuali processi PDF Suite.exe o pdfsuite-backend.exe ancora attivi
-      esclusivamente dentro la cartella di questa installazione (senza toccare
-      l'altro canale Stabile/Beta eventualmente aperto in parallelo). }
+    { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
+      anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
+      appartenenti alla cartella di questo canale (senza toccare Stabile/Beta
+      aperti in parallelo) e attendendo la loro effettiva terminazione. }
     SafeDir := AppDir;
     StringChangeEx(SafeDir, '''', '''''', True);
     PsParams :=
       '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
       '$dir = ''' + SafeDir + '''; ' +
-      'Get-Process -ErrorAction SilentlyContinue | Where-Object { ' +
-      '  try { $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false } ' +
-      '} | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; ' +
-      'Start-Sleep -Milliseconds 1200"';
+      'for ($i = 0; $i -lt 5; $i++) { ' +
+      '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
+      '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
+      '  }); ' +
+      '  if ($procs.Count -eq 0) { break }; ' +
+      '  foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
+      '  Start-Sleep -Milliseconds 600 ' +
+      '}"';
     Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
