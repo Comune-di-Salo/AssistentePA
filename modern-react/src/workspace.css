@@ -149,5 +149,42 @@
 .modelRow strong{font-size:13px;color:#1e3b33;display:block}
 .modelRow span{font-size:11px;color:#6b8279}
 
+/* v0.12.0-beta.4 — Barra laterale compatta sempre visibile senza scroll + Home senza hero */
+.appHeader{height:60px !important;padding:0 22px !important}
+.brandIcon{width:36px !important;height:36px !important;border-radius:11px !important}
+.brandText strong{font-size:21px !important}
+.brandText small{margin-top:2px !important}
+.rail{position:sticky;top:0;height:calc(100vh - 60px);max-height:calc(100vh - 60px);overflow-y:auto;width:206px !important;flex:0 0 206px !important;padding:10px 9px 10px !important;gap:2px !important}
+.railSectionLabel{padding:8px 10px 3px !important;font-size:8.5px !important;letter-spacing:1.15px !important}
+.rail button{min-height:33px !important;padding:0 11px !important;gap:9px !important;border-radius:9px !important}
+.rail button svg{width:17px;height:17px}
+.rail button span{font-size:12px !important;line-height:1.15}
+.railBottom{padding-top:8px !important;gap:2px !important}
+.railRoleHeader{margin:0 2px 6px !important;padding:8px 10px !important;gap:5px !important;border-radius:11px !important}
+.railRoleHeader strong{font-size:12px !important}
+.railRoleBack{min-height:26px !important;padding:2px 8px !important;font-size:10.5px !important}
+
+.home-screen{padding:18px 26px 26px !important}
+.homeBetaCompact{margin-top:0 !important;margin-bottom:14px !important;padding:8px 13px !important;font-size:11.5px !important}
+.homeTopRow{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.homeTopRow h2{font-size:24px;margin-top:4px;color:#203f33}
+.homeSearchCompact{margin-top:0 !important;min-height:42px !important;width:min(100%,360px) !important;padding:0 12px !important;gap:9px !important;border-radius:11px !important}
+.roleCard{min-height:198px !important;padding:20px 22px !important}
+.roleCardTop{margin-bottom:11px !important}
+.roleCardIcon{width:44px !important;height:44px !important;border-radius:13px !important}
+.roleCard strong{font-size:21px !important;margin-bottom:6px !important}
+.roleFeatureList{margin:11px 0 13px !important}
+
+@media(max-height:700px){
+  .rail{padding:7px 8px !important;gap:1px !important}
+  .railSectionLabel{padding:5px 9px 2px !important}
+  .rail button{min-height:29px !important}
+  .railRoleHeader{padding:6px 9px !important;margin-bottom:4px !important}
+}
+@media(max-width:1250px){
+  .rail{width:68px !important;flex-basis:68px !important;padding:10px 5px !important}
+  .rail button{min-height:42px !important;padding:4px !important}
+  .railRoleHeader{display:none}
+}
 @media(max-width:1050px){.traspGrid,.diagGrid,.roleGrid,.checklistGrid{grid-template-columns:1fr}}
-@media(max-width:720px){.roleWorkspace{padding:16px 12px}}
+@media(max-width:720px){.roleWorkspace{padding:16px 12px}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}}

@@ -624,86 +624,58 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
     return (
       <div className="home-screen">
-        <section className="homeHero">
-          <div className="homeHeroText">
-            <div className="homeHeroTag">
-              <span className={"statusDot" + (isBeta ? " beta" : "")}/>{" "}
-              {isBeta ? `PDF SUITE DESKTOP · VERSIONE BETA v${this.state.appInfo.version} · ASSISTENTE UFFICIO` : `PDF SUITE DESKTOP · v${this.state.appInfo.version} · ASSISTENTE UFFICIO`}
-            </div>
-            <h1>Assistenti operativi per il tuo <em>ufficio</em></h1>
-            <p>
-              Scegli la funzione del tuo ufficio (Trasparenza o Affidamenti diretti &lt; 5k) per lavorare con guide
-              dedicate e barra degli strumenti PDF sempre pronta a sinistra.
-            </p>
-            <label className="homeSearch">
-              <Icon name="search" size={21}/>
-              <input
-                value={this.state.search}
-                onChange={e => this.setState({search: e.target.value})}
-                placeholder="Cerca un ruolo o uno strumento, es. Trasparenza, Affidamenti, PDF/A, pagoPA…"
-                aria-label="Cerca uno strumento"
-              />
-              {this.state.search && (
-                <button type="button" onClick={() => this.setState({search: ""})} aria-label="Cancella ricerca">
-                  <Icon name="close" size={17}/>
-                </button>
-              )}
-            </label>
-          </div>
-          <div className="homeVisual" aria-hidden="true">
-            <div className="homeVisualGlow"/>
-            <div className="homeSheet behind"><span/><span/><span/></div>
-            <div className="homeSheet front">
-              <div className="homeSheetTop"><span>PA</span><Icon name="scale" size={24}/></div>
-              <i/><i/><i className="short"/>
-              <div className="homeSheetCheck"><Icon name="check" size={25}/></div>
-            </div>
-            <div className="homeVisualChip"><Icon name="shield" size={16}/> Privacy + Trasparenza</div>
-          </div>
-        </section>
-
         {isBeta && (
-          <div className="betaNotice" role="note">
-            <Icon name="warn" size={16}/>
+          <div className="betaNotice homeBetaCompact" role="note">
+            <Icon name="warn" size={15}/>
             <span>
-              <strong>Versione Beta ({`v${this.state.appInfo.version}`})</strong> — Nuova architettura a ruoli
-              (Trasparenza PA + Affidamenti diretti &lt; 5k) e suggerimenti automatici Rizzo PII con modifica visiva.
-              Controlla sempre i PDF esportati e conserva gli originali.
+              <strong>Versione Beta ({`v${this.state.appInfo.version}`})</strong> — Controlla sempre i PDF esportati e conserva gli originali.
             </span>
           </div>
         )}
 
+        <div className="homeTopRow">
+          <div>
+            <span className="eyebrow">FUNZIONI E RUOLI DELL'UFFICIO</span>
+            <h2>Scegli l'area di lavoro</h2>
+          </div>
+          <label className="homeSearch homeSearchCompact">
+            <Icon name="search" size={18}/>
+            <input
+              value={this.state.search}
+              onChange={e => this.setState({search: e.target.value})}
+              placeholder="Cerca ruolo o strumento…"
+              aria-label="Cerca uno strumento"
+            />
+            {this.state.search && (
+              <button type="button" onClick={() => this.setState({search: ""})} aria-label="Cancella ricerca">
+                <Icon name="close" size={16}/>
+              </button>
+            )}
+          </label>
+        </div>
+
         {filteredRoles.length > 0 && (
-          <>
-            <div className="homeToolsTitle">
-              <div>
-                <span className="eyebrow">FUNZIONI E RUOLI DELL'UFFICIO</span>
-                <h2>Scegli l'area di lavoro</h2>
-              </div>
-              <span>Ogni area include la barra strumenti PDF a sinistra</span>
-            </div>
-            <div className="roleGrid">
-              {filteredRoles.map(role => (
-                <button
-                  type="button"
-                  key={role.id}
-                  className={`roleCard ${role.cls}`}
-                  onClick={() => this.enterRole(role.id)}
-                >
-                  <div className="roleCardTop">
-                    <span className="roleCardIcon"><Icon name={role.icon} size={26}/></span>
-                    <span className="roleBadge">{role.badge}</span>
-                  </div>
-                  <strong>{role.name}</strong>
-                  <p>{role.desc}</p>
-                  <div className="roleFeatureList">
-                    {role.features.map(f => <span key={f}>{f}</span>)}
-                  </div>
-                  <span className="roleOpenCta">Apri funzione <Icon name="right" size={17}/></span>
-                </button>
-              ))}
-            </div>
-          </>
+          <div className="roleGrid">
+            {filteredRoles.map(role => (
+              <button
+                type="button"
+                key={role.id}
+                className={`roleCard ${role.cls}`}
+                onClick={() => this.enterRole(role.id)}
+              >
+                <div className="roleCardTop">
+                  <span className="roleCardIcon"><Icon name={role.icon} size={24}/></span>
+                  <span className="roleBadge">{role.badge}</span>
+                </div>
+                <strong>{role.name}</strong>
+                <p>{role.desc}</p>
+                <div className="roleFeatureList">
+                  {role.features.map(f => <span key={f}>{f}</span>)}
+                </div>
+                <span className="roleOpenCta">Apri funzione <Icon name="right" size={16}/></span>
+              </button>
+            ))}
+          </div>
         )}
 
         <div className="homeToolsTitle">

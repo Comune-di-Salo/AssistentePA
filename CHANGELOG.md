@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.4] - 2026-12-08
+### Ottimizzazione layout Home e barra laterale sinistra
+- **Barra laterale compatta e sempre visibile**: ridotte altezze, spaziature e testata (`.rail` sticky a `calc(100vh - 60px)` con media query dedicata per schermi compatti) così tutte le voci — fino a **Come funziona** e **Impostazioni** — restano visibili nella loro interezza senza dover scrollare.
+- **Home senza hero ingombrante**: rimosso il grande riquadro illustrativo in testa alla schermata iniziale; le schede dei ruoli (**Trasparenza** e **Affidamenti diretti < 5k**) e la ricerca compatta compaiono subito in alto.
+
+---
+
 ## [0.12.0-beta.3] - 2026-12-08
 ### Fix definitivo errore "Access is denied (code 5)" su `PDF Suite.exe` in auto-update
 - **Chiusura processi 64-bit dall'installer Inno Setup 32-bit**: `PrepareToInstall` in `installer.iss` usa ora `Get-CimInstance Win32_Process` in un ciclo di verifica (fino a 0 processi residui) invece di `Get-Process`, superando il blocco WOW64 32-bit→64-bit che impediva di terminare tutti i sottoprocessi Electron (`PDF Suite.exe`) e causava il rollback dell'aggiornamento con codice 5.
