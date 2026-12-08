@@ -94,9 +94,68 @@ async function waitForBackend(url, timeoutMs = 90000) {
 function stopBackend() {
   shuttingDown = true;
   if (backend && backend.exitCode === null && !backend.killed) {
-    backend.kill();
+    const pid = backend.pid;
+    try {
+      backend.kill();
+    } catch (_) {
+      // ignora
+    }
+    if (process.platform === 'win32' && pid) {
+      try {
+        const killer = spawn('taskkill', ['/F', '/T', '/PID', String(pid)], {
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        killer.unref();
+      } catch (_) {
+        // ignora
+      }
+    }
   }
   backend = null;
+}
+
+async function stopBackendAsync(timeoutMs = 2500) {
+  shuttingDown = true;
+  const proc = backend;
+  backend = null;
+  if (!proc || proc.exitCode !== null) return;
+  const pid = proc.pid;
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      finish();
+    });
+    try {
+      proc.kill();
+    } catch (_) {
+      // ignora
+    }
+    if (process.platform === 'win32' && pid) {
+      try {
+        const killer = spawn('taskkill', ['/F', '/T', '/PID', String(pid)], {
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        killer.once('exit', () => {
+          setTimeout(() => {
+            clearTimeout(timer);
+            finish();
+          }, 250);
+        });
+      } catch (_) {
+        // ignora
+      }
+    }
+  });
 }
 
 function windowIcon() {
@@ -206,11 +265,11 @@ async function installAvailableUpdate() {
     publishUpdateState({
       status: 'installing',
       progress: 100,
-      message: `Avvio installazione v${target.version}…`,
+      message: `Chiusura motore locale e avvio installazione v${target.version}…`,
     });
-    stopBackend();
+    await stopBackendAsync();
     updater.launchSilentInstaller(installerPath);
-    app.quit();
+    app.exit(0);
     return updateState;
   } catch (err) {
     publishUpdateState({

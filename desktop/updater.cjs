@@ -216,16 +216,62 @@ async function downloadInstaller(downloadUrl, assetName, currentVersion, onProgr
   }
 }
 
+function getInstallerArgs(logPath) {
+  const args = [
+    '/SILENT',
+    '/NORESTART',
+    '/CLOSEAPPLICATIONS',
+    '/FORCECLOSEAPPLICATIONS',
+  ];
+  if (logPath) {
+    args.push(`/LOG=${logPath}`);
+  }
+  return args;
+}
+
 function launchSilentInstaller(installerPath) {
-  const child = spawn(
-    installerPath,
-    ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: false,
-    }
-  );
+  const logPath = path.join(os.tmpdir(), 'pdfsuite-update.log');
+  const args = getInstallerArgs(logPath);
+
+  if (process.platform === 'win32') {
+    // Attende 2 secondi prima di avviare Inno Setup così Electron e il backend
+    // Python rilasciano completamente tutti i lock sui file in _internal/.
+    // I percorsi vengono passati via env per evitare problemi con spazi o accenti.
+    const psExe = path.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
+    const script =
+      'Start-Sleep -Seconds 2; ' +
+      'Start-Process -FilePath $env:PDF_SUITE_UPDATER_EXE -ArgumentList @(' +
+      "'/SILENT','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS',('/LOG=' + $env:PDF_SUITE_UPDATER_LOG)" +
+      ')';
+    const child = spawn(
+      fs.existsSync(psExe) ? psExe : 'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          PDF_SUITE_UPDATER_EXE: installerPath,
+          PDF_SUITE_UPDATER_LOG: logPath,
+        },
+      }
+    );
+    child.unref();
+    return;
+  }
+
+  const child = spawn(installerPath, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
   child.unref();
 }
 
@@ -256,6 +302,7 @@ module.exports = {
   selectSetupAsset,
   fetchLatestRelease,
   downloadInstaller,
+  getInstallerArgs,
   launchSilentInstaller,
   findUninstaller,
   launchUninstaller,

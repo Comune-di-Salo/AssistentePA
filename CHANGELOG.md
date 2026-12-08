@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.2] - 2026-12-08
+### Fix critico aggiornamento automatico Windows e installazione pulita
+- **Chiusura affidabile dei processi prima dell'aggiornamento**: `main.cjs` attende ora la chiusura completa del backend `pdfsuite-backend.exe` (`taskkill /F /T`) prima di lanciare l'installer con un ritardo di sicurezza di 2 secondi, e `installer.iss` (`PrepareToInstall`) termina eventuali processi residui **solo nella cartella del canale in aggiornamento** (senza toccare l'altro canale Stabile/Beta aperto in parallelo).
+- **Rimozione rollback silenziosi e pulizia frontend**: aggiunto `[InstallDelete]` in `installer.iss` per rimuovere sempre i vecchi bundle in `_internal\web` e `_internal\engine` prima di scrivere la nuova versione, evitando installazioni ibride con UI vecchia.
+- **Avanzamento visibile durante l'auto-update**: sostituito `/VERYSILENT` con `/SILENT` (sempre automatico senza clic, ma con barra di avanzamento Inno Setup visibile fino al riavvio automatico dell'app) e salvataggio del log diagnostico in `%TEMP%\pdfsuite-update.log`.
+
+---
+
 ## [0.12.0-beta.1] - 2026-12-08
 ### Architettura a ruoli d'ufficio, Assistente Trasparenza PA e Rizzo PII integrato
 - **Ruoli d'ufficio in Home**: nuova schermata iniziale organizzata per funzioni operative (**Trasparenza** e **Affidamenti diretti < 5k**), ciascuna con la barra strumenti PDF completa sempre accessibile a sinistra (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).

@@ -3,7 +3,7 @@
 ; compatibile con aggiornamenti automatici silenziosi da GitHub Releases.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.12.0-beta.1"
+  #define MyAppVersion "0.12.0-beta.2"
 #endif
 
 #ifndef AppChannel
@@ -45,6 +45,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=force
 CloseApplicationsFilter=*.exe
+RestartApplications=no
 ChangesAssociations=yes
 OutputDir=releases
 OutputBaseFilename={#MyOutputBaseFilename}
@@ -67,6 +68,12 @@ english.TaskbarTip=Tip: to pin the app to the taskbar or Start, right-click its 
 Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+; Ripulisce i vecchi bundle frontend e moduli Python prima di copiare la nuova versione,
+; evitando residui JS/CSS o file obsoleti durante gli aggiornamenti in-place.
+Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\web"
+Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engine"
+
 [Files]
 Source: "release\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -79,6 +86,33 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  AppDir: String;
+  SafeDir: String;
+  PsParams: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  AppDir := AddBackslash(ExpandConstant('{app}'));
+  if DirExists(AppDir) then
+  begin
+    { Chiude eventuali processi PDF Suite.exe o pdfsuite-backend.exe ancora attivi
+      esclusivamente dentro la cartella di questa installazione (senza toccare
+      l'altro canale Stabile/Beta eventualmente aperto in parallelo). }
+    SafeDir := AppDir;
+    StringChangeEx(SafeDir, '''', '''''', True);
+    PsParams :=
+      '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+      '$dir = ''' + SafeDir + '''; ' +
+      'Get-Process -ErrorAction SilentlyContinue | Where-Object { ' +
+      '  try { $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false } ' +
+      '} | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; ' +
+      'Start-Sleep -Milliseconds 1200"';
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpFinished then
