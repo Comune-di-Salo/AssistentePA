@@ -1,6 +1,6 @@
 # PDF Suite Desktop
 
-Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti amministrativi e degli avvisi pagoPA, l'oscuramento definitivo delle informazioni sensibili e la conversione PDF/A-2b per archiviazione.
+Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'ufficio: assistenti per ruolo (**Trasparenza PA** e **Affidamenti diretti < 5k** in anteprima Beta), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b** e divisione di moduli amministrativi e avvisi pagoPA.
 
 ## Installazione (Windows)
 1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) *(link diretto all'ultima versione stabile pubblicata)*.
@@ -10,7 +10,7 @@ Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **PDF Suite** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [PDF Suite Beta `v0.11.1-beta.1`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.11.1-beta.1) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione e badge BETA)*.
+- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.1`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.1) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione, badge BETA e nuove funzioni Trasparenza PA, Affidamenti < 5k e Rizzo PII)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases).
 
 ## Aggiornamenti Automatici
@@ -21,8 +21,23 @@ Applicazione locale per il Comune di Salò. Comprende la divisione dei documenti
 
 ### Pubblicare una nuova versione e test Beta (Manutentori)
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
-- **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.11.1-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.11.1-beta.1.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
-- **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.11.1` o `1.0.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.11.1.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+- **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.12.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.12.0-beta.1.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
+- **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.12.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.12.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità Beta v0.12.0-beta.1 — Ruoli d'ufficio, Trasparenza PA e Rizzo PII
+
+Disponibile sul canale **Beta (`dev`)**:
+
+- **Nuova architettura per ruoli dell'ufficio**: la schermata iniziale introduce le aree dedicate **Trasparenza** e **Affidamenti diretti < 5k**. Entrando in ciascuna funzione, la **barra laterale a sinistra** mantiene sempre disponibili tutti gli strumenti PDF (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).
+- **Assistente Trasparenza PA integrato (`trasparenza-pa`)**:
+  - Caricando un documento PDF, il sistema esegue subito in locale la **verifica del formato PDF/A** (con conversione rapida in PDF/A-2b in un clic) e la **verifica privacy/anonimizzazione con Rizzo PII** (con apertura diretta in **Oscura dati** dei riquadri suggeriti).
+  - Include la base normativa `engine/prompts/normativa_trasparenza_pa.md` (consultabile, modificabile e ripristinabile dall'interfaccia) e una **chat AI guidata** sull'atto caricato.
+  - Per abilitare l'analisi normativa AI e la chat basta inserire la propria chiave API Gemini in **Impostazioni** (o nel pannello Trasparenza): la chiave resta salvata solo in locale sul PC (`%APPDATA%\PDF Suite Beta\config.json`), mai nella repository.
+- **Area Affidamenti diretti < 5k**: spazio operativo dedicato agli affidamenti sotto i 5.000 € (art. 50, c. 1, lett. b, D.Lgs. 36/2023) con promemoria del flusso documentale e tutti gli strumenti PDF nella barra laterale.
+- **Suggerimenti automatici `rizzo-pii` + OCR locale + modifica visiva manuale in «Oscura dati»**:
+  - Rete **regex + checksum** sempre attiva offline (CF anche omocodico, IBAN compatto/a gruppi, P.IVA, Email/PEC, Telefono, Carta di credito, Targhe, Catasto, Documenti d'identità, Protocolli/DOCID, Importi, Date, URL, IP).
+  - Supporto opzionale al modello neurale **Rizzo PII 0.3B (ONNX CPU, senza PyTorch)** e al motore **OCR locale (PaddleOCR PP-OCRv6 + PP-DocLayout ONNX)** per PDF scansionati, scaricabili con un clic da **Oscura dati → Modelli AI / OCR** o da **Impostazioni**.
+  - Revisione visiva interattiva sull'anteprima PDF: barra filtri per tag, preset **Solo privacy PA**, clic sui badge `×`/`+` o modalità **Clicca tag on/off** per escludere/riattivare singoli oscuramenti, oltre al disegno, spostamento e ridimensionamento manuale dei riquadri.
 
 ## Novità v0.11.0 — Installer unico Windows, aggiornamenti automatici e doppio canale Stabile / Beta
 
