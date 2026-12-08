@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.5] - 2026-12-08
+### Fix lancio diretto installer `/SILENT` nell'auto-update
+- Rimosso il wrapper intermedio PowerShell in `desktop/updater.cjs` che impediva l'avvio della finestra Inno Setup `/SILENT` all'uscita di Electron; ripristinato il lancio diretto con `detached: true` e `windowsHide: false`, mantenendo la chiusura sicura dei processi 64-bit (`Get-CimInstance Win32_Process`) e `[InstallDelete]` in `installer.iss`.
+
+---
+
 ## [0.12.0-beta.4] - 2026-12-08
 ### Ottimizzazione layout Home e barra laterale sinistra
 - **Barra laterale compatta e sempre visibile**: ridotte altezze, spaziature e testata (`.rail` sticky a `calc(100vh - 60px)` con media query dedicata per schermi compatti) così tutte le voci — fino a **Come funziona** e **Impostazioni** — restano visibili nella loro interezza senza dover scrollare.

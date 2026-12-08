@@ -269,7 +269,7 @@ async function installAvailableUpdate() {
     });
     await stopBackendAsync();
     updater.launchSilentInstaller(installerPath);
-    app.exit(0);
+    setTimeout(() => app.exit(0), 400);
     return updateState;
   } catch (err) {
     publishUpdateState({

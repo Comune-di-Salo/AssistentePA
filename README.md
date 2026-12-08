@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'uff
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **PDF Suite** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.4`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.4) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione, badge BETA e nuove funzioni Trasparenza PA, Affidamenti < 5k, Rizzo PII e layout compatto)*.
+- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.5`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.5) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione, badge BETA e nuove funzioni Trasparenza PA, Affidamenti < 5k, Rizzo PII e layout compatto)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases).
 
 ## Aggiornamenti Automatici
@@ -24,7 +24,7 @@ Il repository include un workflow GitHub Actions (`.github/workflows/release.yml
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.12.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.12.0-beta.1.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.12.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.12.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
 
-## Novità Beta v0.12.0-beta.4 — Ruoli d'ufficio, Trasparenza PA, Rizzo PII e layout compatto
+## Novità Beta v0.12.0-beta.5 — Ruoli d'ufficio, Trasparenza PA, Rizzo PII e layout compatto
 
 Disponibile sul canale **Beta (`dev`)** *(include il fix critico dell'aggiornamento automatico: chiusura sicura del backend, pulizia dei vecchi file `_internal\web` e barra di avanzamento visibile `/SILENT`)*:
 
