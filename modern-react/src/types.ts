@@ -1,4 +1,9 @@
-export type OfficeRole = "trasparenza" | "affidamenti5k";
+export type OfficeRole =
+  | "trasparenza"
+  | "affidamenti5k"
+  | "spazi"
+  | "palestre"
+  | "manifestazioni";
 
 export type UploadMeta = {
   filename: string;

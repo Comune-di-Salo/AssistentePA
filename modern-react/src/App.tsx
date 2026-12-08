@@ -24,7 +24,15 @@ type Group = {
   cf: string;
 };
 type Mode = "moduli" | "pagopa" | "manuale";
-type Screen = "home" | "role-trasparenza" | "role-affidamenti" | "upload" | "review" | "settings" | "help" | "tools";
+type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools";
+
+const ROLE_LABELS: Record<OfficeRole, string> = {
+  trasparenza: "Trasparenza",
+  affidamenti5k: "Affidamenti < 5k",
+  spazi: "Gestione spazi",
+  palestre: "Gestione palestre",
+  manifestazioni: "Manifestazioni",
+};
 
 const glyphs: Record<string, string> = {
   home: "M3 10 12 3l9 7v10H3V10z M9 20v-7h6v7",
@@ -56,6 +64,9 @@ const glyphs: Record<string, string> = {
   redact: "M4 4h16v16H4z M7 10h10 M7 14h7 M7 18h10",
   scale: "M12 3v18 M5 7h14 M3 14l2-7 2 7a2 2 0 0 1-4 0z M17 14l2-7 2 7a2 2 0 0 1-4 0z M8 21h8",
   briefcase: "M3 7h18v12H3z M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M3 12h18",
+  building: "M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16 M9 21v-4h6v4 M8 8h2 M14 8h2 M8 12h2 M14 12h2",
+  activity: "M4 12h3l2.5-6 4 12 2.5-6H20",
+  calendar: "M4 6h16v14H4z M8 3v4 M16 3v4 M4 10h16 M9 15h6",
 };
 function Icon({name, size = 18}: {name: string; size?: number}) {
   return (
@@ -334,7 +345,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   enterRole = (role: OfficeRole) => {
     this.setState({
       activeRole: role,
-      screen: role === "trasparenza" ? "role-trasparenza" : "role-affidamenti",
+      screen: role === "trasparenza" ? "role-trasparenza" : "role-area",
       error: "",
       notice: "",
       full: false,
@@ -347,8 +358,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       this.setState({screen: "role-trasparenza", notice: "", error: "", full: false});
       return;
     }
-    if (activeRole === "affidamenti5k") {
-      this.setState({screen: "role-affidamenti", notice: "", error: "", full: false});
+    if (activeRole) {
+      this.setState({screen: "role-area", notice: "", error: "", full: false});
       return;
     }
     this.goHome();
@@ -506,83 +517,65 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     });
   };
 
-  renderRoleToolButtons() {
-    const {mode, screen, tool} = this.state;
-    return <>
-      <div className="railSectionLabel">CONVERTI E PROTEGGI</div>
-      <button className={screen === "tools" && tool === "pdfa" ? "active" : ""} title="Converti in PDF/A" onClick={() => this.openTool("pdfa")}>
-        <Icon name="archive" size={20}/><span>Converti in PDF/A</span>
-      </button>
-      <button className={screen === "tools" && tool === "redact" ? "active" : ""} title="Oscura dati" onClick={() => this.openTool("redact")}>
-        <Icon name="redact" size={20}/><span>Oscura dati</span>
-      </button>
-      <div className="railSectionLabel">DIVIDI DOCUMENTI</div>
-      <button className={["upload", "review"].includes(screen) && mode === "moduli" ? "active" : ""} title="Dividi moduli" onClick={() => this.switchMode("moduli")}>
-        <Icon name="files" size={20}/><span>Dividi moduli</span>
-      </button>
-      <button className={["upload", "review"].includes(screen) && mode === "pagopa" ? "active" : ""} title="Separa avvisi pagoPA" onClick={() => this.switchMode("pagopa")}>
-        <Icon name="users" size={20}/><span>Separa pagoPA</span>
-      </button>
-      <button className={["upload", "review"].includes(screen) && mode === "manuale" ? "active" : ""} title="Dividi per pagine" onClick={() => this.switchMode("manuale")}>
-        <Icon name="scissors" size={20}/><span>Dividi per pagine</span>
-      </button>
-    </>;
-  }
-
   renderRail() {
-    const {activeRole, screen} = this.state;
+    const {activeRole, screen, mode, tool} = this.state;
+    const roleItems: Array<{id: OfficeRole; label: string; title: string; icon: string}> = [
+      {id: "trasparenza", label: "Trasparenza", title: "Trasparenza", icon: "scale"},
+      {id: "affidamenti5k", label: "Affidamenti < 5k", title: "Affidamenti diretti < 5k", icon: "briefcase"},
+      {id: "spazi", label: "Gestione spazi", title: "Gestione spazi", icon: "building"},
+      {id: "palestre", label: "Gestione palestre", title: "Gestione palestre", icon: "activity"},
+      {id: "manifestazioni", label: "Manifestazioni", title: "Manifestazioni", icon: "calendar"},
+    ];
+    const inRoleScreen = screen === "role-trasparenza" || screen === "role-area";
     return (
       <aside className="rail" aria-label="Barra degli strumenti laterale">
-        {activeRole ? (
-          <>
-            <div className={`railRoleHeader ${activeRole === "affidamenti5k" ? "affidamenti" : ""}`}>
-              <small>FUNZIONE ATTIVA</small>
-              <strong>{activeRole === "trasparenza" ? "Trasparenza PA" : "Affidamenti < 5k"}</strong>
-              <button type="button" className="railRoleBack" onClick={this.goHome}>
-                ← Tutti i ruoli
-              </button>
-            </div>
-            <div className="railSectionLabel">ASSISTENTE</div>
-            {activeRole === "trasparenza" ? (
-              <button
-                className={screen === "role-trasparenza" ? "active" : ""}
-                title="Assistente Trasparenza"
-                onClick={() => this.route("role-trasparenza")}
-              >
-                <Icon name="scale" size={20}/><span>Assistente Trasparenza</span>
-              </button>
-            ) : (
-              <button
-                className={screen === "role-affidamenti" ? "active" : ""}
-                title="Area Affidamenti < 5k"
-                onClick={() => this.route("role-affidamenti")}
-              >
-                <Icon name="briefcase" size={20}/><span>Area Affidamenti &lt; 5k</span>
-              </button>
-            )}
-            {this.renderRoleToolButtons()}
-          </>
-        ) : (
-          <>
-            <div className="railSectionLabel">RUOLI UFFICIO</div>
-            <button className={screen === "home" ? "active" : ""} title="Tutti i ruoli" onClick={this.goHome}>
-              <Icon name="home" size={20}/><span>Tutti i ruoli</span>
-            </button>
-            <button title="Trasparenza" onClick={() => this.enterRole("trasparenza")}>
-              <Icon name="scale" size={20}/><span>Trasparenza</span>
-            </button>
-            <button title="Affidamenti diretti < 5k" onClick={() => this.enterRole("affidamenti5k")}>
-              <Icon name="briefcase" size={20}/><span>Affidamenti &lt; 5k</span>
-            </button>
-            {this.renderRoleToolButtons()}
-          </>
+        {activeRole && (
+          <div className={`railRoleHeader ${activeRole !== "trasparenza" ? "affidamenti" : ""}`}>
+            <small>FUNZIONE ATTIVA</small>
+            <strong>{ROLE_LABELS[activeRole]}</strong>
+          </div>
         )}
-        <div className="railBottom">
-          <button className={screen === "help" ? "active" : ""} title="Come funziona" onClick={() => this.route("help")}>
-            <Icon name="help" size={20}/><span>Come funziona</span>
+
+        <div className="railGroup railGroupRoles" role="region" aria-label="Sezione Ruoli">
+          <div className="railSectionLabel">RUOLI</div>
+          {roleItems.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={activeRole === item.id && inRoleScreen ? "active" : activeRole === item.id ? "roleCurrent" : ""}
+              title={item.title}
+              onClick={() => this.enterRole(item.id)}
+            >
+              <Icon name={item.icon} size={17}/><span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="railGroup railGroupTools" role="region" aria-label="Sezione Strumenti">
+          <div className="railSectionLabel">STRUMENTI</div>
+          <button type="button" className={screen === "tools" && tool === "pdfa" ? "active" : ""} title="Converti in PDF/A" onClick={() => this.openTool("pdfa")}>
+            <Icon name="archive" size={17}/><span>Converti in PDF/A</span>
           </button>
-          <button className={screen === "settings" ? "active" : ""} title="Impostazioni" onClick={() => this.route("settings")}>
-            <Icon name="settings" size={20}/><span>Impostazioni</span>
+          <button type="button" className={screen === "tools" && tool === "redact" ? "active" : ""} title="Oscura dati" onClick={() => this.openTool("redact")}>
+            <Icon name="redact" size={17}/><span>Oscura dati</span>
+          </button>
+          <button type="button" className={["upload", "review"].includes(screen) && mode === "moduli" ? "active" : ""} title="Dividi moduli" onClick={() => this.switchMode("moduli")}>
+            <Icon name="files" size={17}/><span>Dividi moduli</span>
+          </button>
+          <button type="button" className={["upload", "review"].includes(screen) && mode === "pagopa" ? "active" : ""} title="Separa avvisi pagoPA" onClick={() => this.switchMode("pagopa")}>
+            <Icon name="users" size={17}/><span>Separa pagoPA</span>
+          </button>
+          <button type="button" className={["upload", "review"].includes(screen) && mode === "manuale" ? "active" : ""} title="Dividi per pagine" onClick={() => this.switchMode("manuale")}>
+            <Icon name="scissors" size={17}/><span>Dividi per pagine</span>
+          </button>
+        </div>
+
+        <div className="railBottom">
+          <button type="button" className={screen === "help" ? "active" : ""} title="Come funziona" onClick={() => this.route("help")}>
+            <Icon name="help" size={17}/><span>Come funziona</span>
+          </button>
+          <button type="button" className={screen === "settings" ? "active" : ""} title="Impostazioni" onClick={() => this.route("settings")}>
+            <Icon name="settings" size={17}/><span>Impostazioni</span>
           </button>
         </div>
       </aside>
@@ -604,10 +597,37 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         id: "affidamenti5k" as OfficeRole,
         badge: "D.LGS. 36/2023 · SOTTO 5.000 €",
         name: "Affidamenti diretti < 5k",
-        desc: "Spazio dedicato alla gestione operativa degli affidamenti diretti sotto i 5.000 €, con tutti gli strumenti PDF a portata di mano nella barra laterale.",
-        features: ["Dividi moduli operatore", "Oscura dati Rizzo PII", "Converti in PDF/A", "Separa pagoPA"],
+        desc: "Gestione operativa degli affidamenti diretti sotto i 5.000 €, con gli strumenti PDF pronti a sinistra.",
+        features: ["Dividi moduli", "Oscura dati Rizzo PII", "PDF/A"],
         cls: "affidamenti",
         icon: "briefcase",
+      },
+      {
+        id: "spazi" as OfficeRole,
+        badge: "PATRIMONIO E SALE",
+        name: "Gestione spazi",
+        desc: "Area operativa per concessioni e gestione documentale di sale civiche e spazi comunali.",
+        features: ["Oscura dati", "Converti PDF/A", "Dividi moduli"],
+        cls: "spazi",
+        icon: "building",
+      },
+      {
+        id: "palestre" as OfficeRole,
+        badge: "IMPIANTI SPORTIVI",
+        name: "Gestione palestre",
+        desc: "Area operativa per pratiche, concessioni e documentazione relativa a palestre e impianti sportivi.",
+        features: ["Oscura dati", "Converti PDF/A", "Dividi moduli"],
+        cls: "palestre",
+        icon: "activity",
+      },
+      {
+        id: "manifestazioni" as OfficeRole,
+        badge: "EVENTI E CULTURA",
+        name: "Manifestazioni",
+        desc: "Area operativa per patrocini, autorizzazioni e fascicoli documentali di eventi e manifestazioni.",
+        features: ["Oscura dati", "Converti PDF/A", "Dividi per pagine"],
+        cls: "manifestazioni",
+        icon: "calendar",
       },
     ];
     const tools = [
@@ -723,7 +743,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   renderUpload() {
     const {mode, filename, fileMeta, busy, activeRole} = this.state;
-    const backText = activeRole === "trasparenza" ? "Torna a Trasparenza" : activeRole === "affidamenti5k" ? "Torna ad Affidamenti < 5k" : "Tutti i ruoli";
+    const backText = activeRole ? `Torna a ${ROLE_LABELS[activeRole]}` : "Home";
     return (
       <div className="uploadScreen">
         <div className="pageTitle">
@@ -1022,7 +1042,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   renderMainContent() {
     const {screen, activeRole} = this.state;
-    const backLabel = activeRole === "trasparenza" ? "← Torna a Trasparenza" : activeRole === "affidamenti5k" ? "← Torna ad Affidamenti < 5k" : "← Tutti i ruoli";
+    const backLabel = activeRole ? `← Torna a ${ROLE_LABELS[activeRole]}` : "← Home";
     if (screen === "home") return this.renderHome();
     if (screen === "role-trasparenza") {
       return (
@@ -1035,9 +1055,10 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         />
       );
     }
-    if (screen === "role-affidamenti") {
+    if (screen === "role-area" && activeRole && activeRole !== "trasparenza") {
       return (
         <AffidamentiWorkspace
+          role={activeRole}
           onOpenTool={tool => this.openTool(tool)}
           onOpenSplit={mode => this.switchMode(mode)}
           onBackHome={this.goHome}

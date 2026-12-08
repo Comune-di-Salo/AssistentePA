@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.7] - 2026-12-08
+### Barra laterale a 2 sezioni (Ruoli / Strumenti) e nuovi ruoli d'ufficio
+- **Barra laterale riorganizzata in 2 blocchi distinti**: rimosse le vecchie sotto-sezioni (*Converti e proteggi* / *Dividi documenti*) e il pulsante ridondante *Tutti i ruoli*. Ora la barra presenta esclusivamente il badge **Funzione attiva** (quando sei in un ruolo) e due riquadri ben separati graficamente: **RUOLI** e **STRUMENTI**.
+- **Nuovi ruoli d'ufficio**: aggiunti **Gestione spazi**, **Gestione palestre** e **Manifestazioni** accanto a **Trasparenza** e **Affidamenti diretti < 5k**, pronti con gli strumenti PDF e predisposti per i futuri flussi dedicati.
+
+---
+
 ## [0.12.0-beta.6] - 2026-12-08
 ### Analisi AI Trasparenza su richiesta, chat immediata e invio singolo del documento
 - **Zero chiamate AI automatiche**: al caricamento di un PDF in **Trasparenza** (o al salvataggio della chiave API) partono solo i controlli locali gratuiti (PDF/A + Rizzo PII). L'analisi normativa AI si avvia solo premendo manualmente **Avvia analisi AI**.

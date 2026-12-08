@@ -11,29 +11,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
-  it("permette di entrare in Trasparenza e Affidamenti < 5k con barra strumenti a sinistra", () => {
+describe("ruoli ufficio e barra laterale a 2 sezioni", () => {
+  it("mostra 2 sezioni (Ruoli e Strumenti) nella barra laterale e permette di navigare tra tutti i 5 ruoli", () => {
     render(<PDFSuiteApp/>);
-    expect(screen.getAllByRole("button", {name: /Trasparenza/i}).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", {name: /Affidamenti diretti < 5k/i}).length).toBeGreaterThan(0);
+    const rail = screen.getByLabelText("Barra degli strumenti laterale");
+    const rolesSection = screen.getByRole("region", {name: "Sezione Ruoli"});
+    const toolsSection = screen.getByRole("region", {name: "Sezione Strumenti"});
 
-    // Entra in Affidamenti diretti < 5k e verifica la barra laterale strumenti
+    expect(rail.textContent).not.toContain("CONVERTI E PROTEGGI");
+    expect(rail.textContent).not.toContain("DIVIDI DOCUMENTI");
+    expect(rail.textContent).not.toContain("Tutti i ruoli");
+
+    expect(rolesSection.textContent).toContain("Trasparenza");
+    expect(rolesSection.textContent).toContain("Affidamenti < 5k");
+    expect(rolesSection.textContent).toContain("Gestione spazi");
+    expect(rolesSection.textContent).toContain("Gestione palestre");
+    expect(rolesSection.textContent).toContain("Manifestazioni");
+
+    expect(toolsSection.textContent).toContain("Converti in PDF/A");
+    expect(toolsSection.textContent).toContain("Oscura dati");
+    expect(toolsSection.textContent).toContain("Dividi moduli");
+    expect(toolsSection.textContent).toContain("Separa pagoPA");
+    expect(toolsSection.textContent).toContain("Dividi per pagine");
+
+    // Entra nei ruoli e verifica Funzione attiva senza pulsante "Tutti i ruoli"
     fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*Apri funzione/i}));
     expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
-    const rail = screen.getByLabelText("Barra degli strumenti laterale");
-    expect(rail.textContent).toContain("Converti in PDF/A");
-    expect(rail.textContent).toContain("Oscura dati");
-    expect(rail.textContent).toContain("Dividi moduli");
-    expect(rail.textContent).toContain("Separa pagoPA");
-    expect(rail.textContent).toContain("Dividi per pagine");
+    expect(rail.textContent).toContain("FUNZIONE ATTIVA");
+    expect(rail.textContent).not.toContain("Tutti i ruoli");
 
-    // Torna ai ruoli ed entra in Trasparenza
-    fireEvent.click(screen.getByRole("button", {name: /Tutti i ruoli/i}));
-    fireEvent.click(screen.getByRole("button", {name: /Trasparenza.*Apri funzione/i}));
+    // Passaggio diretto ai nuovi ruoli dalla sezione RUOLI della barra laterale
+    fireEvent.click(screen.getByTitle("Gestione spazi"));
+    expect(screen.getByRole("heading", {level: 1, name: "Gestione spazi"})).not.toBeNull();
+    fireEvent.click(screen.getByTitle("Gestione palestre"));
+    expect(screen.getByRole("heading", {level: 1, name: "Gestione palestre"})).not.toBeNull();
+    fireEvent.click(screen.getByTitle("Manifestazioni"));
+    expect(screen.getByRole("heading", {level: 1, name: "Manifestazioni"})).not.toBeNull();
+
+    // Passaggio diretto a Trasparenza dalla barra laterale
+    fireEvent.click(screen.getByTitle("Trasparenza"));
     expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
-    expect(rail.textContent).toContain("Assistente Trasparenza");
-    expect(rail.textContent).toContain("Oscura dati");
-    expect(rail.textContent).toContain("Converti in PDF/A");
   });
 
   it("in Trasparenza verifica PDF/A e PII in locale senza chiamate AI automatiche, consente chat diretta e analisi AI su richiesta", async () => {
