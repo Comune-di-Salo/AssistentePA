@@ -19,7 +19,7 @@ describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
 
     // Entra in Affidamenti diretti < 5k e verifica la barra laterale strumenti
     fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*Apri funzione/i}));
-    expect(screen.getByRole("heading", {name: /Affidamenti diretti < 5k/i})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
     const rail = screen.getByLabelText("Barra degli strumenti laterale");
     expect(rail.textContent).toContain("Converti in PDF/A");
     expect(rail.textContent).toContain("Oscura dati");
