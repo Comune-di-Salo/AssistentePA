@@ -1,13 +1,28 @@
 import * as React from "react";
 import JSZip from "jszip";
 import "./tools.css";
+import type {PiiStatus, PiiSuggestResponse, PiiSuggestion, UploadMeta} from "./types";
 
 export type PDFTool = "redact" | "pdfa";
-type Upload = {filename: string; pages: number; signatureFlag: number};
-type Box = {page: number; x0: number; y0: number; x1: number; y1: number};
+type Upload = UploadMeta;
+type Box = {
+  page: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  id?: string;
+  label?: string;
+  labelIt?: string;
+  text?: string;
+  source?: string;
+  validated?: boolean;
+  enabled?: boolean;
+  kind?: "manual" | "auto";
+};
 type Point = {x: number; y: number};
 type Corner = "nw" | "ne" | "sw" | "se";
-type EditorMode = "select" | "pan";
+type EditorMode = "select" | "pan" | "toggle";
 type DrawAction =
   | {kind: "create"; start: Point; end: Point}
   | {kind: "move" | "resize"; start: Point; end: Point; index: number; original: Box; corner?: Corner};
@@ -16,6 +31,7 @@ type BatchItem = {id: number; source: File; status: BatchStatus; message?: strin
 const MAX_PDF_SIZE = 80 * 1024 * 1024;
 const MAX_BATCH_FILES = 30;
 const MAX_BATCH_SIZE = 500 * 1024 * 1024;
+const PA_ADMIN_TAGS = new Set(["AMOUNT", "DATE", "TIME", "DOCID", "ORG"]);
 
 function basename(name: string) {
   return name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
@@ -49,11 +65,52 @@ async function downloadResult(url: string, input: object) {
 
 function clamp(value: number) {return Math.max(0, Math.min(1, value));}
 
-export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
-  const [file, setFile] = React.useState<Upload | null>(null);
+function suggestionsToBoxes(suggestions: PiiSuggestion[]): Box[] {
+  return suggestions.map(s => ({
+    id: s.id,
+    page: s.page,
+    x0: s.x0,
+    y0: s.y0,
+    x1: s.x1,
+    y1: s.y1,
+    label: s.label,
+    labelIt: s.labelIt,
+    text: s.text,
+    source: s.source,
+    validated: s.validated,
+    enabled: s.enabled !== false,
+    kind: "auto",
+  }));
+}
+
+export function PDFTools({
+  tool,
+  onBack,
+  backLabel = "← Tutti gli strumenti",
+  initialFile = null,
+  initialPii = null,
+}: {
+  tool: PDFTool;
+  onBack: () => void;
+  backLabel?: string;
+  initialFile?: Upload | null;
+  initialPii?: PiiSuggestResponse | null;
+}) {
+  const [file, setFile] = React.useState<Upload | null>(initialFile);
   const [page, setPage] = React.useState(1);
-  const [revision, setRevision] = React.useState(0);
-  const [boxes, setBoxes] = React.useState<Box[]>([]);
+  const [revision, setRevision] = React.useState(() => (initialFile ? Date.now() : 0));
+  const [boxes, setBoxes] = React.useState<Box[]>(() =>
+    initialPii?.suggestions ? suggestionsToBoxes(initialPii.suggestions) : []
+  );
+  const [piiSummary, setPiiSummary] = React.useState<PiiSuggestResponse["summary"] | null>(
+    initialPii?.summary || null
+  );
+  const [piiStatus, setPiiStatus] = React.useState<PiiStatus | null>(null);
+  const [piiPanelOpen, setPiiPanelOpen] = React.useState(false);
+  const [ocrMode, setOcrMode] = React.useState<"auto" | "force" | "off">("auto");
+  const [showDisabled, setShowDisabled] = React.useState(true);
+  const [detecting, setDetecting] = React.useState(false);
+
   const dragRef = React.useRef<DrawAction | null>(null);
   const previewRef = React.useRef<HTMLDivElement>(null);
   const layerRef = React.useRef<HTMLDivElement>(null);
@@ -74,20 +131,119 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   const [asPdfa, setAsPdfa] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [notice, setNotice] = React.useState("");
+  const [notice, setNotice] = React.useState(() =>
+    initialFile && initialPii?.suggestions?.length
+      ? `Caricato da Trasparenza con ${initialPii.suggestions.length} suggerimenti Rizzo PII: clicca sui tag o sull'anteprima per attivare, disattivare o aggiungere oscuramenti.`
+      : ""
+  );
   const inputRef = React.useRef<HTMLInputElement>(null);
   const batchIdRef = React.useRef(0);
   const [batch, setBatch] = React.useState<BatchItem[]>([]);
   const [batchProgress, setBatchProgress] = React.useState(0);
   const isRedact = tool === "redact";
   const hasSelection = isRedact ? Boolean(file) : batch.length > 0;
-  const pageBoxes = boxes.map((box, index) => ({box, index})).filter(item => item.box.page === page);
+
+  const isEnabled = (box: Box) => box.enabled !== false;
+  const activeBoxes = boxes.filter(isEnabled);
+  const autoBoxes = boxes.filter(b => b.kind === "auto");
+  const pageBoxes = boxes
+    .map((box, index) => ({box, index}))
+    .filter(item => item.box.page === page && (showDisabled || isEnabled(item.box)));
   const pageCounts = new Map<number, number>();
-  for (const box of boxes) pageCounts.set(box.page, (pageCounts.get(box.page) || 0) + 1);
+  for (const box of activeBoxes) pageCounts.set(box.page, (pageCounts.get(box.page) || 0) + 1);
+
+  const tagStats = React.useMemo(() => {
+    const map = new Map<string, {labelIt: string; total: number; active: number}>();
+    for (const box of boxes) {
+      if (box.kind !== "auto" || !box.label) continue;
+      const prev = map.get(box.label) || {labelIt: box.labelIt || box.label, total: 0, active: 0};
+      prev.total += 1;
+      if (isEnabled(box)) prev.active += 1;
+      map.set(box.label, prev);
+    }
+    return [...map.entries()].sort((a, b) => b[1].total - a[1].total);
+  }, [boxes]);
+
   const fittedWidth = viewportSize.width > 0 && viewportSize.height > 0
     ? Math.max(1, Math.floor(Math.min(viewportSize.width, viewportSize.height * pageAspect))) : 0;
   const imageWidth = fitPage ? (fittedWidth ? `${fittedWidth}px` : "100%") : `${Math.round(zoom * 100)}%`;
   const zoomDisplay = fitPage ? "Pagina intera" : `${Math.round(zoom * 100)}%`;
+
+  const refreshPiiStatus = React.useCallback(async () => {
+    try {
+      const r = await fetch("/api/pii/status");
+      if (r.ok) {
+        const data = (await r.json()) as PiiStatus;
+        setPiiStatus(data);
+        return data;
+      }
+    } catch {
+      // ignora in test offline
+    }
+    return null;
+  }, []);
+
+  React.useEffect(() => {
+    const downloading =
+      piiStatus?.downloads?.ner?.status === "downloading" ||
+      piiStatus?.downloads?.ocr?.status === "downloading";
+    if (!downloading) return;
+    const timer = window.setInterval(() => {
+      refreshPiiStatus();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [piiStatus, refreshPiiStatus]);
+
+  async function runRizzoDetect() {
+    if (!file || busy || detecting) return;
+    setDetecting(true);
+    setError("");
+    setNotice("Rilevamento automatico dati sensibili (Rizzo PII) in corso…");
+    try {
+      const resp = await fetch("/api/pii/suggest", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ocrMode}),
+      });
+      const data = await resp.json().catch(() => ({error: "Rilevamento PII non riuscito"}));
+      if (!resp.ok) throw new Error(data.error || "Rilevamento PII non riuscito");
+      const manual = boxes.filter(b => b.kind !== "auto");
+      const suggested = suggestionsToBoxes(data.suggestions || []);
+      commitBoxes([...manual, ...suggested]);
+      setPiiSummary(data.summary || null);
+      setNotice(
+        suggested.length
+          ? `Rizzo PII ha suggerito ${suggested.length} oscuramenti (${data.summary?.engineLabel || "locale"}). Clicca sui tag o sull'anteprima per togliere o riattivare singoli riquadri.`
+          : "Nessun dato personale rilevato automaticamente. Puoi comunque disegnare riquadri manualmente."
+      );
+      await refreshPiiStatus();
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  async function triggerModelDownload(kind: "ner" | "ocr") {
+    try {
+      const url = kind === "ner" ? "/api/pii/download-model" : "/api/pii/download-ocr";
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      if (!resp.ok) throw new Error("Impossibile avviare il download");
+      setNotice(
+        kind === "ner"
+          ? "Download modello AI Rizzo PII avviato in background (~1,2 GB)."
+          : "Download modelli OCR locali avviato in background (~65 MB)."
+      );
+      await refreshPiiStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   async function upload(candidate?: File) {
     if (!candidate || busy) return;
@@ -103,7 +259,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Caricamento non riuscito");
       setFile(result as Upload);
-      setPage(1); setBoxes([]); setSelectedBox(null); setUndoStack([]); setRedoStack([]);
+      setPage(1); setBoxes([]); setPiiSummary(null); setSelectedBox(null); setUndoStack([]); setRedoStack([]);
       setReviewOpen(false); setReviewConfirmed(false); cancelDrawing(); setZoom(1);
       setFitPage(true); setExpanded(false); setEditorMode("select"); panRef.current = null;
       setRevision(Date.now());
@@ -287,9 +443,13 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   }
 
   function candidateBox(action: DrawAction, end: Point): Box {
-    if (action.kind === "create") return {page,
+    if (action.kind === "create") return {
+      page,
       x0: Math.min(action.start.x, end.x), y0: Math.min(action.start.y, end.y),
-      x1: Math.max(action.start.x, end.x), y1: Math.max(action.start.y, end.y)};
+      x1: Math.max(action.start.x, end.x), y1: Math.max(action.start.y, end.y),
+      kind: "manual",
+      enabled: true,
+    };
     const original = action.original;
     if (action.kind === "move") {
       const width = original.x1 - original.x0, height = original.y1 - original.y0;
@@ -331,6 +491,37 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
     setSelectedBox(null); setReviewConfirmed(false);
   }
 
+  function toggleBoxEnabled(index: number) {
+    if (busy) return;
+    commitBoxes(
+      boxes.map((item, i) => (i === index ? {...item, enabled: !isEnabled(item)} : item))
+    );
+    setReviewConfirmed(false);
+  }
+
+  function toggleTagGroup(tag: string) {
+    if (busy) return;
+    const matching = boxes.filter(b => b.kind === "auto" && b.label === tag);
+    const anyActive = matching.some(isEnabled);
+    commitBoxes(
+      boxes.map(b => (b.kind === "auto" && b.label === tag ? {...b, enabled: !anyActive} : b))
+    );
+    setReviewConfirmed(false);
+  }
+
+  function applyTagPreset(preset: "all" | "pa" | "none") {
+    if (busy) return;
+    commitBoxes(
+      boxes.map(b => {
+        if (b.kind !== "auto") return b;
+        if (preset === "all") return {...b, enabled: true};
+        if (preset === "none") return {...b, enabled: false};
+        return {...b, enabled: !PA_ADMIN_TAGS.has(b.label || "")};
+      })
+    );
+    setReviewConfirmed(false);
+  }
+
   React.useEffect(() => {
     if (!isRedact || !file) return;
     function onKey(event: KeyboardEvent) {
@@ -358,8 +549,6 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
 
   function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
     if (editorMode !== "select" || busy || boxes.length >= 500 || event.button !== 0) return;
-    // Un solo riquadro temporaneo viene aggiornato durante il movimento;
-    // nessun setState per frame né setPointerCapture (evita la schermata bianca).
     event.preventDefault();
     const point = coordinates(event);
     dragRef.current = {kind: "create", start: point, end: point};
@@ -368,10 +557,17 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   }
 
   function startEditing(event: React.PointerEvent<HTMLElement>, index: number, kind: "move" | "resize", corner?: Corner) {
-    if (editorMode !== "select" || busy || event.button !== 0) return;
-    event.preventDefault(); event.stopPropagation();
+    if (busy || event.button !== 0) return;
     const original = boxes[index];
     if (!original) return;
+    if (editorMode === "toggle" || !isEnabled(original)) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleBoxEnabled(index);
+      return;
+    }
+    if (editorMode !== "select") return;
+    event.preventDefault(); event.stopPropagation();
     const start = coordinates(event);
     dragRef.current = {kind, start, end: start, original, index, corner};
     setSelectedBox(index);
@@ -405,17 +601,18 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   }
 
   async function exportFile() {
-    if (!file || busy || (isRedact && boxes.length === 0)) return;
+    if (!file || busy || (isRedact && activeBoxes.length === 0)) return;
     if (isRedact && !reviewConfirmed) return;
     setReviewOpen(false);
     setBusy(true); setError(""); setNotice(isRedact ? "Applicazione degli oscuramenti in corso…" : "Conversione PDF/A-2b in corso…");
     try {
+      const payloadBoxes = activeBoxes.map(({page: p, x0, y0, x1, y1}) => ({page: p, x0, y0, x1, y1}));
       const blob = await downloadResult(isRedact ? "/api/redact" : "/api/pdfa",
-        isRedact ? {boxes, pdfa: asPdfa} : {});
+        isRedact ? {boxes: payloadBoxes, pdfa: asPdfa} : {});
       const suffix = isRedact ? (asPdfa ? "_OSCURATO_PDF-A-2b" : "_OSCURATO") : "_PDF-A-2b";
       downloadFile(blob, basename(file.filename) + suffix + ".pdf");
       setNotice(isRedact
-        ? `Esportazione completata: ${boxes.length} aree oscurate${asPdfa ? " e conversione PDF/A-2b" : ""}. Controlla il risultato prima di distribuirlo.`
+        ? `Esportazione completata: ${activeBoxes.length} aree oscurate${asPdfa ? " e conversione PDF/A-2b" : ""}. Controlla il risultato prima di distribuirlo.`
         : "PDF/A-2b creato. Verificati metadati dichiarati e profilo colore; per la conformità ISO completa è necessaria una verifica indipendente con veraPDF.");
     } catch (err) {setNotice(""); setError(err instanceof Error ? err.message : String(err));}
     finally {setBusy(false);}
@@ -424,11 +621,11 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
   return <div className="tool-page">
     <div className="tool-heading">
       <div>
-        <div className="eyebrow">STRUMENTI PDF / {isRedact ? "PRIVACY" : "ARCHIVIAZIONE"}</div>
+        <div className="eyebrow">STRUMENTI PDF / {isRedact ? "PRIVACY · RIZZO PII" : "ARCHIVIAZIONE"}</div>
         <h1>{isRedact ? "Oscura dati sensibili" : "Converti in PDF/A"}</h1>
-        <p>{isRedact ? "Carica un PDF, disegna le aree da eliminare e scarica il documento protetto." : "Scegli uno o più PDF, converti e scarica il risultato in pochi passaggi."}</p>
+        <p>{isRedact ? "Carica un PDF, usa i suggerimenti automatici Rizzo PII (anche su scansioni OCR) oppure disegna/modifica manualmente i riquadri sull'anteprima." : "Scegli uno o più PDF, converti e scarica il risultato in pochi passaggi."}</p>
       </div>
-      <button type="button" className="btn light" onClick={onBack}>← Tutti gli strumenti</button>
+      <button type="button" className="btn light" onClick={onBack}>{backLabel}</button>
     </div>
 
     <div className="tool-steps">
@@ -446,23 +643,159 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       <h2>{isRedact ? "Trascina qui il tuo PDF" : "Trascina qui i tuoi PDF"}</h2>
       <p>{isRedact ? "Oppure scegli un documento dal computer, anche scansionato." : "Puoi selezionare più documenti insieme o aggiungerli in seguito."}</p>
       <button className="btn primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Caricamento…" : isRedact ? "Seleziona PDF" : "Seleziona uno o più PDF"}</button>
-      <small>{isRedact ? "Massimo 80 MB" : "Fino a 30 PDF · 80 MB ciascuno · 500 MB complessivi"} · Solo elaborazione locale · Nessun cloud</small>
+      <small>{isRedact ? "Massimo 80 MB · Suggerimenti Rizzo PII in locale + modifica visiva manuale" : "Fino a 30 PDF · 80 MB ciascuno · 500 MB complessivi"} · Solo elaborazione locale · Nessun cloud</small>
     </div> : isRedact && file ? <>
       <div className="tool-filebar">
         <div className="tool-filemark">PDF</div>
         <div className="tool-filename"><strong title={file.filename}>{file.filename}</strong><span>{file.pages} {file.pages === 1 ? "pagina" : "pagine"} · Documento originale conservato</span></div>
-        <button className="btn small light" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>Cambia PDF</button>
+        <button className="btn small light" type="button" disabled={busy || detecting} onClick={() => inputRef.current?.click()}>Cambia PDF</button>
       </div>
+
+      <section className="piiBar" aria-label="Suggerimento automatico Rizzo PII">
+        <div className="piiBarTop">
+          <div className="piiBarTitle">
+            <strong>✨ Suggerimenti automatici Rizzo PII</strong>
+            <span className="piiStatusPill">
+              {piiSummary ? piiSummary.engineLabel : "Rete Regex/Checksum + Modello AI / OCR locali"}
+            </span>
+            {autoBoxes.length > 0 && (
+              <span className="piiStatusPill muted">
+                {autoBoxes.filter(isEnabled).length} / {autoBoxes.length} suggerimenti attivi
+              </span>
+            )}
+          </div>
+          <div className="piiBarActions">
+            <select
+              className="piiOcrSelect"
+              aria-label="Modalità OCR scansioni"
+              value={ocrMode}
+              onChange={e => setOcrMode(e.target.value as "auto" | "force" | "off")}
+              disabled={detecting || busy}
+            >
+              <option value="auto">OCR: Auto (scansioni)</option>
+              <option value="force">OCR: Tutte le pagine</option>
+              <option value="off">OCR: Disattivo</option>
+            </select>
+            <button
+              type="button"
+              className="btn primary small"
+              disabled={detecting || busy}
+              onClick={runRizzoDetect}
+            >
+              {detecting ? "Analisi Rizzo PII…" : autoBoxes.length ? "↻ Riesegui Rizzo PII" : "✨ Suggerisci oscuramenti"}
+            </button>
+            <button
+              type="button"
+              className="btn small light"
+              onClick={() => {
+                const next = !piiPanelOpen;
+                setPiiPanelOpen(next);
+                if (next && !piiStatus) refreshPiiStatus();
+              }}
+            >
+              ⚙ Modelli AI / OCR
+            </button>
+          </div>
+        </div>
+
+        {piiSummary?.ocrMissingForScanned && (
+          <div className="piiDlNote">
+            <span>
+              Rilevate {piiSummary.scannedPages.length} pagine scansionate senza testo selezionabile. Scarica i modelli OCR locali (~65 MB) per rilevare dati anche sulle scansioni.
+            </span>
+            <button type="button" className="btn small primary" onClick={() => triggerModelDownload("ocr")}>
+              Scarica OCR locale
+            </button>
+          </div>
+        )}
+
+        {piiPanelOpen && (
+          <div className="piiDlNote">
+            <span>
+              <strong>Modello AI Rizzo PII (nomi, indirizzi, società):</strong>{" "}
+              {piiStatus?.nerAvailable ? "✓ Installato in locale" : "Non installato (attiva solo rete regex/checksum)"}
+            </span>
+            {piiStatus && !piiStatus.nerAvailable && piiStatus.downloads.ner.status !== "downloading" && (
+              <button type="button" className="btn small light" onClick={() => triggerModelDownload("ner")}>
+                Scarica modello AI (~1,2 GB)
+              </button>
+            )}
+            {piiStatus?.downloads.ner.status === "downloading" && (
+              <>
+                <progress max={100} value={piiStatus.downloads.ner.progress}/>
+                <span>{piiStatus.downloads.ner.message}</span>
+              </>
+            )}
+            <span>
+              <strong>OCR scansioni (PaddleOCR ONNX):</strong>{" "}
+              {piiStatus?.ocrAvailable ? "✓ Installato in locale" : "Non installato"}
+            </span>
+            {piiStatus && !piiStatus.ocrAvailable && piiStatus.downloads.ocr.status !== "downloading" && (
+              <button type="button" className="btn small light" onClick={() => triggerModelDownload("ocr")}>
+                Scarica OCR (~65 MB)
+              </button>
+            )}
+            {piiStatus?.downloads.ocr.status === "downloading" && (
+              <>
+                <progress max={100} value={piiStatus.downloads.ocr.progress}/>
+                <span>{piiStatus.downloads.ocr.message}</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {tagStats.length > 0 && (
+          <div className="piiTagStrip" role="group" aria-label="Filtri per categoria di tag rilevati">
+            <button type="button" className="piiPresetBtn" onClick={() => applyTagPreset("pa")}>
+              Solo privacy PA
+            </button>
+            <button type="button" className="piiPresetBtn" onClick={() => applyTagPreset("all")}>
+              Tutti
+            </button>
+            <button type="button" className="piiPresetBtn" onClick={() => applyTagPreset("none")}>
+              Escludi tutti
+            </button>
+            {tagStats.map(([tag, info]) => (
+              <button
+                key={tag}
+                type="button"
+                className={`piiTagBtn ${info.active === 0 ? "off" : ""}`}
+                title={`${info.labelIt}: clicca per attivare o disattivare tutti i tag ${tag}`}
+                onClick={() => toggleTagGroup(tag)}
+              >
+                {tag} <b>{info.active}/{info.total}</b>
+              </button>
+            ))}
+            <label className="piiPresetBtn" style={{cursor: "pointer"}}>
+              <input
+                type="checkbox"
+                checked={showDisabled}
+                onChange={e => setShowDisabled(e.target.checked)}
+                style={{marginRight: 5}}
+              />
+              Mostra esclusi
+            </label>
+          </div>
+        )}
+      </section>
 
       {file.signatureFlag > 0 && <div className="tool-warning" role="alert">Questo PDF contiene campi firma: conversione e oscuramento possono invalidare le firme digitali. Conserva l'originale e verifica il risultato.</div>}
 
       <div className="tool-redaction-workspace">
         {expanded && <div className="tool-editor-backdrop" onClick={() => {cancelDrawing(); stopPanning(); setExpanded(false);}} aria-hidden="true"/>}
         <section className={`tool-preview ${expanded ? "expanded" : ""}`} role={expanded ? "dialog" : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? "Editor PDF ingrandito" : undefined}>
-          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>{expanded ? "Editor ingrandito: usa il mouse per selezionare o la mano per spostare la pagina." : "Disegna un riquadro; poi trascinalo per spostarlo o usa gli angoli per ridimensionarlo."}</p></div>
+          <div className="tool-panel-head"><div><h2>Seleziona cosa oscurare</h2><p>{expanded ? "Editor ingrandito: usa il mouse per selezionare, clicca sui badge dei tag per toglierli/riattivarli o usa la mano per spostare." : "Disegna un riquadro manuale oppure clicca sui tag suggeriti per attivarli/escluderli, spostarli o ridimensionarli."}</p></div>
             <button type="button" className="btn small light tool-expand-button" onClick={() => expanded ? (cancelDrawing(), stopPanning(), setExpanded(false)) : openLargeEditor()}>{expanded ? "✕ Chiudi vista grande" : "⛶ Apri editor grande"}</button></div>
           <div className="tool-editor-toolbar">
-            <div className="tool-editor-actions"><button type="button" className={editorMode === "select" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "select"} onClick={() => changeEditorMode("select")}>▣ Seleziona area</button><button type="button" className={editorMode === "pan" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "pan"} onClick={() => changeEditorMode("pan")}>✋ Sposta pagina</button><button type="button" className="btn small light" onClick={undo} disabled={busy || undoStack.length === 0} title="Annulla (Ctrl+Z)">↶ Annulla</button><button type="button" className="btn small light" onClick={redo} disabled={busy || redoStack.length === 0} title="Ripristina (Ctrl+Y)">↷ Ripristina</button></div>
+            <div className="tool-editor-actions">
+              <button type="button" className={editorMode === "select" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "select"} onClick={() => changeEditorMode("select")}>▣ Seleziona area</button>
+              {autoBoxes.length > 0 && (
+                <button type="button" className={editorMode === "toggle" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "toggle"} onClick={() => changeEditorMode("toggle")}>🏷 Clicca tag on/off</button>
+              )}
+              <button type="button" className={editorMode === "pan" ? "tool-mode-active" : "tool-mode-button"} aria-pressed={editorMode === "pan"} onClick={() => changeEditorMode("pan")}>✋ Sposta pagina</button>
+              <button type="button" className="btn small light" onClick={undo} disabled={busy || undoStack.length === 0} title="Annulla (Ctrl+Z)">↶ Annulla</button>
+              <button type="button" className="btn small light" onClick={redo} disabled={busy || redoStack.length === 0} title="Ripristina (Ctrl+Y)">↷ Ripristina</button>
+            </div>
             <div className="tool-zoom"><button type="button" aria-label="Riduci zoom" onClick={() => changeZoom(-0.2)} disabled={!fitPage && zoom <= 0.5}>−</button><span className="tool-zoom-value">{zoomDisplay}</span><button type="button" aria-label="Aumenta zoom" onClick={() => changeZoom(0.2)} disabled={!fitPage && zoom >= 3}>+</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setFitPage(true);}} title="Mostra l'intera pagina">Adatta pagina</button><button type="button" className="tool-zoom-fit" onClick={() => {cancelDrawing();setZoom(1);setFitPage(false);}} title="Adatta alla larghezza">Larghezza</button></div>
           </div>
           <div className="tool-pagenav"><button className="btn small light" disabled={page <= 1} onClick={() => {setPage(p => p - 1);setSelectedBox(null);cancelDrawing();}}>← Precedente</button><strong>Pagina {page} di {file.pages}</strong><button className="btn small light" disabled={page >= file.pages} onClick={() => {setPage(p => p + 1);setSelectedBox(null);cancelDrawing();}}>Successiva →</button></div>
@@ -482,30 +815,84 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
               onPointerCancel={cancelDrawing}
               onDoubleClick={() => {if (!expanded) openLargeEditor();}}
               aria-label="Disegna le aree da oscurare">
-              {pageBoxes.map(({box, index}) => <div className={`tool-redact-area editable ${selectedBox === index ? "selected" : ""}`} key={index}
-                onPointerDown={event => startEditing(event, index, "move")}
-                title={`Oscuramento ${index + 1}: trascina per spostare, usa gli angoli per ridimensionare`}
-                style={{left: `${box.x0 * 100}%`, top: `${box.y0 * 100}%`,
-                  width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%`}}>
-                {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => <span key={corner} className={`tool-resize-handle ${corner}`} title={`Ridimensiona ${corner}`}
-                  onPointerDown={event => startEditing(event, index, "resize", corner)}/>)}
-              </div>)}
+              {pageBoxes.map(({box, index}) => {
+                const active = isEnabled(box);
+                const isAuto = box.kind === "auto";
+                return <div
+                  className={`tool-redact-area editable ${isAuto ? "suggested" : ""} ${!active ? "disabled" : ""} ${selectedBox === index ? "selected" : ""}`}
+                  key={box.id || index}
+                  onPointerDown={event => startEditing(event, index, "move")}
+                  title={isAuto
+                    ? `${box.label || "PII"} (${box.text || ""}): ${active ? "attivo — clicca × sul tag per escluderlo, trascina per spostarlo" : "escluso — clicca per riattivarlo"}`
+                    : `Oscuramento ${index + 1}: trascina per spostare, usa gli angoli per ridimensionare`}
+                  style={{left: `${box.x0 * 100}%`, top: `${box.y0 * 100}%`,
+                    width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%`}}>
+                  {isAuto && (
+                    <span
+                      className="tool-redact-badge"
+                      onPointerDown={event => event.stopPropagation()}
+                    >
+                      <span>{box.label}</span>
+                      <button
+                        type="button"
+                        className="tool-redact-toggle"
+                        aria-label={active ? `Escludi suggerimento ${box.label}` : `Riattiva suggerimento ${box.label}`}
+                        title={active ? "Togli oscuramento" : "Riattiva oscuramento"}
+                        onClick={event => {
+                          event.stopPropagation();
+                          toggleBoxEnabled(index);
+                        }}
+                      >
+                        {active ? "×" : "+"}
+                      </button>
+                    </span>
+                  )}
+                  {active && (["nw", "ne", "sw", "se"] as Corner[]).map(corner => <span key={corner} className={`tool-resize-handle ${corner}`} title={`Ridimensiona ${corner}`}
+                    onPointerDown={event => startEditing(event, index, "resize", corner)}/>)}
+                </div>;
+              })}
               <div ref={previewRef} className="tool-redact-area drawing" style={{display:"none"}}/>
             </div>
           </div></div>
           </div>
-          <div className="tool-preview-caption">Doppio clic sulla pagina: ingrandisci l'editor · Rotellina: scorri · «Sposta pagina»: trascina per navigare · «Seleziona area»: disegna o modifica gli oscuramenti · Ctrl+Z: annulla.</div>
+          <div className="tool-preview-caption">Clicca «×» / «+» sui tag suggeriti (o usa «Clicca tag on/off») per escludere o riattivare singoli dati · Trascina su un'area libera per aggiungere oscuramenti manuali · Doppio clic: editor grande · Ctrl+Z: annulla.</div>
         </section>
 
         <aside className="tool-options">
-          <div className="tool-panel-head"><div><h2>Aree selezionate</h2><p>{boxes.length} {boxes.length === 1 ? "oscuramento" : "oscuramenti"} complessivi</p></div></div>
-          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark"><strong>Come iniziare</strong><p>1. Trova il dato sensibile nella pagina.</p><p>2. Trascina il mouse per coprirlo.</p><p>3. Premi «Verifica e scarica».</p></div>
-            : boxes.map((box, index) => <div className={`tool-mark ${selectedBox === index ? "selected" : ""}`} key={index}><button className="tool-mark-goto" type="button" onClick={() => {setPage(box.page);setSelectedBox(index);cancelDrawing();}}><strong>Oscuramento {index + 1}</strong><span>Pagina {box.page}</span></button><button type="button" title={`Rimuovi oscuramento ${index + 1}`} onClick={() => removeBox(index)}>Rimuovi</button></div>)}
+          <div className="tool-panel-head"><div><h2>Aree selezionate</h2><p>{activeBoxes.length} {activeBoxes.length === 1 ? "oscuramento attivo" : "oscuramenti attivi"}{boxes.length > activeBoxes.length ? ` (${boxes.length - activeBoxes.length} esclusi)` : ""}</p></div></div>
+          <div className="tool-mark-list">{boxes.length === 0 ? <div className="tool-empty-mark"><strong>Come iniziare</strong><p>1. Premi «✨ Suggerisci oscuramenti» per il rilevamento automatico Rizzo PII.</p><p>2. Oppure trascina il mouse sull'anteprima per oscurare manualmente.</p><p>3. Premi «Verifica e scarica».</p></div>
+            : boxes.map((box, index) => {
+              const active = isEnabled(box);
+              const isAuto = box.kind === "auto";
+              return <div className={`tool-mark ${isAuto ? "suggested" : ""} ${!active ? "disabled" : ""} ${selectedBox === index ? "selected" : ""}`} key={box.id || index}>
+                <button className="tool-mark-goto" type="button" onClick={() => {setPage(box.page);setSelectedBox(index);cancelDrawing();}}>
+                  <strong>
+                    {isAuto && box.label && <span className="tool-mark-tag">{box.label}</span>}
+                    {isAuto ? (box.labelIt || box.label) : `Oscuramento ${index + 1}`}
+                  </strong>
+                  <span>Pagina {box.page}{box.validated ? " · ✓ verificato" : ""}</span>
+                  {box.text && <span className="tool-mark-snippet" title={box.text}>{box.text}</span>}
+                </button>
+                <div className="tool-mark-btns">
+                  {isAuto && (
+                    <button
+                      type="button"
+                      className="tool-mark-toggle"
+                      title={active ? "Escludi questo suggerimento" : "Riattiva questo suggerimento"}
+                      onClick={() => toggleBoxEnabled(index)}
+                    >
+                      {active ? "Escludi" : "Attiva"}
+                    </button>
+                  )}
+                  <button type="button" title={`Rimuovi oscuramento ${index + 1}`} onClick={() => removeBox(index)}>Rimuovi</button>
+                </div>
+              </div>;
+            })}
           </div>
           <div className="tool-selection-summary">{pageCounts.size} {pageCounts.size === 1 ? "pagina con oscuramenti" : "pagine con oscuramenti"} su {file.pages}</div>
-          <details className="tool-more"><summary>Prima di scaricare: cosa verificare</summary><p>Controlla tutte le pagine, comprese data e luogo di nascita, codice fiscale e firme. I riquadri sono manuali anche nei PDF scansionati.</p></details>
+          <details className="tool-more"><summary>Prima di scaricare: cosa verificare</summary><p>Controlla tutte le pagine, comprese data e luogo di nascita, codice fiscale, IBAN e firme. Puoi combinare i suggerimenti automatici Rizzo PII con riquadri disegnati manualmente.</p></details>
           <label className="tool-check"><input type="checkbox" checked={asPdfa} onChange={event => setAsPdfa(event.target.checked)}/> <span>Converti anche in PDF/A-2b</span></label>
-          <button className="btn primary tool-export" disabled={busy || boxes.length === 0} type="button" onClick={() => {setReviewConfirmed(false);setReviewOpen(true);}}>{busy ? "Elaborazione…" : "Verifica e scarica PDF"}</button>
+          <button className="btn primary tool-export" disabled={busy || activeBoxes.length === 0} type="button" onClick={() => {setReviewConfirmed(false);setReviewOpen(true);}}>{busy ? "Elaborazione…" : "Verifica e scarica PDF"}</button>
           <small className="tool-hint">Il testo e i pixel interessati vengono rimossi, non soltanto coperti. Non si modifica il file originale.</small>
         </aside>
       </div>
@@ -546,7 +933,7 @@ export function PDFTools({tool, onBack}: {tool: PDFTool; onBack: () => void}) {
       <section className="tool-review-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-review-title">
         <div className="tool-review-head"><div><div className="eyebrow">ULTIMO CONTROLLO</div><h2 id="tool-review-title">Verifica gli oscuramenti</h2></div><button className="tool-review-close" type="button" disabled={busy} onClick={() => setReviewOpen(false)} aria-label="Chiudi verifica">×</button></div>
         <p>Stai per creare un nuovo PDF con i dati selezionati eliminati definitivamente. Il documento originale non verrà modificato.</p>
-        <div className="tool-review-stats"><div><strong>{boxes.length}</strong><span>aree da eliminare</span></div><div><strong>{pageCounts.size} / {file.pages}</strong><span>pagine con oscuramenti</span></div></div>
+        <div className="tool-review-stats"><div><strong>{activeBoxes.length}</strong><span>aree da eliminare</span></div><div><strong>{pageCounts.size} / {file.pages}</strong><span>pagine con oscuramenti</span></div></div>
         <div className="tool-review-pages" aria-label="Pagine con aree da oscurare">
           {[...pageCounts.entries()].sort((a,b) => a[0] - b[0]).map(([number,count]) => <button type="button" key={number} onClick={() => {setPage(number);setSelectedBox(null);setReviewOpen(false);}}>
             <span>Pagina {number}</span><strong>{count} {count === 1 ? "area" : "aree"}</strong><span>Controlla →</span>

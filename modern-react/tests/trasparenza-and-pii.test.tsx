@@ -1,0 +1,298 @@
+// @vitest-environment jsdom
+import * as React from "react";
+import {afterEach, describe, expect, it, vi} from "vitest";
+import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {PDFSuiteApp} from "../src/App";
+import {PDFTools} from "../src/PDFTools";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
+  it("permette di entrare in Trasparenza e Affidamenti < 5k con barra strumenti a sinistra", () => {
+    render(<PDFSuiteApp/>);
+    expect(screen.getAllByRole("button", {name: /Trasparenza/i}).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", {name: /Affidamenti diretti < 5k/i}).length).toBeGreaterThan(0);
+
+    // Entra in Affidamenti diretti < 5k e verifica la barra laterale strumenti
+    fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*Apri funzione/i}));
+    expect(screen.getByRole("heading", {name: /Affidamenti diretti < 5k/i})).not.toBeNull();
+    const rail = screen.getByLabelText("Barra degli strumenti laterale");
+    expect(rail.textContent).toContain("Converti in PDF/A");
+    expect(rail.textContent).toContain("Oscura dati");
+    expect(rail.textContent).toContain("Dividi moduli");
+    expect(rail.textContent).toContain("Separa pagoPA");
+    expect(rail.textContent).toContain("Dividi per pagine");
+
+    // Torna ai ruoli ed entra in Trasparenza
+    fireEvent.click(screen.getByRole("button", {name: /Tutti i ruoli/i}));
+    fireEvent.click(screen.getByRole("button", {name: /Trasparenza.*Apri funzione/i}));
+    expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
+    expect(rail.textContent).toContain("Assistente Trasparenza");
+    expect(rail.textContent).toContain("Oscura dati");
+    expect(rail.textContent).toContain("Converti in PDF/A");
+  });
+
+  it("in Trasparenza verifica PDF/A, PII, analisi normativa AI, chat guidata e passaggio a Oscura dati", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/config/ai") {
+        return {
+          ok: true,
+          json: async () => ({
+            hasApiKey: true,
+            apiKeySource: "config",
+            apiKeyMasked: "AIza…1234",
+            geminiModels: ["gemini-4-hydrogen"],
+            ocrMode: "auto",
+            ocrPreset: "balanced",
+            ocrRedactSeals: false,
+            piiExcludedTags: [],
+          }),
+        };
+      }
+      if (url === "/api/trasparenza/instructions") {
+        return {
+          ok: true,
+          json: async () => ({
+            content: "# Base Normativa Operativa\nD.Lgs. 33/2013",
+            customized: false,
+          }),
+        };
+      }
+      if (url === "/api/upload") {
+        return {ok: true, json: async () => ({filename: "determina.pdf", pages: 2, signatureFlag: 0})};
+      }
+      if (url === "/api/trasparenza/inspect") {
+        return {
+          ok: true,
+          json: async () => ({
+            filename: "determina.pdf",
+            pages: 2,
+            signatureFlag: 0,
+            pdfa: {
+              isPdfa: false,
+              declaredPdfa: false,
+              part: null,
+              conformance: null,
+              label: "PDF standard (non PDF/A)",
+              hasOutputIntent: false,
+              hasSignatures: false,
+              signatureFlag: 0,
+              pages: 2,
+              scannedPages: [],
+              isScanned: false,
+              needsConversion: true,
+              summary: "Il documento non è in formato PDF/A.",
+            },
+            pii: {
+              suggestions: [
+                {
+                  id: "pii-1",
+                  page: 1,
+                  x0: 0.1,
+                  y0: 0.2,
+                  x1: 0.4,
+                  y1: 0.25,
+                  label: "CF",
+                  labelIt: "Codice Fiscale",
+                  text: "RSSMRA85H12F205Y",
+                  score: 1.0,
+                  validated: true,
+                  source: "regex",
+                  enabled: true,
+                },
+              ],
+              summary: {
+                total: 1,
+                enabled: 1,
+                highRiskCount: 1,
+                needsAnonymization: true,
+                byTag: {CF: 1},
+                pages: 2,
+                scannedPages: [],
+                ocrUsedPages: [],
+                ocrAvailable: false,
+                ocrMissingForScanned: false,
+                modelUsed: false,
+                modelAvailable: false,
+                engineLabel: "Rizzo PII Rete Regex/Checksum",
+              },
+              tags: [],
+            },
+          }),
+        };
+      }
+      if (url === "/api/trasparenza/analyze") {
+        return {
+          ok: true,
+          json: async () => ({
+            analysis: "## 1. Procedimento\nContributo soggetto a pubblicazione ex art. 26 D.Lgs. 33/2013.",
+            model: "gemini-4-hydrogen",
+            truncated: false,
+            multimodal: [],
+            warnings: [],
+          }),
+        };
+      }
+      if (url === "/api/trasparenza/chat") {
+        return {
+          ok: true,
+          json: async () => ({
+            reply: "Sì, occorre oscurare il codice fiscale prima della pubblicazione.",
+            model: "gemini-4-hydrogen",
+          }),
+        };
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+
+    render(<PDFSuiteApp/>);
+    fireEvent.click(screen.getByRole("button", {name: /Trasparenza.*Apri funzione/i}));
+    const file = new File(["%PDF-1.7 determina"], "determina.pdf", {type: "application/pdf"});
+    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-1.7 determina").buffer});
+    fireEvent.change(screen.getByLabelText("Carica PDF atto per Trasparenza"), {target: {files: [file]}});
+
+    await waitFor(() => expect(screen.getByText(/NON PDF\/A/i)).not.toBeNull());
+    expect(screen.getByText(/1 DATI RILEVATI/i)).not.toBeNull();
+    await waitFor(() => expect(screen.getByText(/Contributo soggetto a pubblicazione/i)).not.toBeNull());
+
+    // Chat guidata
+    fireEvent.change(screen.getByLabelText("Domanda per l'assistente Trasparenza"), {
+      target: {value: "Devo oscurare il CF?"},
+    });
+    fireEvent.click(screen.getByRole("button", {name: "Invia"}));
+    await waitFor(() => expect(screen.getByText(/occorre oscurare il codice fiscale/i)).not.toBeNull());
+
+    // Passaggio diretto a Oscura dati con i suggerimenti già caricati
+    fireEvent.click(screen.getByRole("button", {name: /Apri in Oscura dati \(1 suggerimenti\)/i}));
+    await waitFor(() => expect(screen.getByRole("heading", {name: "Oscura dati sensibili"})).not.toBeNull());
+    expect(screen.getByText("RSSMRA85H12F205Y")).not.toBeNull();
+  });
+});
+
+describe("suggerimenti visivi Rizzo PII nell'editor di oscuramento", () => {
+  it("permette di rilevare dati Rizzo PII, togliere/riattivare un tag cliccando sull'anteprima ed esportare solo quelli attivi", async () => {
+    let exported: {boxes: Array<{page: number; x0: number; y0: number; x1: number; y1: number}>} | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: {body?: string}) => {
+      if (url === "/api/upload") {
+        return {ok: true, json: async () => ({filename: "atto.pdf", pages: 1, signatureFlag: 0})};
+      }
+      if (url === "/api/pii/suggest") {
+        return {
+          ok: true,
+          json: async () => ({
+            suggestions: [
+              {
+                id: "pii-1",
+                page: 1,
+                x0: 0.1,
+                y0: 0.2,
+                x1: 0.4,
+                y1: 0.25,
+                label: "CF",
+                labelIt: "Codice Fiscale",
+                text: "RSSMRA85H12F205Y",
+                score: 1.0,
+                validated: true,
+                source: "regex",
+                enabled: true,
+              },
+              {
+                id: "pii-2",
+                page: 1,
+                x0: 0.1,
+                y0: 0.35,
+                x1: 0.35,
+                y1: 0.4,
+                label: "AMOUNT",
+                labelIt: "Importo",
+                text: "€ 1.500,00",
+                score: 0.9,
+                validated: false,
+                source: "regex",
+                enabled: true,
+              },
+            ],
+            summary: {
+              total: 2,
+              enabled: 2,
+              highRiskCount: 1,
+              needsAnonymization: true,
+              byTag: {CF: 1, AMOUNT: 1},
+              pages: 1,
+              scannedPages: [],
+              ocrUsedPages: [],
+              ocrAvailable: false,
+              ocrMissingForScanned: false,
+              modelUsed: false,
+              modelAvailable: false,
+              engineLabel: "Rizzo PII Rete Regex/Checksum",
+            },
+            tags: [],
+          }),
+        };
+      }
+      if (url === "/api/pii/status") {
+        return {
+          ok: true,
+          json: async () => ({
+            regexAvailable: true,
+            nerRuntimeOk: true,
+            nerAvailable: false,
+            nerLoaded: false,
+            nerModelDir: "",
+            nerModelName: "rizzo-pii-0.3B-v1.5.0",
+            ocrAvailable: false,
+            ocrRuntimeOk: true,
+            ocrPresets: [],
+            ocrModelsDir: "",
+            downloads: {
+              ner: {status: "idle", progress: 0, message: "", error: ""},
+              ocr: {status: "idle", progress: 0, message: "", error: ""},
+            },
+            tags: [],
+          }),
+        };
+      }
+      if (url === "/api/redact") {
+        exported = JSON.parse(init?.body || "{}");
+        return {
+          ok: true,
+          headers: {get: () => "application/pdf"},
+          blob: async () => new Blob(["%PDF-1.7 redacted"], {type: "application/pdf"}),
+        };
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:redacted"),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<PDFTools tool="redact" onBack={() => {}}/>);
+    const file = {name: "atto.pdf", size: 500, arrayBuffer: async () => new ArrayBuffer(500)} as File;
+    fireEvent.change(screen.getByLabelText("Carica un PDF"), {target: {files: [file]}});
+    await waitFor(() => expect(screen.getByRole("button", {name: /Suggerisci oscuramenti/i})).not.toBeNull());
+
+    fireEvent.click(screen.getByRole("button", {name: /Suggerisci oscuramenti/i}));
+    await waitFor(() => expect(screen.getByText("RSSMRA85H12F205Y")).not.toBeNull());
+    expect(screen.getByText("€ 1.500,00")).not.toBeNull();
+
+    // Esclude il suggerimento AMOUNT cliccando direttamente sul badge × sull'anteprima
+    fireEvent.click(screen.getByLabelText("Escludi suggerimento AMOUNT"));
+    expect(screen.getByText(/1 oscuramento attivo \(1 esclusi\)/i)).not.toBeNull();
+
+    // Verifica ed esporta: deve inviare solo il CF (1 box)
+    fireEvent.click(screen.getByRole("button", {name: "Verifica e scarica PDF"}));
+    fireEvent.click(screen.getByRole("checkbox", {name: /Ho controllato tutte le pagine/i}));
+    fireEvent.click(screen.getByRole("button", {name: "Conferma e scarica PDF"}));
+    await waitFor(() => expect(exported).not.toBeNull());
+    expect(exported?.boxes).toHaveLength(1);
+    expect(exported?.boxes[0].y0).toBeCloseTo(0.2);
+  });
+});

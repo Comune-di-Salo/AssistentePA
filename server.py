@@ -27,9 +27,12 @@ BASE = Path(__file__).resolve().parent
 WEB = Path(os.getenv("PDF_SUITE_FRONTEND_DIR", str(BASE / "web"))).resolve()
 ENGINE = BASE / "engine"
 sys.path.insert(0, str(ENGINE))
+import config_store
 import motore_moduli
 import motore_pdf
-from document_tools import convert_pdfa, redact_pdf
+import pii_engine
+import trasparenza_assistant
+from document_tools import convert_pdfa, inspect_pdfa, redact_pdf
 
 MAX_SIZE = 80 * 1024 * 1024
 CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "Conto corrente dedicato", "Comunicazione CCNL"]
@@ -104,6 +107,7 @@ class Server(ThreadingHTTPServer):
         self.source = None
         self.filename = ""
         self.num_pages = 0
+        self.sig_flag = -1
         from threading import Lock
         self.lock = Lock()
 
@@ -137,6 +141,14 @@ class Handler(SimpleHTTPRequestHandler):
         if length <= 0 or length > MAX_SIZE:
             raise ValueError("File vuoto o dimensione superiore a 80 MB")
         return self.rfile.read(length)
+    def request_json(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if length == 0:
+            return {}
+        if length < 0 or length > MAX_SIZE:
+            raise ValueError("Dimensione richiesta non valida")
+        raw = self.rfile.read(length)
+        return json.loads(raw) if raw.strip() else {}
     def get_doc(self):
         if not self.server.source:
             raise ValueError("Carica prima un PDF")
@@ -167,6 +179,30 @@ class Handler(SimpleHTTPRequestHandler):
                 "version": APP_VERSION,
                 "channel": APP_CHANNEL,
             }))
+            return
+        if path == "/api/current-file":
+            with self.server.lock:
+                self.respond(200, as_json({
+                    "loaded": bool(self.server.source),
+                    "filename": self.server.filename,
+                    "pages": self.server.num_pages,
+                    "signatureFlag": self.server.sig_flag,
+                }))
+            return
+        if path == "/api/config/ai":
+            self.respond(200, as_json(config_store.get_public_config()))
+            return
+        if path == "/api/trasparenza/instructions":
+            try:
+                self.respond(200, as_json(trasparenza_assistant.load_normativa_md()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/pii/status":
+            try:
+                self.respond(200, as_json(pii_engine.get_status()))
+            except Exception as exc:
+                self.fail(exc)
             return
         m = re.fullmatch(r"/api/page/(\d+)", path)
         if m:
@@ -225,6 +261,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.server.source = tmpname
                     self.server.filename = name
                     self.server.num_pages = count
+                    self.server.sig_flag = sigs
                     if old:
                         Path(old).unlink(missing_ok=True)
                 self.respond(200, as_json({"filename": name, "pages": count, "signatureFlag": sigs}))
@@ -304,6 +341,137 @@ class Handler(SimpleHTTPRequestHandler):
                 if not report["preflight"]:
                     raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
                 self.respond(200, result, "application/pdf", "Documento_PDF-A-2b.pdf")
+                return
+            if path == "/api/config/ai":
+                data = json.loads(self.request_body())
+                patch = {}
+                if "geminiApiKey" in data:
+                    patch["gemini_api_key"] = data.get("geminiApiKey")
+                if "geminiModels" in data:
+                    patch["gemini_models"] = data.get("geminiModels")
+                if "ocrMode" in data:
+                    patch["ocr_mode"] = data.get("ocrMode")
+                if "ocrPreset" in data:
+                    patch["ocr_preset"] = data.get("ocrPreset")
+                if "ocrRedactSeals" in data:
+                    patch["ocr_redact_seals"] = data.get("ocrRedactSeals")
+                if "piiExcludedTags" in data:
+                    patch["pii_excluded_tags"] = data.get("piiExcludedTags")
+                config_store.save_config(patch)
+                self.respond(200, as_json(config_store.get_public_config()))
+                return
+            if path == "/api/trasparenza/instructions":
+                data = json.loads(self.request_body())
+                if data.get("reset") is True:
+                    res = trasparenza_assistant.reset_normativa_md()
+                else:
+                    res = trasparenza_assistant.save_normativa_md(data.get("content", ""))
+                self.respond(200, as_json(res))
+                return
+            if path == "/api/pii/suggest":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                ocr_mode = data.get("ocrMode", cfg.get("ocr_mode", "auto"))
+                ocr_preset = data.get("ocrPreset", cfg.get("ocr_preset", "balanced"))
+                redact_seals = data.get("redactSeals", cfg.get("ocr_redact_seals", False))
+                excluded_tags = data.get("excludedTags", cfg.get("pii_excluded_tags", []))
+                use_model = bool(data.get("useModel", True))
+                with self.server.lock:
+                    source = self.get_doc()
+                    tmp_copy = Path(self.server.tmp.name) / ("pii_" + Path(source).name)
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    result = pii_engine.suggest_pdf_redactions(
+                        tmp_copy,
+                        ocr_mode=ocr_mode,
+                        ocr_preset=ocr_preset,
+                        redact_seals=bool(redact_seals),
+                        excluded_tags=excluded_tags,
+                        use_model=use_model,
+                    )
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                self.respond(200, as_json(result))
+                return
+            if path == "/api/pii/download-model":
+                self.request_json()
+                state = pii_engine.start_ner_download()
+                self.respond(200, as_json(state))
+                return
+            if path == "/api/pii/download-ocr":
+                self.request_json()
+                state = pii_engine.start_ocr_download()
+                self.respond(200, as_json(state))
+                return
+            if path == "/api/trasparenza/inspect":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                with self.server.lock:
+                    source = self.get_doc()
+                    filename = self.server.filename
+                    pages = self.server.num_pages
+                    sig_flag = self.server.sig_flag
+                    tmp_copy = Path(self.server.tmp.name) / ("insp_" + Path(source).name)
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    pdfa_info = inspect_pdfa(tmp_copy)
+                    pii_result = pii_engine.suggest_pdf_redactions(
+                        tmp_copy,
+                        ocr_mode=data.get("ocrMode", cfg.get("ocr_mode", "auto")),
+                        ocr_preset=data.get("ocrPreset", cfg.get("ocr_preset", "balanced")),
+                        redact_seals=bool(data.get("redactSeals", cfg.get("ocr_redact_seals", False))),
+                        excluded_tags=data.get("excludedTags", []),
+                        use_model=bool(data.get("useModel", True)),
+                    )
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                self.respond(200, as_json({
+                    "filename": filename,
+                    "pages": pages,
+                    "signatureFlag": sig_flag,
+                    "pdfa": pdfa_info,
+                    "pii": pii_result,
+                }))
+                return
+            if path == "/api/trasparenza/analyze":
+                data = self.request_json()
+                with self.server.lock:
+                    source = self.get_doc()
+                    filename = self.server.filename
+                    tmp_copy = Path(self.server.tmp.name) / ("trasp_" + clean_stem(filename) + ".pdf")
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    pdfa_info = data.get("pdfa") or inspect_pdfa(tmp_copy)
+                    pii_summary = data.get("piiSummary")
+                    if pii_summary is None:
+                        pii_summary = pii_engine.suggest_pdf_redactions(tmp_copy, use_model=True)["summary"]
+                    result = trasparenza_assistant.analyze_document_trasparenza(
+                        [tmp_copy],
+                        pdfa_info=pdfa_info,
+                        pii_summary=pii_summary,
+                    )
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                self.respond(200, as_json(result))
+                return
+            if path == "/api/trasparenza/chat":
+                data = json.loads(self.request_body())
+                with self.server.lock:
+                    source = self.get_doc()
+                    filename = self.server.filename
+                    tmp_copy = Path(self.server.tmp.name) / ("chat_" + clean_stem(filename) + ".pdf")
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    result = trasparenza_assistant.chat_trasparenza(
+                        [tmp_copy],
+                        history=data.get("history") or [],
+                        initial_analysis=str(data.get("analysis") or ""),
+                        pdfa_info=data.get("pdfa"),
+                        pii_summary=data.get("piiSummary"),
+                    )
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                self.respond(200, as_json(result))
                 return
             self.fail("Funzione non disponibile", 404)
         except Exception as exc:

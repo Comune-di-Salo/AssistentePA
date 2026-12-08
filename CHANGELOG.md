@@ -5,6 +5,21 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.1] - 2026-12-08
+### Architettura a ruoli d'ufficio, Assistente Trasparenza PA e Rizzo PII integrato
+- **Ruoli d'ufficio in Home**: nuova schermata iniziale organizzata per funzioni operative (**Trasparenza** e **Affidamenti diretti < 5k**), ciascuna con la barra strumenti PDF completa sempre accessibile a sinistra (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).
+- **Assistente Trasparenza PA integrato (`trasparenza-pa`)**:
+  - Base normativa `normativa_trasparenza_pa.md` inclusa, consultabile e personalizzabile localmente dall'app.
+  - Analisi tecnica immediata in locale al caricamento del PDF: **verifica formato PDF/A** (con conversione rapida in 1 clic) e **verifica necessità di anonimizzazione** tramite motore Rizzo PII (con passaggio diretto a **Oscura dati** con i suggerimenti già posizionati).
+  - Analisi normativa strutturata AI e **chat guidata** multi-turno sull'atto (configurabile con chiave API Gemini salvata solo in locale nelle Impostazioni).
+- **Area Affidamenti diretti < 5k**: spazio dedicato con promemoria operativo e accesso rapido a tutti gli strumenti PDF nella barra laterale.
+- **Suggerimenti automatici Rizzo PII + controllo visivo manuale in «Oscura dati»**:
+  - Rete regex + checksum di `rizzo-pii` sempre attiva offline (CF anche omocodico, IBAN compatto/a gruppi, P.IVA, Email/PEC, Telefono, Carta di credito, Targhe, Catasto, Protocolli, Importi, Date, URL, IP).
+  - Supporto integrato al modello neurale **Rizzo PII ONNX** (CPU senza PyTorch) e all'**OCR locale** (PaddleOCR PP-OCRv6 + PP-DocLayout ONNX), scaricabili opzionalmente con un clic da Hugging Face.
+  - Revisione visiva interattiva direttamente sull'anteprima PDF: filtri per categoria di tag, preset «Solo privacy PA», clic su `×`/`+` o modalità «Clicca tag on/off» per escludere/riattivare singoli oscuramenti, oltre al disegno/spostamento/ridimensionamento manuale dei riquadri.
+
+---
+
 ## [0.11.1-beta.1] - 2026-12-07
 ### Prima Pre-release del canale Beta (`PDF Suite Beta`)
 - Allineata funzionalmente alla stabile `v0.11.0`, pronta come base per lo sviluppo delle nuove funzionalità Beta (tra cui la futura integrazione AI di anonimizzazione).

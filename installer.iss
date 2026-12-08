@@ -3,7 +3,7 @@
 ; compatibile con aggiornamenti automatici silenziosi da GitHub Releases.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.11.1-beta.1"
+  #define MyAppVersion "0.12.0-beta.1"
 #endif
 
 #ifndef AppChannel
