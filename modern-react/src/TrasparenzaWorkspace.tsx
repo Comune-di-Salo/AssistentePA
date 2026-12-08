@@ -176,14 +176,7 @@ export function TrasparenzaWorkspace({
         chat: [],
       };
       onSessionChange(nextSession);
-      setNotice("Controlli locali PDF/A e privacy completati.");
-
-      const cfg = aiConfig || (await loadConfig());
-      if (cfg?.hasApiKey) {
-        setBusyInspect(false);
-        await runAiAnalysis(nextSession);
-        return;
-      }
+      setNotice("Controlli locali PDF/A e privacy completati. Avvia l'analisi AI o scrivi in chat solo se ti serve.");
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -208,10 +201,7 @@ export function TrasparenzaWorkspace({
       if (!resp.ok) throw new Error(body.error || "Salvataggio non riuscito");
       setAiConfig(body);
       setApiKeyInput("");
-      setNotice("Chiave API Gemini salvata sul PC.");
-      if (session.file && !session.analysis) {
-        await runAiAnalysis(session);
-      }
+      setNotice("Chiave API salvata sul PC. Ora puoi avviare manualmente l'analisi AI o scrivere in chat quando serve.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -502,7 +492,7 @@ export function TrasparenzaWorkspace({
                   aria-label="Chiave API Gemini"
                 />
                 <button type="submit" className="btn primary small" disabled={savingKey || !apiKeyInput.trim()}>
-                  {savingKey ? "Salvataggio…" : "Salva e avvia analisi"}
+                  {savingKey ? "Salvataggio…" : "Salva chiave"}
                 </button>
               </div>
             </form>
@@ -543,8 +533,8 @@ export function TrasparenzaWorkspace({
                 ) : (
                   <div className="traspPlaceholder">
                     {aiConfig?.hasApiKey
-                      ? "Premi «Avvia analisi AI» per ottenere la valutazione completa su pubblicazione, sezione, aggancio ed elenco obblighi."
-                      : "Configura la chiave API Gemini qui sopra (o in Impostazioni) per avviare l'analisi normativa guidata."}
+                      ? "L'analisi normativa non parte in automatico per evitare chiamate inutili. Premi «Avvia analisi AI» qui sopra se desideri il report completo, oppure fai direttamente una domanda nella chat a destra."
+                      : "Configura la chiave API qui sopra (o in Impostazioni): potrai poi avviare l'analisi o usare la chat solo quando ti serve."}
                   </div>
                 )}
               </div>
@@ -568,7 +558,9 @@ export function TrasparenzaWorkspace({
               <div className="traspChatMessages" aria-live="polite">
                 {session.chat.length === 0 ? (
                   <div className="traspChatEmpty">
-                    <p>Fai una domanda sull'atto caricato (soglia 1.000 €, aggancio, allegati, privacy) oppure usa un suggerimento:</p>
+                    <p>
+                      Chat pronta sul documento caricato (anche senza avviare l'analisi normativa): nessuna chiamata AI parte finché non invii una domanda o clicchi un suggerimento.
+                    </p>
                     <div className="quickPrompts">
                       {QUICK_PROMPTS.map(prompt => (
                         <button

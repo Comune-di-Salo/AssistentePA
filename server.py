@@ -262,6 +262,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.server.filename = name
                     self.server.num_pages = count
                     self.server.sig_flag = sigs
+                    trasparenza_assistant.clear_document_cache()
                     if old:
                         Path(old).unlink(missing_ok=True)
                 self.respond(200, as_json({"filename": name, "pages": count, "signatureFlag": sigs}))

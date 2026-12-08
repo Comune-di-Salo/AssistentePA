@@ -7,12 +7,15 @@ con l'integrazione dei controlli locali su formato PDF/A e necessità di anonimi
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 import re
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from threading import Lock
 
 import pymupdf
 
@@ -28,6 +31,34 @@ MAX_INLINE_PDF_BYTES = 18 * 1024 * 1024
 MAX_TEXT_CHARS = 100_000
 
 _UNAVAILABLE_MODELS: set[str] = set()
+_CACHE_LOCK = Lock()
+# Cache locale dell'estrazione PDF (evita di rileggere il PDF ad ogni turno)
+_DOC_EXTRACT_CACHE: dict[str, tuple[str, bool, list[tuple[str, bytes, str]], list[str]]] = {}
+# Cache file caricati una sola volta tramite Gemini Files API: (key_hash, doc_sha) -> file_uri
+_UPLOADED_FILE_URIS: dict[tuple[str, str], str] = {}
+_FILES_API_UNSUPPORTED_KEYS: set[str] = set()
+
+
+def clear_document_cache() -> None:
+    """Pulisce le cache di sessione quando viene caricato un nuovo PDF."""
+    with _CACHE_LOCK:
+        _DOC_EXTRACT_CACHE.clear()
+        _UPLOADED_FILE_URIS.clear()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _paths_fingerprint(paths: list[Path]) -> str:
+    h = hashlib.sha256()
+    for p in paths:
+        h.update(p.name.encode("utf-8", errors="ignore"))
+        h.update(b"\x00")
+        if p.is_file():
+            h.update(p.read_bytes())
+        h.update(b"\x01")
+    return h.hexdigest()
 
 
 def get_custom_md_path() -> Path:
@@ -99,14 +130,20 @@ def build_system_instruction(md_content: str | None = None) -> str:
 
 def extract_pdf_contents(
     paths: list[Path | str], max_chars: int = MAX_TEXT_CHARS
-) -> tuple[str, bool, list[tuple[str, bytes]], list[str]]:
-    """Estrae testo dai PDF o li prepara per invio multimodale se scansioni."""
+) -> tuple[str, bool, list[tuple[str, bytes, str]], list[str]]:
+    """Estrae testo dai PDF (con cache per contenuto) o prepara i PDF multimodali."""
+    path_objs = [Path(p) for p in paths]
+    fp = f"{_paths_fingerprint(path_objs)}:{max_chars}"
+    with _CACHE_LOCK:
+        cached = _DOC_EXTRACT_CACHE.get(fp)
+    if cached is not None:
+        return cached
+
     parti_testo: list[str] = []
-    pdf_multimodali: list[tuple[str, bytes]] = []
+    pdf_multimodali: list[tuple[str, bytes, str]] = []
     avvisi: list[str] = []
 
-    for raw_path in paths:
-        path = Path(raw_path)
+    for path in path_objs:
         nome = path.name
         try:
             with pymupdf.open(path) as doc:
@@ -121,7 +158,7 @@ def extract_pdf_contents(
             try:
                 raw = path.read_bytes()
                 if len(raw) <= MAX_INLINE_PDF_BYTES:
-                    pdf_multimodali.append((nome, raw))
+                    pdf_multimodali.append((nome, raw, _sha256_bytes(raw)))
                     if txt:
                         parti_testo.append(f"=== FILE (scansione/multimodale): {nome} ===\n{txt}")
                 else:
@@ -134,7 +171,12 @@ def extract_pdf_contents(
 
     testo_completo = "\n\n".join(parti_testo)
     troncato = len(testo_completo) > max_chars
-    return testo_completo[:max_chars], troncato, pdf_multimodali, avvisi
+    result = (testo_completo[:max_chars], troncato, pdf_multimodali, avvisi)
+    with _CACHE_LOCK:
+        if len(_DOC_EXTRACT_CACHE) >= 6:
+            _DOC_EXTRACT_CACHE.clear()
+        _DOC_EXTRACT_CACHE[fp] = result
+    return result
 
 
 def _errore_autenticazione(err_str: str) -> bool:
@@ -197,6 +239,33 @@ def _errore_temporaneo(err_str: str) -> bool:
     )
 
 
+def _resolve_uploaded_pdf_uri(client, api_key: str, pdf_bytes: bytes, doc_sha: str, display_name: str) -> str | None:
+    """Carica il PDF una sola volta tramite Files API e riusa il file URI nei turni successivi."""
+    key_hash = _sha256_bytes(api_key.encode("utf-8"))[:16]
+    cache_key = (key_hash, doc_sha)
+    with _CACHE_LOCK:
+        if key_hash in _FILES_API_UNSUPPORTED_KEYS:
+            return None
+        existing = _UPLOADED_FILE_URIS.get(cache_key)
+    if existing:
+        return existing
+
+    try:
+        uploaded = client.files.upload(
+            file=io.BytesIO(pdf_bytes),
+            config={"mime_type": "application/pdf", "display_name": display_name[:80]},
+        )
+        uri = getattr(uploaded, "uri", None)
+        if uri:
+            with _CACHE_LOCK:
+                _UPLOADED_FILE_URIS[cache_key] = uri
+            return uri
+    except Exception:
+        with _CACHE_LOCK:
+            _FILES_API_UNSUPPORTED_KEYS.add(key_hash)
+    return None
+
+
 def _call_gemini_sdk(
     api_key: str,
     model: str,
@@ -207,16 +276,6 @@ def _call_gemini_sdk(
     from google import genai
     from google.genai import types
 
-    contents = []
-    for msg in messages:
-        parts = []
-        for part in msg["parts"]:
-            if "text" in part:
-                parts.append(types.Part.from_text(text=part["text"]))
-            elif "pdf_bytes" in part:
-                parts.append(types.Part.from_bytes(data=part["pdf_bytes"], mime_type="application/pdf"))
-        contents.append(types.Content(role=msg["role"], parts=parts))
-
     cfg_kwargs: dict = {"system_instruction": system_instruction}
     if thinking_level:
         cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
@@ -225,6 +284,26 @@ def _call_gemini_sdk(
         api_key=api_key,
         http_options=types.HttpOptions(timeout=TIMEOUT_API_MS),
     ) as client:
+        contents = []
+        for msg in messages:
+            parts = []
+            for part in msg["parts"]:
+                if "text" in part:
+                    parts.append(types.Part.from_text(text=part["text"]))
+                elif "pdf_bytes" in part:
+                    uri = _resolve_uploaded_pdf_uri(
+                        client,
+                        api_key,
+                        part["pdf_bytes"],
+                        part.get("doc_sha") or _sha256_bytes(part["pdf_bytes"]),
+                        part.get("display_name") or "documento.pdf",
+                    )
+                    if uri:
+                        parts.append(types.Part.from_uri(file_uri=uri, mime_type="application/pdf"))
+                    else:
+                        parts.append(types.Part.from_bytes(data=part["pdf_bytes"], mime_type="application/pdf"))
+            contents.append(types.Content(role=msg["role"], parts=parts))
+
         resp = client.models.generate_content(
             model=model,
             contents=contents,
@@ -381,14 +460,14 @@ def generate_gemini_response(
 
 
 def _build_document_parts(
-    testo_doc: str, pdf_multimodali: list[tuple[str, bytes]], intestazione: str
+    testo_doc: str, pdf_multimodali: list[tuple[str, bytes, str]], intestazione: str
 ) -> list[dict]:
     parts: list[dict] = [{"text": intestazione}]
     if testo_doc:
         parts.append({"text": f"Testo estratto:\n{testo_doc}"})
-    for nome, raw in pdf_multimodali:
+    for nome, raw, sha in pdf_multimodali:
         parts.append({"text": f"Documento PDF allegato (analisi visiva/OCR): {nome}"})
-        parts.append({"pdf_bytes": raw})
+        parts.append({"pdf_bytes": raw, "doc_sha": sha, "display_name": nome})
     return parts
 
 
@@ -453,7 +532,7 @@ def analyze_document_trasparenza(
         "analysis": analysis,
         "model": model_used,
         "truncated": troncato,
-        "multimodal": [name for name, _ in pdf_multimodali],
+        "multimodal": [name for name, _, _ in pdf_multimodali],
         "warnings": avvisi,
     }
 
@@ -504,15 +583,28 @@ def chat_trasparenza(
 
     doc_header = "DOCUMENTO CARICATO:" + _technical_checks_note(pdfa_info, pii_summary)
     doc_parts = _build_document_parts(testo_doc, pdf_multimodali, doc_header)
-    messages = [
-        {"role": "user", "parts": doc_parts},
-        {
-            "role": "model",
-            "parts": [{"text": initial_analysis or "Analisi iniziale non disponibile."}],
-        },
-    ]
-    for role, text in recenti:
-        messages.append({"role": role, "parts": [{"text": text}]})
+    cleaned_analysis = (initial_analysis or "").strip()
+    if cleaned_analysis:
+        # Se l'analisi normativa è stata già generata, il documento è incluso una sola volta
+        # nel turno iniziale seguito dal report e dai soli turni di chat successivi.
+        messages = [
+            {"role": "user", "parts": doc_parts},
+            {"role": "model", "parts": [{"text": cleaned_analysis}]},
+        ]
+        for role, text in recenti:
+            messages.append({"role": role, "parts": [{"text": text}]})
+    else:
+        # Chat diretta sul documento SENZA aver avviato l'analisi normativa:
+        # il documento viene allegato una sola volta insieme alla prima domanda dell'utente.
+        first_role, first_msg = recenti[0]
+        messages = [
+            {
+                "role": first_role,
+                "parts": doc_parts + [{"text": f"\n\nDOMANDA DELL'UTENTE SUL DOCUMENTO:\n{first_msg}"}],
+            }
+        ]
+        for role, text in recenti[1:]:
+            messages.append({"role": role, "parts": [{"text": text}]})
 
     reply, model_used = generate_gemini_response(
         messages, thinking_level="medium", api_key=api_key

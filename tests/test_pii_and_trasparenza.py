@@ -166,28 +166,44 @@ class PiiAndTrasparenzaTests(unittest.TestCase):
         sug = call("/api/pii/suggest", {"useModel": False, "ocrMode": "off"})
         self.assertGreaterEqual(len(sug["suggestions"]), 4)
 
-        # 5. Analisi e Chat Trasparenza con Gemini mockato
+        # 5. Chat diretta senza analisi (documento allegato una sola volta) + Analisi su richiesta
+        captured_messages = []
+
+        def fake_generate(messages, **kwargs):
+            captured_messages.append(messages)
+            return ("## 1. Procedimento\nContributo > 1.000 euro: pubblicare prima della liquidazione.", "gemini-mock")
+
         with mock.patch.object(
             trasparenza_assistant,
             "generate_gemini_response",
-            return_value=("## 1. Procedimento\nContributo > 1.000 euro: pubblicare prima della liquidazione.", "gemini-mock"),
+            side_effect=fake_generate,
         ) as mocked_ai:
-            analysis = call("/api/trasparenza/analyze", {"pdfa": insp["pdfa"], "piiSummary": insp["pii"]["summary"]})
-            self.assertEqual(analysis["model"], "gemini-mock")
-            self.assertIn("Procedimento", analysis["analysis"])
-            self.assertEqual(mocked_ai.call_count, 1)
-
-            chat = call(
+            # Chat diretta senza analisi iniziale
+            chat_no_analysis = call(
                 "/api/trasparenza/chat",
                 {
-                    "history": [{"role": "user", "text": "Devo oscurare l'IBAN?"}],
-                    "analysis": analysis["analysis"],
+                    "history": [
+                        {"role": "user", "text": "Devo oscurare l'IBAN?"},
+                        {"role": "ai", "text": "Sì, va oscurato."},
+                        {"role": "user", "text": "E il codice fiscale?"},
+                    ],
+                    "analysis": "",
                     "pdfa": insp["pdfa"],
                     "piiSummary": insp["pii"]["summary"],
                 },
             )
-            self.assertEqual(chat["model"], "gemini-mock")
-            self.assertIn("Procedimento", chat["reply"])
+            self.assertEqual(chat_no_analysis["model"], "gemini-mock")
+            # Il documento deve comparire una sola volta nel primo turno
+            first_msgs = captured_messages[0]
+            self.assertEqual(len(first_msgs), 3)
+            self.assertIn("DOCUMENTO CARICATO", first_msgs[0]["parts"][0]["text"])
+            self.assertNotIn("DOCUMENTO CARICATO", json.dumps(first_msgs[1:]))
+
+            # Analisi manuale su richiesta
+            analysis = call("/api/trasparenza/analyze", {"pdfa": insp["pdfa"], "piiSummary": insp["pii"]["summary"]})
+            self.assertEqual(analysis["model"], "gemini-mock")
+            self.assertIn("Procedimento", analysis["analysis"])
+            self.assertEqual(mocked_ai.call_count, 2)
 
 
 if __name__ == "__main__":

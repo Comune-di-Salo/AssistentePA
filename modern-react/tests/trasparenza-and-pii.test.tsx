@@ -36,7 +36,8 @@ describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
     expect(rail.textContent).toContain("Converti in PDF/A");
   });
 
-  it("in Trasparenza verifica PDF/A, PII, analisi normativa AI, chat guidata e passaggio a Oscura dati", async () => {
+  it("in Trasparenza verifica PDF/A e PII in locale senza chiamate AI automatiche, consente chat diretta e analisi AI su richiesta", async () => {
+    let analyzeCalls = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/config/ai") {
         return {
@@ -126,6 +127,7 @@ describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
         };
       }
       if (url === "/api/trasparenza/analyze") {
+        analyzeCalls += 1;
         return {
           ok: true,
           json: async () => ({
@@ -157,14 +159,21 @@ describe("ruoli ufficio Trasparenza e Affidamenti < 5k", () => {
 
     await waitFor(() => expect(screen.getByText(/NON PDF\/A/i)).not.toBeNull());
     expect(screen.getByText(/1 DATI RILEVATI/i)).not.toBeNull();
-    await waitFor(() => expect(screen.getByText(/Contributo soggetto a pubblicazione/i)).not.toBeNull());
+    // Nessuna chiamata AI automatica al caricamento del PDF
+    expect(analyzeCalls).toBe(0);
 
-    // Chat guidata
+    // Chat guidata utilizzabile subito sul documento anche SENZA analisi normativa preventiva
     fireEvent.change(screen.getByLabelText("Domanda per l'assistente Trasparenza"), {
       target: {value: "Devo oscurare il CF?"},
     });
     fireEvent.click(screen.getByRole("button", {name: "Invia"}));
     await waitFor(() => expect(screen.getByText(/occorre oscurare il codice fiscale/i)).not.toBeNull());
+    expect(analyzeCalls).toBe(0);
+
+    // Avvio manuale dell'analisi normativa AI
+    fireEvent.click(screen.getByRole("button", {name: "Avvia analisi AI"}));
+    await waitFor(() => expect(screen.getByText(/Contributo soggetto a pubblicazione/i)).not.toBeNull());
+    expect(analyzeCalls).toBe(1);
 
     // Passaggio diretto a Oscura dati con i suggerimenti già caricati
     fireEvent.click(screen.getByRole("button", {name: /Apri in Oscura dati \(1 suggerimenti\)/i}));

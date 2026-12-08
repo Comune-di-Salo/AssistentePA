@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.6] - 2026-12-08
+### Analisi AI Trasparenza su richiesta, chat immediata e invio singolo del documento
+- **Zero chiamate AI automatiche**: al caricamento di un PDF in **Trasparenza** (o al salvataggio della chiave API) partono solo i controlli locali gratuiti (PDF/A + Rizzo PII). L'analisi normativa AI si avvia solo premendo manualmente **Avvia analisi AI**.
+- **Chat subito pronta sul documento**: è possibile fare domande o usare i suggerimenti rapidi a destra immediatamente sul PDF caricato, anche senza aver avviato prima l'analisi normativa.
+- **Invio singolo del documento per sessione**: l'estrazione PDF viene messa in cache locale per hash del file, i PDF multimodali vengono caricati una sola volta tramite Files API (riutilizzando il riferimento nei turni successivi) e nella cronologia chat il documento è allegato una sola volta nel turno iniziale.
+
+---
+
 ## [0.12.0-beta.5] - 2026-12-08
 ### Fix lancio diretto installer `/SILENT` nell'auto-update
 - Rimosso il wrapper intermedio PowerShell in `desktop/updater.cjs` che impediva l'avvio della finestra Inno Setup `/SILENT` all'uscita di Electron; ripristinato il lancio diretto con `detached: true` e `windowsHide: false`, mantenendo la chiusura sicura dei processi 64-bit (`Get-CimInstance Win32_Process`) e `[InstallDelete]` in `installer.iss`.
