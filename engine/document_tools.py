@@ -117,6 +117,66 @@ def _pdfa_prefix(icc: Path):
     )
 
 
+def inspect_pdfa(source: Path) -> dict:
+    """Ispeziona un PDF locale per verificare se dichiara già conformità PDF/A e se è scansionato."""
+    with fitz.open(source) as doc:
+        if doc.needs_pass or not doc.is_pdf or doc.page_count < 1:
+            raise ValueError("Occorre un PDF non protetto e leggibile")
+        xml = doc.get_xml_metadata() or ""
+        part_m = re.search(
+            r"pdfaid:part\s*=\s*['\"](\d+)['\"]|<pdfaid:part>\s*(\d+)\s*</pdfaid:part>",
+            xml,
+            re.IGNORECASE,
+        )
+        conf_m = re.search(
+            r"pdfaid:conformance\s*=\s*['\"]([A-Za-z]+)['\"]|<pdfaid:conformance>\s*([A-Za-z]+)\s*</pdfaid:conformance>",
+            xml,
+            re.IGNORECASE,
+        )
+        part = (part_m.group(1) or part_m.group(2)) if part_m else None
+        conformance = ((conf_m.group(1) or conf_m.group(2)) if conf_m else None)
+        if conformance:
+            conformance = conformance.lower()
+
+        intent = doc.xref_get_key(doc.pdf_catalog(), "OutputIntents")
+        has_output_intent = bool(intent and intent[0] != "null")
+        sig_flag = doc.get_sigflags() if hasattr(doc, "get_sigflags") else -1
+        has_signatures = bool(sig_flag and sig_flag > 0)
+
+        scanned_pages: list[int] = []
+        for idx, page in enumerate(doc, start=1):
+            alnum = sum(ch.isalnum() for ch in (page.get_text() or ""))
+            if alnum < 20:
+                scanned_pages.append(idx)
+
+        is_pdfa = bool(part and conformance and has_output_intent)
+        declared_pdfa = bool(part and conformance)
+        label = f"PDF/A-{part}{conformance}" if declared_pdfa else "PDF standard (non PDF/A)"
+
+        if is_pdfa:
+            summary = f"Conforme a {label} con profilo colore incorporato (controllo preliminare)."
+        elif declared_pdfa and not has_output_intent:
+            summary = f"Dichiara {label} nei metadati XMP ma manca OutputIntents/profilo colore: consigliata rigenerazione in PDF/A-2b."
+        else:
+            summary = "Il documento non è in formato PDF/A: è consigliata la conversione in PDF/A-2b prima della pubblicazione o conservazione."
+
+        return {
+            "isPdfa": is_pdfa,
+            "declaredPdfa": declared_pdfa,
+            "part": part,
+            "conformance": conformance,
+            "label": label,
+            "hasOutputIntent": has_output_intent,
+            "hasSignatures": has_signatures,
+            "signatureFlag": sig_flag,
+            "pages": doc.page_count,
+            "scannedPages": scanned_pages,
+            "isScanned": len(scanned_pages) > 0,
+            "needsConversion": not is_pdfa,
+            "summary": summary,
+        }
+
+
 def _preflight_pdfa(output: Path) -> dict:
     """Controllo preliminare, NON sostituisce la validazione ISO con veraPDF."""
     with fitz.open(output) as doc:

@@ -78,3 +78,12 @@ test('fetchLatestRelease in canale stable ignora le pre-release', async () => {
   assert.equal(rel?.version, '1.1.0');
   assert.equal(rel?.channel, 'stable');
 });
+
+test('getInstallerArgs usa /SILENT con barra avanzamento, chiusura forzata e log', () => {
+  const args = updater.getInstallerArgs('C:\\Temp\\pdfsuite-update.log');
+  assert.ok(args.includes('/SILENT'));
+  assert.ok(!args.includes('/VERYSILENT'));
+  assert.ok(args.includes('/CLOSEAPPLICATIONS'));
+  assert.ok(args.includes('/FORCECLOSEAPPLICATIONS'));
+  assert.ok(args.includes('/LOG=C:\\Temp\\pdfsuite-update.log'));
+});

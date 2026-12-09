@@ -3,7 +3,7 @@
 ; compatibile con aggiornamenti automatici silenziosi da GitHub Releases.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.11.0"
+  #define MyAppVersion "0.12.0"
 #endif
 
 #ifndef AppChannel
@@ -45,6 +45,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=force
 CloseApplicationsFilter=*.exe
+RestartApplications=no
 ChangesAssociations=yes
 OutputDir=releases
 OutputBaseFilename={#MyOutputBaseFilename}
@@ -67,6 +68,12 @@ english.TaskbarTip=Tip: to pin the app to the taskbar or Start, right-click its 
 Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+; Ripulisce i vecchi bundle frontend e moduli Python prima di copiare la nuova versione,
+; evitando residui JS/CSS o file obsoleti durante gli aggiornamenti in-place.
+Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\web"
+Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engine"
+
 [Files]
 Source: "release\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -79,6 +86,38 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  AppDir: String;
+  SafeDir: String;
+  PsParams: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  AppDir := AddBackslash(ExpandConstant('{app}'));
+  if DirExists(AppDir) then
+  begin
+    { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
+      anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
+      appartenenti alla cartella di questo canale (senza toccare Stabile/Beta
+      aperti in parallelo) e attendendo la loro effettiva terminazione. }
+    SafeDir := AppDir;
+    StringChangeEx(SafeDir, '''', '''''', True);
+    PsParams :=
+      '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+      '$dir = ''' + SafeDir + '''; ' +
+      'for ($i = 0; $i -lt 5; $i++) { ' +
+      '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
+      '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
+      '  }); ' +
+      '  if ($procs.Count -eq 0) { break }; ' +
+      '  foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
+      '  Start-Sleep -Milliseconds 600 ' +
+      '}"';
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpFinished then

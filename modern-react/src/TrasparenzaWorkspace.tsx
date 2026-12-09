@@ -1,0 +1,663 @@
+import * as React from "react";
+import {MarkdownView} from "./MarkdownView";
+import type {
+  AiConfig,
+  PiiSuggestResponse,
+  TrasparenzaSession,
+  UploadMeta,
+} from "./types";
+
+const QUICK_PROMPTS = [
+  "Quali dati personali devo oscurare prima della pubblicazione?",
+  "Si applica la soglia dei 1.000 € e l'obbligo preventivo rispetto alla liquidazione?",
+  "A quale provvedimento, scheda o CIG va agganciato questo atto?",
+  "Ci sono allegati o verifiche mancanti per Amministrazione Trasparente?",
+];
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function cleanBaseName(name: string) {
+  return name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
+}
+
+export function TrasparenzaWorkspace({
+  session,
+  onSessionChange,
+  onOpenRedactWithSuggestions,
+  onOpenPdfaTool,
+  onBackHome,
+}: {
+  session: TrasparenzaSession;
+  onSessionChange: (next: TrasparenzaSession | ((prev: TrasparenzaSession) => TrasparenzaSession)) => void;
+  onOpenRedactWithSuggestions: (file: UploadMeta, pii: PiiSuggestResponse | null) => void;
+  onOpenPdfaTool: () => void;
+  onBackHome: () => void;
+}) {
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const chatEndRef = React.useRef<HTMLDivElement>(null);
+
+  const [aiConfig, setAiConfig] = React.useState<AiConfig | null>(null);
+  const [apiKeyInput, setApiKeyInput] = React.useState("");
+  const [savingKey, setSavingKey] = React.useState(false);
+
+  const [busyInspect, setBusyInspect] = React.useState(false);
+  const [busyAi, setBusyAi] = React.useState(false);
+  const [busyChat, setBusyChat] = React.useState(false);
+  const [busyPdfa, setBusyPdfa] = React.useState(false);
+
+  const [question, setQuestion] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+
+  const [mdOpen, setMdOpen] = React.useState(false);
+  const [mdContent, setMdContent] = React.useState("");
+  const [mdCustomized, setMdCustomized] = React.useState(false);
+  const [mdSaving, setMdSaving] = React.useState(false);
+
+  const loadConfig = React.useCallback(async () => {
+    try {
+      const r = await fetch("/api/config/ai");
+      if (r.ok) {
+        const data = (await r.json()) as AiConfig;
+        setAiConfig(data);
+        return data;
+      }
+    } catch {
+      // ignora in test offline senza mock
+    }
+    return null;
+  }, []);
+
+  const loadInstructions = React.useCallback(async () => {
+    try {
+      const r = await fetch("/api/trasparenza/instructions");
+      if (r.ok) {
+        const data = await r.json();
+        setMdContent(data.content || "");
+        setMdCustomized(Boolean(data.customized));
+      }
+    } catch {
+      // ignora
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadConfig();
+    loadInstructions();
+  }, [loadConfig, loadInstructions]);
+
+  React.useEffect(() => {
+    if (chatEndRef.current && typeof chatEndRef.current.scrollIntoView === "function") {
+      chatEndRef.current.scrollIntoView({behavior: "smooth"});
+    }
+  }, [session.chat.length]);
+
+  async function runAiAnalysis(current: TrasparenzaSession) {
+    if (!current.file) return;
+    setBusyAi(true);
+    setError("");
+    try {
+      const resp = await fetch("/api/trasparenza/analyze", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          pdfa: current.pdfa,
+          piiSummary: current.pii?.summary || null,
+        }),
+      });
+      const body = await resp.json().catch(() => ({error: "Risposta non valida"}));
+      if (!resp.ok) throw new Error(body.error || "Analisi AI non riuscita");
+      onSessionChange(prev => ({
+        ...prev,
+        analysis: body.analysis || "",
+        modelUsed: body.model || "",
+        warnings: body.warnings || [],
+        truncated: Boolean(body.truncated),
+        multimodal: body.multimodal || [],
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAi(false);
+    }
+  }
+
+  async function handleFile(candidate?: File) {
+    if (!candidate || busyInspect || busyAi) return;
+    if (!/\.pdf$/i.test(candidate.name)) {
+      setError("Seleziona un file PDF valido.");
+      return;
+    }
+    setBusyInspect(true);
+    setError("");
+    setNotice("Caricamento e controlli locali (PDF/A + Rizzo PII) in corso…");
+    try {
+      const upResp = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/pdf",
+          "X-Pdf-Name": encodeURIComponent(candidate.name),
+        },
+        body: await candidate.arrayBuffer(),
+      });
+      const meta = await upResp.json().catch(() => ({error: "Caricamento non riuscito"}));
+      if (!upResp.ok) throw new Error(meta.error || "Caricamento non riuscito");
+
+      const inspResp = await fetch("/api/trasparenza/inspect", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      const insp = await inspResp.json().catch(() => ({error: "Ispezione locale non riuscita"}));
+      if (!inspResp.ok) throw new Error(insp.error || "Ispezione locale non riuscita");
+
+      const nextSession: TrasparenzaSession = {
+        file: {
+          filename: meta.filename,
+          pages: meta.pages,
+          signatureFlag: meta.signatureFlag,
+        },
+        pdfa: insp.pdfa || null,
+        pii: insp.pii || null,
+        analysis: "",
+        modelUsed: "",
+        warnings: [],
+        truncated: false,
+        multimodal: [],
+        chat: [],
+      };
+      onSessionChange(nextSession);
+      setNotice("Controlli locali PDF/A e privacy completati. Avvia l'analisi AI o scrivi in chat solo se ti serve.");
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyInspect(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function saveApiKey(e: React.FormEvent) {
+    e.preventDefault();
+    if (!apiKeyInput.trim() || savingKey) return;
+    setSavingKey(true);
+    setError("");
+    try {
+      const resp = await fetch("/api/config/ai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({geminiApiKey: apiKeyInput.trim()}),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || "Salvataggio non riuscito");
+      setAiConfig(body);
+      setApiKeyInput("");
+      setNotice("Chiave API salvata sul PC. Ora puoi avviare manualmente l'analisi AI o scrivere in chat quando serve.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
+  async function sendQuestion(rawText?: string) {
+    const q = (rawText !== undefined ? rawText : question).trim();
+    if (!q || !session.file || busyChat || busyAi) return;
+    setQuestion("");
+    setError("");
+    const nextChat = [...session.chat, {role: "user" as const, text: q}];
+    onSessionChange(prev => ({...prev, chat: nextChat}));
+    setBusyChat(true);
+    try {
+      const resp = await fetch("/api/trasparenza/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          history: nextChat,
+          analysis: session.analysis,
+          pdfa: session.pdfa,
+          piiSummary: session.pii?.summary || null,
+        }),
+      });
+      const body = await resp.json().catch(() => ({error: "Risposta non valida"}));
+      if (!resp.ok) throw new Error(body.error || "Errore nella risposta AI");
+      onSessionChange(prev => ({
+        ...prev,
+        modelUsed: body.model || prev.modelUsed,
+        chat: [...prev.chat, {role: "ai", text: body.reply || ""}],
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      onSessionChange(prev => ({
+        ...prev,
+        chat: [...prev.chat, {role: "error", text: msg}],
+      }));
+    } finally {
+      setBusyChat(false);
+    }
+  }
+
+  async function convertCurrentToPdfa() {
+    if (!session.file || busyPdfa) return;
+    setBusyPdfa(true);
+    setError("");
+    setNotice("Conversione in PDF/A-2b in corso…");
+    try {
+      const resp = await fetch("/api/pdfa", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({error: "Conversione PDF/A non riuscita"}));
+        throw new Error(body.error || "Conversione PDF/A non riuscita");
+      }
+      const blob = await resp.blob();
+      downloadBlob(blob, `${cleanBaseName(session.file.filename)}_PDF-A-2b.pdf`);
+      setNotice("File convertito e scaricato in formato PDF/A-2b.");
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyPdfa(false);
+    }
+  }
+
+  async function saveMd() {
+    if (mdSaving) return;
+    setMdSaving(true);
+    setError("");
+    try {
+      const resp = await fetch("/api/trasparenza/instructions", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({content: mdContent}),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || "Salvataggio istruzioni non riuscito");
+      setMdContent(body.content || "");
+      setMdCustomized(Boolean(body.customized));
+      setMdOpen(false);
+      setNotice("Base normativa .md salvata localmente.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMdSaving(false);
+    }
+  }
+
+  async function resetMd() {
+    if (mdSaving) return;
+    setMdSaving(true);
+    try {
+      const resp = await fetch("/api/trasparenza/instructions", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({reset: true}),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || "Ripristino non riuscito");
+      setMdContent(body.content || "");
+      setMdCustomized(false);
+      setNotice("Base normativa .md ripristinata alla versione predefinita.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMdSaving(false);
+    }
+  }
+
+  const piiSummary = session.pii?.summary || null;
+  const pdfa = session.pdfa;
+  const tagCounts = piiSummary ? Object.entries(piiSummary.byTag).sort((a, b) => b[1] - a[1]) : [];
+
+  return (
+    <div className="roleWorkspace">
+      <div className="roleHeader">
+        <div>
+          <div className="eyebrow">RUOLO UFFICIO / AMMINISTRAZIONE TRASPARENTE · D.LGS. 33/2013</div>
+          <h1>Assistente Trasparenza PA</h1>
+          <p>
+            Carica un atto o documento PDF: il sistema verifica subito se è in <strong>PDF/A</strong>, se contiene{" "}
+            <strong>dati personali da anonimizzare (Rizzo PII)</strong> e ti guida nella pubblicazione in Amministrazione
+            Trasparente usando la base normativa <code>normativa_trasparenza_pa.md</code>.
+          </p>
+        </div>
+        <div className="roleHeaderActions">
+          <button type="button" className="btn light small" onClick={() => {loadInstructions(); setMdOpen(true);}}>
+            📄 Base normativa (.md){mdCustomized ? " · Modificata" : ""}
+          </button>
+          <button type="button" className="btn light small" onClick={onBackHome}>
+            ← Cambia ruolo
+          </button>
+        </div>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="tool-hidden"
+        aria-label="Carica PDF atto per Trasparenza"
+        onChange={e => handleFile(e.target.files?.[0])}
+      />
+
+      {!session.file ? (
+        <section
+          className="roleDropZone"
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault();
+            handleFile(e.dataTransfer.files?.[0]);
+          }}
+        >
+          <div className="roleDropIcon">⚖️</div>
+          <h2>{busyInspect ? "Analisi locale del documento in corso…" : "Carica un atto o documento PDF"}</h2>
+          <p>
+            Alla selezione del file vengono eseguiti automaticamente: verifica formato <strong>PDF/A</strong>, scansione
+            privacy locale <strong>Rizzo PII</strong> e inquadramento normativo AI con chat dedicata.
+          </p>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busyInspect}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {busyInspect ? "Verifica in corso…" : "Seleziona PDF atto / documento"}
+          </button>
+          <small>
+            I controlli PDF/A e Rizzo PII lavorano 100% in locale · Base normativa: <code>normativa_trasparenza_pa.md</code>
+          </small>
+        </section>
+      ) : (
+        <>
+          <div className="tool-filebar">
+            <div className="tool-filemark">PDF</div>
+            <div className="tool-filename">
+              <strong title={session.file.filename}>{session.file.filename}</strong>
+              <span>
+                {session.file.pages} {session.file.pages === 1 ? "pagina" : "pagine"}
+                {session.modelUsed ? ` · Modello AI: ${session.modelUsed}` : ""}
+                {piiSummary ? ` · Motore privacy: ${piiSummary.engineLabel}` : ""}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn small light"
+              disabled={busyInspect || busyAi}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Cambia PDF
+            </button>
+          </div>
+
+          <div className="diagGrid">
+            <article className={`diagCard ${pdfa?.isPdfa ? "ok" : "warn"}`}>
+              <div className="diagHead">
+                <span className="diagBadge">{pdfa?.isPdfa ? "✓ PDF/A OK" : "⚠ NON PDF/A"}</span>
+                <strong>Formato PDF/A</strong>
+              </div>
+              <p className="diagSummary">
+                {pdfa ? pdfa.summary : "Controllo formato non disponibile."}
+              </p>
+              {pdfa?.hasSignatures && (
+                <small className="diagNote">
+                  Attenzione: rilevate firme digitali (la conversione può invalidarle, conserva l'originale).
+                </small>
+              )}
+              <div className="diagActions">
+                {pdfa?.needsConversion ? (
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    disabled={busyPdfa}
+                    onClick={convertCurrentToPdfa}
+                  >
+                    {busyPdfa ? "Conversione…" : "Converti subito in PDF/A-2b"}
+                  </button>
+                ) : (
+                  <button type="button" className="btn light small" onClick={onOpenPdfaTool}>
+                    Apri strumento PDF/A
+                  </button>
+                )}
+              </div>
+            </article>
+
+            <article className={`diagCard ${piiSummary?.needsAnonymization ? "alert" : "ok"}`}>
+              <div className="diagHead">
+                <span className="diagBadge">
+                  {piiSummary?.needsAnonymization
+                    ? `⚠ ${piiSummary.total} DATI RILEVATI`
+                    : "✓ NESSUN DATO EVIDENTE"}
+                </span>
+                <strong>Verifica Anonimizzazione (Rizzo PII)</strong>
+              </div>
+              <p className="diagSummary">
+                {piiSummary?.needsAnonymization
+                  ? `Individuate ${piiSummary.total} possibili occorrenze di dati personali/sensibili (${piiSummary.highRiskCount} ad alta priorità privacy). Verifica visivamente cosa oscurare prima della pubblicazione.`
+                  : "Nessun dato personale rilevato automaticamente. Controlla comunque il documento, soprattutto se contiene firme o scansioni."}
+              </p>
+              {tagCounts.length > 0 && (
+                <div className="diagTags">
+                  {tagCounts.slice(0, 8).map(([tag, count]) => (
+                    <span key={tag} className="diagTagPill">
+                      {tag} <b>{count}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {piiSummary?.ocrMissingForScanned && (
+                <small className="diagNote">
+                  Rilevate {piiSummary.scannedPages.length} pagine scansionate senza OCR installato: puoi scaricare l'OCR locale dentro «Oscura dati».
+                </small>
+              )}
+              <div className="diagActions">
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={() => onOpenRedactWithSuggestions(session.file!, session.pii)}
+                >
+                  {piiSummary?.total
+                    ? `Apri in Oscura dati (${piiSummary.total} suggerimenti)`
+                    : "Apri in Oscura dati"}
+                </button>
+              </div>
+            </article>
+          </div>
+
+          {!aiConfig?.hasApiKey && (
+            <form className="aiKeySetup" onSubmit={saveApiKey}>
+              <div>
+                <strong>Attiva l'Assistente Normativo AI e la Chat Trasparenza</strong>
+                <p>
+                  Inserisci la tua chiave API Gemini: viene salvata solo in locale sul tuo PC e usata per analizzare
+                  l'atto secondo <code>normativa_trasparenza_pa.md</code>.
+                </p>
+              </div>
+              <div className="aiKeyRow">
+                <input
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={e => setApiKeyInput(e.target.value)}
+                  placeholder="Incolla chiave API Gemini…"
+                  aria-label="Chiave API Gemini"
+                />
+                <button type="submit" className="btn primary small" disabled={savingKey || !apiKeyInput.trim()}>
+                  {savingKey ? "Salvataggio…" : "Salva chiave"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="traspGrid">
+            <section className="traspCard">
+              <div className="traspCardHead">
+                <div>
+                  <div className="eyebrow">INQUADRAMENTO NORMATIVO</div>
+                  <h2>Analisi Trasparenza PA</h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn small light"
+                  disabled={busyAi || !aiConfig?.hasApiKey}
+                  onClick={() => runAiAnalysis(session)}
+                >
+                  {busyAi ? "Analisi AI in corso…" : session.analysis ? "↻ Ripeti analisi" : "Avvia analisi AI"}
+                </button>
+              </div>
+              <div className="traspCardBody">
+                {session.warnings.map((w, idx) => (
+                  <div key={idx} className="tool-warning">{w}</div>
+                ))}
+                {session.truncated && (
+                  <div className="tool-warning">Il testo estratto supera il limite configurato ed è stato troncato.</div>
+                )}
+                {session.multimodal.length > 0 && (
+                  <div className="traspInfoNote">
+                    Analisi visiva/OCR multimodale attiva per: {session.multimodal.join(", ")}
+                  </div>
+                )}
+                {busyAi ? (
+                  <div className="traspLoading">Analisi normativa dell'atto in corso secondo D.Lgs. 33/2013…</div>
+                ) : session.analysis ? (
+                  <MarkdownView content={session.analysis}/>
+                ) : (
+                  <div className="traspPlaceholder">
+                    {aiConfig?.hasApiKey
+                      ? "L'analisi normativa non parte in automatico per evitare chiamate inutili. Premi «Avvia analisi AI» qui sopra se desideri il report completo, oppure fai direttamente una domanda nella chat a destra."
+                      : "Configura la chiave API qui sopra (o in Impostazioni): potrai poi avviare l'analisi o usare la chat solo quando ti serve."}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="traspCard traspChatCard">
+              <div className="traspCardHead">
+                <div>
+                  <div className="eyebrow">SUPPORTO INTERATTIVO</div>
+                  <h2>Chat guidata sull'atto</h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn small plain"
+                  disabled={busyChat || session.chat.length === 0}
+                  onClick={() => onSessionChange(prev => ({...prev, chat: []}))}
+                >
+                  Pulisci chat
+                </button>
+              </div>
+              <div className="traspChatMessages" aria-live="polite">
+                {session.chat.length === 0 ? (
+                  <div className="traspChatEmpty">
+                    <p>
+                      Chat pronta sul documento caricato (anche senza avviare l'analisi normativa): nessuna chiamata AI parte finché non invii una domanda o clicchi un suggerimento.
+                    </p>
+                    <div className="quickPrompts">
+                      {QUICK_PROMPTS.map(prompt => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          className="quickPromptChip"
+                          disabled={busyChat || !aiConfig?.hasApiKey}
+                          onClick={() => sendQuestion(prompt)}
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  session.chat.map((msg, idx) => (
+                    <div key={idx} className={`chatBubble ${msg.role}`}>
+                      <span className="chatRole">
+                        {msg.role === "user" ? "Tu" : msg.role === "error" ? "Errore" : "Assistente Trasparenza"}
+                      </span>
+                      {msg.role === "ai" ? <MarkdownView content={msg.text}/> : <p>{msg.text}</p>}
+                    </div>
+                  ))
+                )}
+                {busyChat && <div className="traspLoading">Elaborazione risposta in corso…</div>}
+                <div ref={chatEndRef}/>
+              </div>
+              <form
+                className="traspChatForm"
+                onSubmit={e => {
+                  e.preventDefault();
+                  sendQuestion();
+                }}
+              >
+                <input
+                  value={question}
+                  onChange={e => setQuestion(e.target.value)}
+                  placeholder="Chiedi chiarimenti su procedura, soglia 1.000 €, aggancio o privacy…"
+                  aria-label="Domanda per l'assistente Trasparenza"
+                  disabled={busyChat || !aiConfig?.hasApiKey}
+                />
+                <button
+                  type="submit"
+                  className="btn primary small"
+                  disabled={busyChat || !question.trim() || !aiConfig?.hasApiKey}
+                >
+                  Invia
+                </button>
+              </form>
+            </section>
+          </div>
+        </>
+      )}
+
+      {(error || notice) && (
+        <div className={`tool-message ${error ? "tool-error" : ""}`} role={error ? "alert" : "status"}>
+          <span>{error || notice}</span>
+          <button type="button" onClick={() => {setError(""); setNotice("");}} aria-label="Chiudi messaggio">×</button>
+        </div>
+      )}
+
+      {mdOpen && (
+        <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) setMdOpen(false);}}>
+          <div className="dialog mdDialog" role="dialog" aria-modal="true" aria-labelledby="mdDialogTitle">
+            <div className="dialogTop">
+              <div>
+                <div className="eyebrow">ISTRUZIONI NORMATIVE (.MD)</div>
+                <h2 id="mdDialogTitle">normativa_trasparenza_pa.md</h2>
+              </div>
+              <button type="button" className="squareBtn" onClick={() => setMdOpen(false)} aria-label="Chiudi">×</button>
+            </div>
+            <p>
+              Questa base normativa guida l'analisi e la chat dell'Assistente Trasparenza. Puoi consultarla o
+              personalizzarla localmente per il tuo ente.
+            </p>
+            <textarea
+              className="mdEditorTextarea"
+              value={mdContent}
+              onChange={e => setMdContent(e.target.value)}
+              aria-label="Contenuto base normativa Markdown"
+            />
+            <div className="dialogActions">
+              {mdCustomized && (
+                <button type="button" className="btn light small" disabled={mdSaving} onClick={resetMd}>
+                  Ripristina predefinito
+                </button>
+              )}
+              <button type="button" className="btn light small" onClick={() => setMdOpen(false)}>
+                Chiudi
+              </button>
+              <button type="button" className="btn primary small" disabled={mdSaving} onClick={saveMd}>
+                {mdSaving ? "Salvataggio…" : "Salva istruzioni .md"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

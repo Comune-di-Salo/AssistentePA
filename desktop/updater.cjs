@@ -216,16 +216,30 @@ async function downloadInstaller(downloadUrl, assetName, currentVersion, onProgr
   }
 }
 
+function getInstallerArgs(logPath) {
+  const args = [
+    '/SILENT',
+    '/NORESTART',
+    '/CLOSEAPPLICATIONS',
+    '/FORCECLOSEAPPLICATIONS',
+  ];
+  if (logPath) {
+    args.push(`/LOG=${logPath}`);
+  }
+  return args;
+}
+
 function launchSilentInstaller(installerPath) {
-  const child = spawn(
-    installerPath,
-    ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS'],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: false,
-    }
-  );
+  const logPath = path.join(os.tmpdir(), 'pdfsuite-update.log');
+  const args = getInstallerArgs(logPath);
+  // Lancio diretto dell'installer Inno Setup (senza wrapper PowerShell e con
+  // windowsHide: false) così la barra /SILENT è visibile e il processo resta
+  // staccato in modo affidabile quando Electron si chiude.
+  const child = spawn(installerPath, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
   child.unref();
 }
 
@@ -256,6 +270,7 @@ module.exports = {
   selectSetupAsset,
   fetchLatestRelease,
   downloadInstaller,
+  getInstallerArgs,
   launchSilentInstaller,
   findUninstaller,
   launchUninstaller,

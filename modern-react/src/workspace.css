@@ -1,0 +1,230 @@
+/* Ruoli d'ufficio, Assistente Trasparenza PA, Affidamenti < 5k e Suggerimenti visivi Rizzo PII */
+.roleGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:8px}
+.roleCard{display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-height:230px;border:1px solid #d5e6de;background:linear-gradient(155deg,#ffffff 0%,#f7fcf9 100%);border-radius:22px;padding:26px;box-shadow:0 8px 24px #153f340b;transition:transform .16s,border-color .16s,box-shadow .16s;position:relative}
+.roleCard:hover{transform:translateY(-3px);border-color:#158476;box-shadow:0 14px 30px #154d3e1a}
+.roleCard.affidamenti{background:linear-gradient(155deg,#ffffff 0%,#f7f9ff 100%);border-color:#d8e1f0}
+.roleCard.affidamenti:hover{border-color:#3a78c2}
+.roleCardTop{display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:16px}
+.roleBadge{font-size:10px;font-weight:900;letter-spacing:1.1px;padding:5px 10px;border-radius:99px;background:#e4f5ee;color:#117265;text-transform:uppercase}
+.roleCard.affidamenti .roleBadge{background:#e7f0fd;color:#275ea5}
+.roleCardIcon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#147b73;color:#fff;font-size:24px}
+.roleCard.affidamenti .roleCardIcon{background:#2d6cb5}
+.roleCard strong{font-size:24px;font-family:'Bricolage Grotesque','Segoe UI',Arial,sans-serif;font-weight:800;color:#1c3630;letter-spacing:-.7px;margin-bottom:8px}
+.roleCard p{font-size:13px;line-height:1.65;color:#627c74;flex:1}
+.roleFeatureList{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 18px}
+.roleFeatureList span{font-size:10px;font-weight:800;padding:5px 9px;border-radius:8px;background:#eef6f2;color:#2b6b5a}
+.roleCard.affidamenti .roleFeatureList span{background:#edf3fc;color:#2f5c96}
+.roleOpenCta{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:900;color:#117a6d}
+.roleCard.affidamenti .roleOpenCta{color:#275ea5}
+
+.railRoleHeader{margin:0 4px 10px;padding:11px 12px;border-radius:13px;background:#edf7f2;border:1px solid #d1e8dd;display:flex;flex-direction:column;gap:7px}
+.railRoleHeader.affidamenti{background:#edf3fc;border-color:#d2e0f5}
+.railRoleHeader small{font-size:9px;letter-spacing:1.2px;font-weight:900;color:#4f8072;text-transform:uppercase}
+.railRoleHeader.affidamenti small{color:#3f6da8}
+.railRoleHeader strong{font-size:13px;font-weight:800;color:#1a3832}
+.railRoleBack{min-height:30px !important;padding:4px 8px !important;font-size:11px !important;background:#fff !important;border:1px solid #d2e4db !important;color:#266b5c !important;border-radius:8px !important;justify-content:center !important}
+
+.roleWorkspace{max-width:1460px;padding:26px 30px 38px;margin:0 auto}
+.roleHeader{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px;flex-wrap:wrap}
+.roleHeader h1{font-size:clamp(28px,3vw,38px);margin:8px 0 7px;letter-spacing:-1.2px;color:#1e3a32}
+.roleHeader p{font-size:13px;line-height:1.65;color:#688078;max-width:780px}
+.roleHeader code{background:#e8f3ee;color:#156d61;padding:2px 6px;border-radius:6px;font-size:12px}
+.roleHeaderActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.roleDropZone{background:#fff;border:2px dashed #bcdbc9;border-radius:22px;min-height:360px;padding:40px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;box-shadow:0 8px 28px #153f3408}
+.roleDropIcon{width:76px;height:76px;border-radius:22px;background:#e6f5ee;display:grid;place-items:center;font-size:32px}
+.roleDropZone h2{font-size:25px;color:#203f34}
+.roleDropZone p{font-size:13px;line-height:1.65;color:#6c867d;max-width:580px}
+.roleDropZone small{font-size:11px;color:#82978f}
+.roleDropZone code{background:#eef6f2;padding:1px 5px;border-radius:5px;color:#1c6d60}
+
+.diagGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-bottom:16px}
+.diagCard{background:#fff;border:1px solid #dce8e2;border-radius:17px;padding:18px 20px;display:flex;flex-direction:column;gap:10px;box-shadow:0 4px 18px #163d3306}
+.diagCard.ok{border-left:4px solid #169374}
+.diagCard.warn{border-left:4px solid #d9822b}
+.diagCard.alert{border-left:4px solid #c95248}
+.diagHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.diagHead strong{font-size:16px;color:#213d34}
+.diagBadge{font-size:10px;font-weight:900;letter-spacing:.7px;padding:4px 10px;border-radius:99px;background:#e7f7ef;color:#12755c}
+.diagCard.warn .diagBadge{background:#fff3e0;color:#9e5b12}
+.diagCard.alert .diagBadge{background:#ffecea;color:#a8332a}
+.diagSummary{font-size:12px;line-height:1.6;color:#5f7870}
+.diagNote{font-size:11px;color:#9b621a;line-height:1.5;background:#fff8eb;padding:8px 10px;border-radius:9px;border:1px solid #f0ddba}
+.diagTags{display:flex;flex-wrap:wrap;gap:6px}
+.diagTagPill{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:800;padding:4px 8px;border-radius:8px;background:#f3f7f5;border:1px solid #dbe7e1;color:#335449}
+.diagTagPill b{background:#147b73;color:#fff;border-radius:99px;padding:1px 6px;font-size:9px}
+.diagActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+
+.aiKeySetup{background:#fffbeb;border:1px solid #f3d285;border-radius:16px;padding:16px 20px;margin-bottom:16px;display:flex;flex-direction:column;gap:12px}
+.aiKeySetup strong{font-size:14px;color:#784a0b;display:block;margin-bottom:4px}
+.aiKeySetup p{font-size:12px;color:#8a5d1c;line-height:1.55}
+.aiKeyRow{display:flex;gap:9px;flex-wrap:wrap}
+.aiKeyRow input{flex:1;min-width:240px;height:40px;border-radius:10px;border:1px solid #e6c678;padding:0 12px;background:#fff;font-size:13px}
+
+.traspGrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(340px,.95fr);gap:16px;align-items:start}
+.traspCard{background:#fff;border:1px solid #dde8e2;border-radius:18px;box-shadow:0 5px 22px #163d3307;overflow:hidden;display:flex;flex-direction:column}
+.traspCardHead{padding:15px 18px;border-bottom:1px solid #e6eee9;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.traspCardHead h2{font-size:18px;margin-top:3px;color:#1f3d33}
+.traspCardBody{padding:18px 20px;max-height:66vh;overflow-y:auto}
+.traspLoading{padding:18px;border-radius:12px;background:#f1f9f5;color:#1e7463;font-size:13px;font-weight:700}
+.traspPlaceholder{padding:20px;border-radius:12px;background:#f6f9f7;color:#6a837a;font-size:13px;line-height:1.65}
+.traspInfoNote{padding:10px 13px;border-radius:10px;background:#edf5ff;border:1px solid #cfe0fa;color:#285594;font-size:12px;margin-bottom:12px}
+
+.mdView{font-size:13px;line-height:1.7;color:#223833}
+.mdView h2{font-size:18px;margin:14px 0 8px;color:#135d54}
+.mdView h3{font-size:15px;margin:12px 0 6px;color:#1b4b43}
+.mdView h4{font-size:13px;margin:10px 0 4px;color:#245249}
+.mdView p{margin:7px 0}
+.mdView ul,.mdView ol{margin:6px 0 10px 20px;padding:0}
+.mdView li{margin:4px 0}
+.mdView code{background:#edf5f1;color:#12675a;padding:1px 5px;border-radius:5px;font-size:12px}
+.mdView hr{border:0;border-top:1px solid #e1ebe6;margin:12px 0}
+
+.traspChatCard{height:100%}
+.traspChatMessages{padding:15px 17px;min-height:340px;max-height:54vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;background:#fafcfb}
+.traspChatEmpty{color:#667f77;font-size:12px;line-height:1.6}
+.quickPrompts{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.quickPromptChip{text-align:left;border:1px solid #cfe3d8;background:#fff;color:#1c6659;border-radius:11px;padding:8px 11px;font-size:11px;font-weight:700;line-height:1.4}
+.quickPromptChip:hover:not(:disabled){background:#ebf7f1;border-color:#1c8a79}
+.chatBubble{padding:11px 14px;border-radius:13px;font-size:13px;line-height:1.6;max-width:95%}
+.chatBubble.user{align-self:flex-end;background:#e6f4ee;border:1px solid #c6e5d7;color:#193d35}
+.chatBubble.ai{align-self:flex-start;background:#fff;border:1px solid #dce8e2;border-left:3px solid #147b73}
+.chatBubble.error{align-self:flex-start;background:#fff1ef;border:1px solid #f0cbc7;color:#9b2f27}
+.chatRole{display:block;font-size:10px;font-weight:900;letter-spacing:.7px;text-transform:uppercase;color:#628076;margin-bottom:4px}
+.traspChatForm{padding:12px 14px;border-top:1px solid #e4ede8;display:flex;gap:8px;background:#fff}
+.traspChatForm input{flex:1;height:40px;border-radius:10px;border:1px solid #cfe0d7;padding:0 12px;font-size:13px}
+
+.mdDialog{width:min(100%,780px) !important}
+.mdEditorTextarea{width:100%;min-height:360px;margin-top:12px;border:1px solid #cfe0d7;border-radius:12px;padding:13px;font-family:Consolas,'Courier New',monospace;font-size:12px;line-height:1.55;color:#1f3832;resize:vertical}
+
+.affidamentiChecklist{background:#fff;border:1px solid #dce5f2;border-radius:18px;padding:20px 22px;margin-bottom:20px;box-shadow:0 5px 18px #17335708}
+.affidamentiChecklist h2{font-size:20px;margin-top:4px;color:#1e3552}
+.checklistGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.checklistItem{display:flex;gap:11px;align-items:flex-start;padding:13px;border-radius:13px;background:#f7fafe;border:1px solid #e1eaf7}
+.checklistItem b{width:26px;height:26px;border-radius:50%;background:#2d6cb5;color:#fff;display:grid;place-items:center;font-size:12px;flex-shrink:0}
+.checklistItem strong{display:block;font-size:13px;color:#1e3552;margin-bottom:3px}
+.checklistItem span{font-size:11px;line-height:1.5;color:#5e7491}
+
+/* Barra suggerimenti automatici Rizzo PII dentro Oscura dati */
+.piiBar{background:#fff;border:1px solid #d9e7e0;border-radius:15px;padding:13px 16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 3px 15px #173d3305}
+.piiBarTop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.piiBarTitle{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.piiBarTitle strong{font-size:14px;color:#203d34}
+.piiStatusPill{font-size:10px;font-weight:800;padding:4px 9px;border-radius:99px;background:#edf6f1;color:#266d5c;border:1px solid #d1e7dc}
+.piiStatusPill.muted{background:#f4f6f5;color:#73867f;border-color:#e2e8e5}
+.piiBarActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.piiOcrSelect{height:34px;border-radius:9px;border:1px solid #cfe0d7;padding:0 9px;font-size:11px;font-weight:700;color:#2d5649;background:#fff}
+.piiTagStrip{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #edf2ef}
+.piiTagBtn{display:inline-flex;align-items:center;gap:5px;border:1px solid #c7dfd3;background:#e8f6ef;color:#116a5c;border-radius:99px;padding:4px 10px;font-size:11px;font-weight:800;transition:all .12s}
+.piiTagBtn b{background:#147b73;color:#fff;border-radius:99px;padding:1px 6px;font-size:9px}
+.piiTagBtn.off{background:#f5f7f6;border-color:#dce4e0;color:#82948d;text-decoration:line-through}
+.piiTagBtn.off b{background:#9fb0a9}
+.piiPresetBtn{border:1px dashed #b9d5c8;background:#fff;color:#2e6b5c;border-radius:99px;padding:4px 10px;font-size:10px;font-weight:800}
+.piiPresetBtn:hover{background:#eff8f3}
+.piiDlNote{font-size:11px;color:#316759;background:#eef8f3;padding:7px 11px;border-radius:9px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.piiDlNote progress{width:140px;height:7px;accent-color:#147b73}
+
+/* Overlay visivo dei suggerimenti cliccabili sull'anteprima PDF */
+.tool-redact-area.suggested{background:rgba(124,58,158,.78);outline:2px solid #e9d5ff}
+.tool-redact-area.suggested.selected{outline:2px solid #1d9e83;box-shadow:0 0 0 3px #f4faf3a8}
+.tool-redact-area.suggested.disabled{background:rgba(124,58,158,.14);outline:2px dashed #9b6bc2;cursor:pointer;pointer-events:auto}
+.tool-redact-area.suggested.disabled:hover{background:rgba(124,58,158,.26);outline-color:#6d28d9}
+.tool-redact-badge{position:absolute;top:-17px;left:0;display:inline-flex;align-items:center;gap:4px;background:#6d28d9;color:#fff;font-size:9px;font-weight:900;line-height:1;padding:2px 6px;border-radius:5px;white-space:nowrap;pointer-events:auto;box-shadow:0 2px 5px rgba(0,0,0,.22);z-index:4}
+.tool-redact-area.suggested.disabled .tool-redact-badge{background:#7e8e88;opacity:.92}
+.tool-redact-toggle{border:0;background:rgba(255,255,255,.22);color:#fff;border-radius:4px;padding:0 4px;font-size:10px;font-weight:900;line-height:1.2;cursor:pointer}
+.tool-redact-toggle:hover{background:rgba(255,255,255,.4)}
+
+.tool-mark.suggested{border-left:3px solid #7c3a9e}
+.tool-mark.disabled{opacity:.58;background:#f7f8f8}
+.tool-mark-tag{display:inline-block;font-size:9px;font-weight:900;letter-spacing:.5px;padding:2px 6px;border-radius:6px;background:#f2e8fb;color:#6d28d9;margin-right:6px}
+.tool-mark-snippet{font-size:10px;color:#5e746b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:175px}
+.tool-mark-btns{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.tool-mark-toggle{background:#edf7f2 !important;color:#146d5f !important;border-radius:6px !important;padding:4px 7px !important;font-size:10px !important}
+
+/* Impostazioni AI e Rizzo PII */
+.settingsFormGrid{display:grid;gap:12px;margin-top:14px}
+.settingsField{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:800;color:#587368}
+.settingsField input,.settingsField select{height:38px;border-radius:9px;border:1px solid #d0e0d8;padding:0 11px;font-size:12px;color:#1d352e;background:#fff}
+.modelRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:#f7faf8;border:1px solid #e1ebe6;flex-wrap:wrap}
+.modelRow strong{font-size:13px;color:#1e3b33;display:block}
+.modelRow span{font-size:11px;color:#6b8279}
+
+/* v0.12.0-beta.7 — Barra laterale a 2 sezioni (RUOLI / STRUMENTI) ben separate e compatte + 5 ruoli */
+.appHeader{height:58px !important;padding:0 22px !important}
+.brandIcon{width:35px !important;height:35px !important;border-radius:10px !important}
+.brandText strong{font-size:20px !important}
+.brandText small{margin-top:2px !important}
+.rail{position:sticky;top:0;height:calc(100vh - 58px);max-height:calc(100vh - 58px);overflow-y:auto;width:214px !important;flex:0 0 214px !important;padding:9px 9px 9px !important;gap:8px !important;background:#fbfdfc !important}
+.railRoleHeader{margin:0 !important;padding:7px 10px !important;gap:2px !important;border-radius:10px !important;background:#e5f5ee !important;border:1px solid #bfe3d3 !important;flex-shrink:0}
+.railRoleHeader.affidamenti{background:#e7f0fd !important;border-color:#c2d7f5 !important}
+.railRoleHeader small{font-size:8.5px !important;letter-spacing:1.1px !important}
+.railRoleHeader strong{font-size:12.5px !important;line-height:1.2}
+.railGroup{display:flex;flex-direction:column;gap:2px;padding:7px 6px 6px;border-radius:12px;border:1px solid #e1ebe6;background:#ffffff;box-shadow:0 2px 8px #143b3106;flex-shrink:0}
+.railGroupRoles{background:linear-gradient(180deg,#f5fbf8 0%,#ffffff 100%);border-color:#cfe6db}
+.railGroupTools{background:linear-gradient(180deg,#f7f9fc 0%,#ffffff 100%);border-color:#d8e2ee}
+.railSectionLabel{padding:2px 8px 5px !important;font-size:9px !important;font-weight:900 !important;letter-spacing:1.3px !important;color:#3d7767 !important;border-bottom:1px solid #e7f1ec;margin-bottom:3px}
+.railGroupTools .railSectionLabel{color:#456891 !important;border-bottom-color:#e6eef7}
+.rail button{min-height:29px !important;padding:0 9px !important;gap:8px !important;border-radius:8px !important}
+.rail button svg{width:16px;height:16px}
+.rail button span{font-size:11.5px !important;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail button.roleCurrent{background:#eff7f3;color:#116f61;font-weight:800}
+.railBottom{margin-top:auto !important;padding-top:7px !important;gap:2px !important;border-top:1px solid #e2ebe7 !important;flex-shrink:0}
+
+.home-screen{padding:18px 26px 26px !important}
+.homeBetaCompact{margin-top:0 !important;margin-bottom:14px !important;padding:8px 13px !important;font-size:11.5px !important}
+.homeTopRow{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.homeTopRow h2{font-size:24px;margin-top:4px;color:#203f33}
+.homeSearchCompact{margin-top:0 !important;min-height:42px !important;width:min(100%,360px) !important;padding:0 12px !important;gap:9px !important;border-radius:11px !important}
+.roleGrid{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:14px !important}
+.roleCard{min-height:184px !important;padding:18px 19px !important;border-radius:18px !important}
+.roleCardTop{margin-bottom:10px !important}
+.roleCardIcon{width:42px !important;height:42px !important;border-radius:12px !important}
+.roleCard strong{font-size:19px !important;margin-bottom:5px !important}
+.roleCard p{font-size:12px !important;line-height:1.55 !important}
+.roleFeatureList{margin:10px 0 12px !important}
+.roleCard.spazi{background:linear-gradient(155deg,#ffffff 0%,#f6fbfa 100%);border-color:#cfe5e2}
+.roleCard.spazi .roleCardIcon{background:#0f766e}
+.roleCard.spazi .roleBadge{background:#e3f5f3;color:#0f766e}
+.roleCard.spazi .roleOpenCta{color:#0f766e}
+.roleCard.palestre{background:linear-gradient(155deg,#ffffff 0%,#fdf9f4 100%);border-color:#ecdcc9}
+.roleCard.palestre .roleCardIcon{background:#c26d1f}
+.roleCard.palestre .roleBadge{background:#fef1e2;color:#a45714}
+.roleCard.palestre .roleOpenCta{color:#a45714}
+.roleCard.manifestazioni{background:linear-gradient(155deg,#ffffff 0%,#faf7ff 100%);border-color:#dfd6f2}
+.roleCard.manifestazioni .roleCardIcon{background:#6d47b8}
+.roleCard.manifestazioni .roleBadge{background:#f1ebfd;color:#5a37a0}
+.roleCard.manifestazioni .roleOpenCta{color:#5a37a0}
+.roleCard.locked{background:linear-gradient(155deg,#ffffff 0%,#fbfaf7 100%);border-color:#e5ded0;border-style:dashed}
+.roleCard.locked:hover{border-color:#d4a259;box-shadow:0 10px 22px #7a541512}
+.roleCard.locked .roleBadge{background:#fef3c7;color:#92400e;border:1px solid #f5d08a}
+.roleCard.locked .roleCardIcon{opacity:.82}
+.roleOpenCta.locked{color:#9a5813;margin-top:auto;padding-top:12px}
+
+.rail button.roleLocked{color:#7c8d87}
+.railLockIcon{margin-left:auto;display:inline-flex;align-items:center;color:#b47625;flex-shrink:0}
+
+.roleLockedBanner{display:flex;align-items:flex-start;gap:20px;padding:28px 30px;border-radius:20px;background:linear-gradient(145deg,#fffdf7 0%,#fff6e3 100%);border:1.5px solid #f2cf84;box-shadow:0 8px 26px #8c5a1210;margin-top:6px}
+.roleLockedIcon{width:58px;height:58px;border-radius:16px;background:#fef0cc;border:1px solid #f2cc78;color:#a15c10;display:grid;place-items:center;flex-shrink:0}
+.roleLockedBody{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.roleLockedPill{display:inline-flex;align-items:center;font-size:10px;font-weight:900;letter-spacing:1.1px;padding:5px 11px;border-radius:99px;background:#fde68a;color:#854d0e;border:1px solid #f5be4f;text-transform:uppercase}
+.roleLockedBody h2{font-size:24px;color:#3d2808;letter-spacing:-.6px;margin:2px 0 0}
+.roleLockedBody p{font-size:13.5px;line-height:1.65;color:#6e4b17;max-width:760px}
+.roleLockedHint{font-size:12.5px !important;color:#7f5d2b !important;background:#ffffffc7;border:1px solid #f0dcad;border-radius:12px;padding:11px 14px}
+.roleLockedActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
+
+@media(max-height:700px){
+  .rail{padding:6px 8px !important;gap:5px !important}
+  .railGroup{padding:5px 5px 4px;gap:1px}
+  .rail button{min-height:26px !important}
+  .railRoleHeader{padding:5px 9px !important}
+}
+@media(max-width:1250px){
+  .rail{width:70px !important;flex-basis:70px !important;padding:8px 5px !important;gap:6px !important}
+  .railGroup{padding:4px 3px}
+  .rail button{min-height:36px !important;padding:3px !important}
+  .railLockIcon{display:none}
+  .railRoleHeader{display:none}
+  .roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+}
+@media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid{grid-template-columns:1fr}.roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
+@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}

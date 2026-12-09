@@ -123,8 +123,21 @@ jobs:
             'engine/motore_pdf.py',
             'engine/motore_moduli.py',
             'engine/document_tools.py',
+            'engine/config_store.py',
+            'engine/trasparenza_assistant.py',
+            'engine/prompts/normativa_trasparenza_pa.md',
+            'engine/pii_detectors.py',
+            'engine/pii_onnx.py',
+            'engine/pii_ocr.py',
+            'engine/pii_engine.py',
+            'engine/docmd/__init__.py',
             'modern-react/src/PDFTools.tsx',
+            'modern-react/src/TrasparenzaWorkspace.tsx',
+            'modern-react/src/AffidamentiWorkspace.tsx',
+            'modern-react/src/MarkdownView.tsx',
+            'modern-react/src/types.ts',
             'modern-react/src/tools.css',
+            'modern-react/src/workspace.css',
             'engine/references/Esenzione DURC.pdf',
             'engine/references/Dichiarazione requisiti.pdf',
             'engine/references/Conto corrente dedicato.pdf',
@@ -132,6 +145,7 @@ jobs:
             'tests/test_api.py',
             'tests/test_document_tools.py',
             'tests/test_api_tools.py',
+            'tests/test_pii_and_trasparenza.py',
             'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
           )
           foreach ($file in $required) {
@@ -240,6 +254,8 @@ jobs:
           }
           python tests/test_document_tools.py
           if ($LASTEXITCODE -ne 0) { throw 'Test motore oscuramento e PDF/A falliti' }
+          python tests/test_pii_and_trasparenza.py
+          if ($LASTEXITCODE -ne 0) { throw 'Test Trasparenza PA e Rizzo PII falliti' }
 
       - name: 11 - Genera e verifica il backend Python EXE
         if: steps.version.outputs.should_release == 'true'
@@ -253,6 +269,24 @@ jobs:
             '--hidden-import', 'motore_moduli',
             '--hidden-import', 'motore_pdf',
             '--hidden-import', 'document_tools',
+            '--hidden-import', 'config_store',
+            '--hidden-import', 'trasparenza_assistant',
+            '--hidden-import', 'pii_detectors',
+            '--hidden-import', 'pii_onnx',
+            '--hidden-import', 'pii_ocr',
+            '--hidden-import', 'pii_engine',
+            '--hidden-import', 'docmd',
+            '--hidden-import', 'docmd.pipeline',
+            '--hidden-import', 'docmd.layout',
+            '--hidden-import', 'docmd.text',
+            '--hidden-import', 'docmd.table',
+            '--hidden-import', 'docmd.reading_order',
+            '--hidden-import', 'docmd.common',
+            '--hidden-import', 'pyclipper',
+            '--hidden-import', 'yaml',
+            '--hidden-import', 'google.genai',
+            '--collect-all', 'onnxruntime',
+            '--collect-all', 'tokenizers',
             '--add-data', 'engine;engine',
             '--add-data', 'web;web',
             'server.py'
