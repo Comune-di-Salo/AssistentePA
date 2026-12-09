@@ -4,7 +4,7 @@
 ; disinstallazione automatica della precedente versione "PDF Suite" dello stesso canale.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.14.1"
+  #define MyAppVersion "0.14.2"
 #endif
 
 #ifndef AppChannel
@@ -79,6 +79,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; evitando residui JS/CSS o file obsoleti durante gli aggiornamenti in-place.
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\web"
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engine"
+
+[UninstallDelete]
+; Alla disinstallazione completa rimuove anche la cartella dati locale del canale
+; (config.json con chiavi API e preferenze, prompt .md personalizzati, cache Electron
+; e tutti i modelli AI/OCR scaricati), senza toccare l'altro canale Stabile/Beta né i PDF utente.
+Type: filesandordirs; Name: "{userappdata}\{#MyAppName}"
+Type: filesandordirs; Name: "{app}"
 
 [Files]
 Source: "release\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -164,6 +171,24 @@ begin
   Result := '';
   RemoveLegacyPdfSuite();
   KillProcessesInDir(ExpandConstant('{app}'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  UserDataDir: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Chiude eventuali processi residui Electron/Python di questo canale prima di eliminare file e modelli }
+    KillProcessesInDir(ExpandConstant('{app}'));
+    Sleep(400);
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    UserDataDir := ExpandConstant('{userappdata}\{#MyAppName}');
+    if DirExists(UserDataDir) then
+      DelTree(UserDataDir, True, True, True);
+  end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);

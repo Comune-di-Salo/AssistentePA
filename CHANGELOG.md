@@ -5,6 +5,20 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.14.2] - 2026-12-09
+### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
+- **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.
+- **Avviso esplicito prima della conferma**: aggiornati il testo nelle Impostazioni e la finestra di conferma di disinstallazione per indicare chiaramente che verranno rimossi anche chiavi API e modelli locali.
+
+---
+
+## [0.14.2-beta.1] - 2026-12-09
+### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
+- **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.
+- **Avviso esplicito prima della conferma**: aggiornati il testo nelle Impostazioni e la finestra di conferma di disinstallazione per indicare chiaramente che verranno rimossi anche chiavi API e modelli locali.
+
+---
+
 ## [0.14.1] - 2026-12-09
 ### Allineamento Stabile: download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
 - **Download modelli AI & OCR con stato live, fasi, OK e disinstallazione**: cliccando **Scarica modello AI** o **Scarica OCR locale**, il pulsante diventa `Downloading X%` con barra di avanzamento, elenco delle fasi in esecuzione (preparazione, scaricamento file/pesi, verifica integrità e runtime) e conferma finale **OK**. Una volta installati, entrambi i modelli restano sempre visibili in **Impostazioni** (e in **Oscura dati**) con badge **Installato**, link **Vedi repo** (Hugging Face) e pulsante **Disinstalla** con rilascio sicuro delle sessioni ONNX/OCR.
