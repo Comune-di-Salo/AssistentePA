@@ -497,4 +497,150 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/specifica chi organizza|campi obbligatori/i));
   });
+
+  it("filtra rapidamente tutte le sale di Centro Sociale, tutti gli spazi di Biblioteca e Sala Provveditori", async () => {
+    const today = new Date();
+    const dIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const events = [
+      {
+        id: "e_cs_1",
+        title: "Corso ginnastica",
+        description: "",
+        startDate: dIso,
+        endDate: dIso,
+        startTime: "09:00",
+        endTime: "10:00",
+        openingTime: "",
+        space: "Centro Sociale Palestra",
+        spaceColor: "#06b6d4",
+        backupSpace: "",
+        category: "corso",
+        nature: "terzi",
+        visibility: "pubblico",
+        domain: "palestre",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-09T17:00:00",
+      },
+      {
+        id: "e_cs_2",
+        title: "Riunione comitato",
+        description: "",
+        startDate: dIso,
+        endDate: dIso,
+        startTime: "15:00",
+        endTime: "16:30",
+        openingTime: "",
+        space: "Centro Sociale Sala CONFERENZE",
+        spaceColor: "#00d4ff",
+        backupSpace: "",
+        category: "assemblea",
+        nature: "terzi",
+        visibility: "privato",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-09T17:00:00",
+      },
+      {
+        id: "e_bib_1",
+        title: "Letture animate",
+        description: "",
+        startDate: dIso,
+        endDate: dIso,
+        startTime: "16:30",
+        endTime: "17:30",
+        openingTime: "",
+        space: "Biblioteca Spazio Bimbi",
+        spaceColor: "#d946ef",
+        backupSpace: "",
+        category: "incontro",
+        nature: "comunale",
+        visibility: "pubblico",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-09T17:00:00",
+      },
+      {
+        id: "e_prov_1",
+        title: "Cerimonia civica",
+        description: "",
+        startDate: dIso,
+        endDate: dIso,
+        startTime: "18:00",
+        endTime: "19:30",
+        openingTime: "",
+        space: "Sala Provveditori",
+        spaceColor: "#00e600",
+        backupSpace: "",
+        category: "evento",
+        nature: "comunale",
+        visibility: "pubblico",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-09T17:00:00",
+      },
+    ];
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/calendar/state") {
+        return {
+          ok: true,
+          json: async () => ({
+            configured: true,
+            exists: true,
+            writable: true,
+            config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+            dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+            events,
+            spaces: SAMPLE_SPACES,
+            meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+            conflicts: [],
+            duplicateCount: 0,
+            exportFiles: [],
+          }),
+        };
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByText("Corso ginnastica")).not.toBeNull());
+    expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.getByText("Cerimonia civica")).not.toBeNull();
+
+    // Filtro rapido Centro Sociale -> mostra entrambe le sale del Centro Sociale, nasconde Biblioteca e Provveditori
+    fireEvent.click(screen.getByRole("button", {name: "Centro Sociale"}));
+    expect(screen.getByText("Corso ginnastica")).not.toBeNull();
+    expect(screen.getByText("Riunione comitato")).not.toBeNull();
+    expect(screen.queryByText("Letture animate")).toBeNull();
+    expect(screen.queryByText("Cerimonia civica")).toBeNull();
+
+    // Filtro rapido Biblioteca -> mostra solo Biblioteca
+    fireEvent.click(screen.getByRole("button", {name: "Biblioteca"}));
+    expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.queryByText("Corso ginnastica")).toBeNull();
+    expect(screen.queryByText("Cerimonia civica")).toBeNull();
+
+    // Filtro rapido Sala Provveditori -> mostra solo Sala Provveditori
+    fireEvent.click(screen.getByRole("button", {name: "Sala Provveditori"}));
+    expect(screen.getByText("Cerimonia civica")).not.toBeNull();
+    expect(screen.queryByText("Letture animate")).toBeNull();
+
+    // Ripristina tutti gli spazi
+    fireEvent.click(screen.getByRole("button", {name: "Tutti gli spazi"}));
+    expect(screen.getByText("Corso ginnastica")).not.toBeNull();
+    expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.getByText("Cerimonia civica")).not.toBeNull();
+  });
 });

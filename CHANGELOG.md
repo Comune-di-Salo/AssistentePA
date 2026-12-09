@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.6] - 2026-12-09
+### Calendario: filtri rapidi predefiniti (Centro Sociale, Biblioteca, Sala Provveditori)
+- **Filtri rapidi per gruppo di spazi**: aggiunti nella barra del Calendario (attivi su *Prossimi 30 giorni*, *Tabella mese*, *Elenco* e *Calendario*) i pulsanti rapidi **Tutti gli spazi**, **Centro Sociale** *(filtra insieme tutte le 6 sale del Centro Sociale)*, **Biblioteca** *(filtra insieme Auditorium, Spazio Bimbi e Salotto Cultura)* e **Sala Provveditori** *(inclusi eventuali eventi con Sala Provveditori come piano B pioggia)*.
+
+---
+
 ## [0.15.0-beta.5] - 2026-12-09
 ### Calendario: Fossa Piazza Vittorio Emanuele II, campi obbligatori condizionali, Organizzatore rapido, tag ANC e barra Avvertimenti
 - **Nuovo luogo aggiunto automaticamente**: inserito **Fossa Piazza Vittorio Emanuele II** nel catalogo spazi (con aggiornamento automatico anche sulle cartelle SharePoint già configurate).

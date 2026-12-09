@@ -136,6 +136,36 @@ const ANC_QUICK_TAGS = [
   "Presidio evento",
 ];
 
+type SpaceGroupFilter = "" | "centro_sociale" | "biblioteca" | "sala_provveditori";
+
+const QUICK_SPACE_FILTERS: Array<{id: SpaceGroupFilter; label: string; color?: string; title: string}> = [
+  {id: "", label: "Tutti gli spazi", title: "Mostra tutti gli spazi"},
+  {id: "centro_sociale", label: "Centro Sociale", color: "#00d4ff", title: "Filtra tutte le sale del Centro Sociale"},
+  {id: "biblioteca", label: "Biblioteca", color: "#e81cff", title: "Filtra tutti gli spazi della Biblioteca"},
+  {id: "sala_provveditori", label: "Sala Provveditori", color: "#00e600", title: "Filtra gli eventi in Sala Provveditori (incluso piano B pioggia)"},
+];
+
+function matchesSpaceGroup(ev: CalendarEvent, group: SpaceGroupFilter): boolean {
+  if (!group) return true;
+  const sp = (ev.space || "").toLocaleLowerCase("it");
+  const bk = (ev.backupSpace || "").toLocaleLowerCase("it");
+  if (group === "centro_sociale") {
+    return sp.includes("centro sociale") || bk.includes("centro sociale");
+  }
+  if (group === "biblioteca") {
+    return sp.includes("biblioteca") || bk.includes("biblioteca");
+  }
+  if (group === "sala_provveditori") {
+    return (
+      sp.includes("sala provveditori") ||
+      sp.includes("sala dei provveditori") ||
+      bk.includes("sala provveditori") ||
+      bk.includes("sala dei provveditori")
+    );
+  }
+  return true;
+}
+
 type OrganizerChoice = "" | "Comune" | "Fondazione" | "Altro";
 
 function parseOrganizerChoice(org: string): {mode: OrganizerChoice; other: string} {
@@ -653,6 +683,7 @@ export function CalendarTool({
   // Filtri
   const [search, setSearch] = React.useState("");
   const [filterSpace, setFilterSpace] = React.useState("");
+  const [filterSpaceGroup, setFilterSpaceGroup] = React.useState<SpaceGroupFilter>("");
   const [filterCategory, setFilterCategory] = React.useState("");
   const [filterNature, setFilterNature] = React.useState("");
   const [filterVisibility, setFilterVisibility] = React.useState("");
@@ -1340,6 +1371,7 @@ export function CalendarTool({
     const all = calState?.events || [];
     const q = search.trim().toLocaleLowerCase("it");
     return all.filter(ev => {
+      if (filterSpaceGroup && !matchesSpaceGroup(ev, filterSpaceGroup)) return false;
       if (filterSpace && ev.space !== filterSpace && ev.backupSpace !== filterSpace) return false;
       if (filterCategory && ev.category !== filterCategory) return false;
       if (filterNature && (ev.nature || "comunale") !== filterNature) return false;
@@ -1356,7 +1388,7 @@ export function CalendarTool({
       }
       return true;
     });
-  }, [calState?.events, filterCategory, filterNature, filterSpace, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
+  }, [calState?.events, filterCategory, filterNature, filterSpace, filterSpaceGroup, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
@@ -1989,7 +2021,10 @@ export function CalendarTool({
                 compact
                 spaces={calState.spaces}
                 value={filterSpace}
-                onChange={setFilterSpace}
+                onChange={v => {
+                  setFilterSpace(v);
+                  if (v) setFilterSpaceGroup("");
+                }}
                 placeholder="Filtra spazio (scrivi…)"
                 emptyLabel="Tutti gli spazi"
                 ariaLabel="Filtra per spazio"
@@ -2025,6 +2060,31 @@ export function CalendarTool({
                 <input type="checkbox" checked={onlyIncomplete} onChange={e => setOnlyIncomplete(e.target.checked)}/>
                 <span>Dati mancanti</span>
               </label>
+            </div>
+
+            <div className="calQuickSpaceBar" role="group" aria-label="Filtri rapidi per spazio">
+              <span className="calQuickSpaceLabel">Filtri rapidi:</span>
+              {QUICK_SPACE_FILTERS.map(preset => {
+                const isActive = preset.id === ""
+                  ? !filterSpaceGroup && !filterSpace
+                  : filterSpaceGroup === preset.id;
+                return (
+                  <button
+                    key={preset.id || "all"}
+                    type="button"
+                    aria-pressed={isActive}
+                    className={`calQuickSpaceBtn ${isActive ? "active" : ""}`}
+                    title={preset.title}
+                    onClick={() => {
+                      setFilterSpace("");
+                      setFilterSpaceGroup(prev => (preset.id === "" ? "" : prev === preset.id ? "" : preset.id));
+                    }}
+                  >
+                    {preset.color && <span className="calQuickSpaceDot" style={{background: preset.color}}/>}
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
