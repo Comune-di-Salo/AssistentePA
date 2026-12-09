@@ -1,9 +1,10 @@
-﻿; Installer Windows per PDF Suite Desktop (Inno Setup 6)
+﻿; Installer Windows per Assistente PA (Inno Setup 6)
 ; Produce un unico file Setup .exe per-utente (senza permessi di amministratore),
-; compatibile con aggiornamenti automatici silenziosi da GitHub Releases.
+; compatibile con aggiornamenti automatici silenziosi da GitHub Releases e con
+; disinstallazione automatica della precedente versione "PDF Suite" dello stesso canale.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.13.0-beta.1"
+  #define MyAppVersion "0.14.0-beta.1"
 #endif
 
 #ifndef AppChannel
@@ -11,20 +12,25 @@
 #endif
 
 #if AppChannel == "beta"
-  #define MyAppName "PDF Suite Beta"
-  #define MyAppId "{{E7B4A2D1-8C35-4F9A-B612-91D4E8C0A5B7}"
-  #define MyOutputBaseFilename "pdf_suite_setup_beta_v" + MyAppVersion
+  #define MyAppName "Assistente PA Beta"
+  #define MyAppId "{{A4F91C2E-7D3B-4E8A-9C15-3B8E7F2D4A91}"
+  #define LegacyAppIdRaw "{E7B4A2D1-8C35-4F9A-B612-91D4E8C0A5B7}"
+  #define MyAppUserModelId "it.comunesalo.assistantepa.beta"
+  #define MyOutputBaseFilename "assistente_pa_setup_beta_v" + MyAppVersion
   #define MyIconFile "desktop\build\icon_beta.ico"
+  #define MyAppExeName "Assistente PA Beta.exe"
 #else
-  #define MyAppName "PDF Suite"
-  #define MyAppId "{{5A9C1E38-2D47-4B81-9F63-0E4B7C2D8A19}"
-  #define MyOutputBaseFilename "pdf_suite_setup_v" + MyAppVersion
+  #define MyAppName "Assistente PA"
+  #define MyAppId "{{8C2E6F1A-5B94-4D72-A831-6F4C9E1B3D27}"
+  #define LegacyAppIdRaw "{5A9C1E38-2D47-4B81-9F63-0E4B7C2D8A19}"
+  #define MyAppUserModelId "it.comunesalo.assistantepa"
+  #define MyOutputBaseFilename "assistente_pa_setup_v" + MyAppVersion
   #define MyIconFile "desktop\build\icon.ico"
+  #define MyAppExeName "Assistente PA.exe"
 #endif
 
 #define MyAppPublisher "Comune di Salò"
-#define MyAppURL "https://github.com/Comune-di-Salo/PDF-Suite-Desktop"
-#define MyAppExeName "PDF Suite.exe"
+#define MyAppURL "https://github.com/Comune-di-Salo/AssistentePA"
 
 [Setup]
 AppId={#MyAppId}
@@ -78,44 +84,84 @@ Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engi
 Source: "release\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "{#MyAppUserModelId}"; Tasks: startmenuicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "{#MyAppUserModelId}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+procedure KillProcessesInDir(TargetDir: String);
 var
-  AppDir: String;
   SafeDir: String;
   PsParams: String;
   ResultCode: Integer;
 begin
-  Result := '';
-  AppDir := AddBackslash(ExpandConstant('{app}'));
-  if DirExists(AppDir) then
+  if (TargetDir = '') or (not DirExists(TargetDir)) then Exit;
+  { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
+    anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
+    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta)
+    e attendendo la loro effettiva terminazione. }
+  SafeDir := AddBackslash(TargetDir);
+  StringChangeEx(SafeDir, '''', '''''', True);
+  PsParams :=
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+    '$dir = ''' + SafeDir + '''; ' +
+    'for ($i = 0; $i -lt 6; $i++) { ' +
+    '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
+    '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
+    '  }); ' +
+    '  if ($procs.Count -eq 0) { break }; ' +
+    '  foreach ($p in $procs) { ' +
+    '    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; ' +
+    '    & taskkill /F /T /PID $p.ProcessId 2>$null | Out-Null ' +
+    '  }; ' +
+    '  Start-Sleep -Milliseconds 600 ' +
+    '}"';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure RemoveLegacyPdfSuite();
+var
+  SubKey: String;
+  RootKey: Integer;
+  LegacyDir: String;
+  UninstStr: String;
+  UninstExe: String;
+  ResultCode: Integer;
+begin
+  { Disinstalla automaticamente la precedente installazione "PDF Suite" (o "PDF Suite Beta")
+    dello stesso canale, evitando la convivenza dei due nomi sul PC dell'utente. }
+  SubKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#LegacyAppIdRaw}_is1';
+  RootKey := HKEY_CURRENT_USER;
+  if not RegKeyExists(RootKey, SubKey) then
   begin
-    { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
-      anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
-      appartenenti alla cartella di questo canale (senza toccare Stabile/Beta
-      aperti in parallelo) e attendendo la loro effettiva terminazione. }
-    SafeDir := AppDir;
-    StringChangeEx(SafeDir, '''', '''''', True);
-    PsParams :=
-      '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
-      '$dir = ''' + SafeDir + '''; ' +
-      'for ($i = 0; $i -lt 5; $i++) { ' +
-      '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
-      '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
-      '  }); ' +
-      '  if ($procs.Count -eq 0) { break }; ' +
-      '  foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
-      '  Start-Sleep -Milliseconds 600 ' +
-      '}"';
-    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if IsAdminInstallMode and RegKeyExists(HKEY_LOCAL_MACHINE, SubKey) then
+      RootKey := HKEY_LOCAL_MACHINE
+    else
+      Exit;
   end;
+
+  if RegQueryStringValue(RootKey, SubKey, 'InstallLocation', LegacyDir) then
+    KillProcessesInDir(LegacyDir);
+
+  if RegQueryStringValue(RootKey, SubKey, 'UninstallString', UninstStr) then
+  begin
+    UninstExe := RemoveQuotes(Trim(UninstStr));
+    if (UninstExe <> '') and FileExists(UninstExe) then
+    begin
+      Exec(UninstExe, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Sleep(800);
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  RemoveLegacyPdfSuite();
+  KillProcessesInDir(ExpandConstant('{app}'));
 end;
 
 procedure CurPageChanged(CurPageID: Integer);

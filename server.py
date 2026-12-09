@@ -1,6 +1,6 @@
-"""PDF Suite - server HTTP SOLO LOCALE per prototipo React.
+"""Assistente PA - server HTTP SOLO LOCALE.
 
-Nessuna rete esterna. Ogni operazione PDF viene eseguita su 127.0.0.1.
+Nessuna rete esterna. Ogni operazione documentale viene eseguita su 127.0.0.1.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "C
 
 
 def _detect_app_version():
-    env_ver = os.getenv("PDF_SUITE_APP_VERSION", "").strip()
+    env_ver = (os.getenv("ASSISTENTE_PA_APP_VERSION") or os.getenv("PDF_SUITE_APP_VERSION") or "").strip()
     if env_ver:
         return env_ver
     pkg_file = BASE / "desktop" / "package.json"
@@ -333,7 +333,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 writer = csv.writer(stream, delimiter=";")
                                 writer.writerows(rows)
                                 archive.writestr("indice_documenti.csv", "\ufeff" + stream.getvalue())
-                self.respond(200, b.getvalue(), "application/zip", "PDF_Suite_Documenti.zip")
+                self.respond(200, b.getvalue(), "application/zip", "Assistente_PA_Documenti.zip")
                 return
             if path == "/api/redact":
                 data = json.loads(self.request_body())
@@ -523,7 +523,7 @@ def main():
         print(f"La porta locale {port} è già occupata. Chiudi altre istanze o imposta PDF_SUITE_PORT.")
         return 1
     url = f"http://127.0.0.1:{port}/"
-    print("PDF Suite React - Prova locale")
+    print("Assistente PA - Server locale")
     print("Interfaccia: " + url)
     print("Per terminare: CTRL+C")
     if os.getenv("PDF_SUITE_NO_BROWSER") != "1":

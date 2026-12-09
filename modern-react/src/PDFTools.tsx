@@ -338,7 +338,7 @@ export function PDFTools({
       } else if (successes > 0) {
         setNotice(`Preparazione ZIP: ${successes} PDF convertiti…`);
         const zip = await archive.generateAsync({type: "blob", compression: "STORE"});
-        downloadFile(zip, "PDF_Suite_PDF-A-2b.zip");
+        downloadFile(zip, "Assistente_PA_PDF-A-2b.zip");
       }
       const failures = batch.length - successes;
       if (failures) setError(`${failures} document${failures === 1 ? "o non è stato convertito" : "i non sono stati convertiti"}. Controlla gli errori nell'elenco e riprova. ${successes ? "I file riusciti sono stati scaricati." : ""}`);

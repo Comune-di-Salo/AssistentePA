@@ -1,7 +1,16 @@
 # Changelog
 
-Tutte le modifiche rilevanti di **PDF Suite Desktop** sono documentate in questo file.
+Tutte le modifiche rilevanti di **Assistente PA** *(già PDF Suite Desktop)* sono documentate in questo file.
 Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` estrae automaticamente la sezione corrispondente alla versione in `desktop/package.json` per popolare le note di rilascio.
+
+---
+
+## [0.14.0-beta.1] - 2026-12-09
+### Nuovo nome «Assistente PA», nuove icone stretta di mano e migrazione automatica da PDF Suite
+- **Nuovo nome applicazione e repository**: l'applicazione cambia nome in **Assistente PA** (`Assistente PA Beta` sul canale Beta), con repository GitHub `Comune-di-Salo/AssistentePA` e installer `assistente_pa_setup_v<ver>.exe` / `assistente_pa_setup_beta_v<ver>.exe`.
+- **Nuove icone Stabile e Beta**: nuova icona con **due mani che si stringono**, mantenendo i due colori distinti (**verde petrolio** per Stabile, **arancione** per Beta), sia nell'icona Windows (`.ico`) sia nell'intestazione dell'app.
+- **Aggiornamento trasparente senza convivenza dei due nomi**: durante l'aggiornamento da `PDF Suite` / `PDF Suite Beta`, l'installer disinstalla automaticamente la vecchia installazione dello stesso canale prima di installare **Assistente PA**, mentre al primo avvio vengono migrati automaticamente chiave API Gemini, prompt `.md` personalizzati e modelli Rizzo PII/OCR da `%APPDATA%\PDF Suite` a `%APPDATA%\Assistente PA`.
+- **Taskbar Windows 11 separata per Stabile e Beta**: eseguibili e `AppUserModelID` distinti (`Assistente PA.exe` / `Assistente PA Beta.exe`) così entrambe le versioni possono essere fissate e gestite separatamente sulla barra delle applicazioni.
 
 ---
 

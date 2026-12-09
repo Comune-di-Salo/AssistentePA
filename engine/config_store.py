@@ -1,4 +1,4 @@
-"""Configurazione locale persistente per PDF Suite Desktop.
+"""Configurazione locale persistente per Assistente PA.
 
 Salva le preferenze dell'utente (chiave API Gemini opzionale, modelli, opzioni OCR/PII,
 eventuali personalizzazioni dei file .md normativi) nella cartella locale del profilo
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from threading import Lock
 
@@ -21,24 +22,72 @@ DEFAULT_GEMINI_MODELS = [
 DEFAULT_PA_EXCLUDED_TAGS = ["AMOUNT", "DATE", "TIME", "DOCID", "ORG"]
 
 _LOCK = Lock()
+_MIGRATED_DIRS: set[str] = set()
+
+
+def _migrate_legacy_data_dir(new_dir: Path, is_beta: bool) -> None:
+    """Migra una tantum config, prompt personalizzati e modelli da PDF Suite a Assistente PA."""
+    if os.name != "nt":
+        return
+    key = str(new_dir)
+    if key in _MIGRATED_DIRS:
+        return
+    _MIGRATED_DIRS.add(key)
+
+    appdata = os.getenv("APPDATA", "").strip()
+    if not appdata:
+        return
+    legacy_name = "PDF Suite Beta" if is_beta else "PDF Suite"
+    legacy_dir = Path(appdata) / legacy_name
+    if not legacy_dir.is_dir():
+        return
+    try:
+        if legacy_dir.resolve() == new_dir.resolve():
+            return
+        legacy_cfg = legacy_dir / "config.json"
+        new_cfg = new_dir / "config.json"
+        if legacy_cfg.is_file() and not new_cfg.is_file():
+            shutil.copy2(legacy_cfg, new_cfg)
+
+        legacy_prompts = legacy_dir / "prompts"
+        new_prompts = new_dir / "prompts"
+        if legacy_prompts.is_dir():
+            shutil.copytree(legacy_prompts, new_prompts, dirs_exist_ok=True)
+
+        legacy_models = legacy_dir / "models"
+        new_models = new_dir / "models"
+        if legacy_models.is_dir() and (not new_models.exists() or not any(new_models.iterdir())):
+            try:
+                if new_models.exists():
+                    new_models.rmdir()
+                shutil.move(str(legacy_models), str(new_models))
+            except Exception:
+                shutil.copytree(legacy_models, new_models, dirs_exist_ok=True)
+    except Exception:
+        pass
 
 
 def get_data_dir() -> Path:
     """Restituisce la directory dati utente locale per configurazione e modelli scaricati."""
-    explicit = os.getenv("PDF_SUITE_DATA_DIR", "").strip()
+    explicit = (os.getenv("ASSISTENTE_PA_DATA_DIR") or os.getenv("PDF_SUITE_DATA_DIR") or "").strip()
     if explicit:
         path = Path(explicit)
-    elif os.name == "nt":
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    if os.name == "nt":
         appdata = os.getenv("APPDATA", "").strip()
-        app_ver = os.getenv("PDF_SUITE_APP_VERSION", "")
+        app_ver = os.getenv("ASSISTENTE_PA_APP_VERSION") or os.getenv("PDF_SUITE_APP_VERSION") or ""
         is_beta = bool(re.search(r"-(alpha|beta|rc)", app_ver, re.IGNORECASE))
-        folder_name = "PDF Suite Beta" if is_beta else "PDF Suite"
+        folder_name = "Assistente PA Beta" if is_beta else "Assistente PA"
         if appdata:
             path = Path(appdata) / folder_name
-        else:
-            path = Path.home() / ".pdf_suite"
+            path.mkdir(parents=True, exist_ok=True)
+            _migrate_legacy_data_dir(path, is_beta)
+            return path
+        path = Path.home() / ".assistente_pa"
     else:
-        path = Path.home() / ".pdf_suite"
+        path = Path.home() / ".assistente_pa"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -125,7 +174,12 @@ def save_config(patch: dict) -> dict:
 
 
 def get_gemini_api_key() -> str:
-    env_key = (os.getenv("PDF_SUITE_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
+    env_key = (
+        os.getenv("ASSISTENTE_PA_GEMINI_API_KEY")
+        or os.getenv("PDF_SUITE_GEMINI_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or ""
+    ).strip()
     if env_key:
         return env_key
     return str(load_config().get("gemini_api_key") or "").strip()
@@ -142,7 +196,12 @@ def mask_api_key(key: str) -> str:
 
 def get_public_config() -> dict:
     cfg = load_config()
-    env_key = (os.getenv("PDF_SUITE_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
+    env_key = (
+        os.getenv("ASSISTENTE_PA_GEMINI_API_KEY")
+        or os.getenv("PDF_SUITE_GEMINI_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or ""
+    ).strip()
     saved_key = str(cfg.get("gemini_api_key") or "").strip()
     effective = env_key or saved_key
     return {

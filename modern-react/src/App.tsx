@@ -69,6 +69,7 @@ const glyphs: Record<string, string> = {
   activity: "M4 12h3l2.5-6 4 12 2.5-6H20",
   calendar: "M4 6h16v14H4z M8 3v4 M16 3v4 M4 10h16 M9 15h6",
   qrcode: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M6 6h1v1H6z M17 6h1v1h-1z M6 17h1v1H6z M14 14h3v3h-3z M18 18h3v3h-3z M14 20h2 M20 14h1v2",
+  handshake: "M2 8.5c2.2.8 5 .9 8 .5 M2 14.5l2.5.4 M22 8.5c-2.2.8-3.6.7-5 0-2-1.2-4.2-.8-6.2.8L7.5 11.8c-.7.7-.4 1.9.6 2 1 .1 2.2-.6 3.4-1.6l4 3.5c.8.7-.2 2-1.2 1.3l-1-.8c.7.9-.3 2.2-1.3 1.4l-.8-.7c.7.9-.3 2.2-1.4 1.3 M22 14.5l-4.5.7 M6.5 14.5l4.2 4",
 };
 function Icon({name, size = 18}: {name: string; size?: number}) {
   return (
@@ -124,15 +125,15 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.12.0-beta.1";
+const FALLBACK_VERSION = pkg.version || "0.14.0-beta.1";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
-const REPO_URL = "https://github.com/Comune-di-Salo/PDF-Suite-Desktop";
+const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
 
 const defaultDesktopInfo = {
   version: FALLBACK_VERSION,
   channel: FALLBACK_CHANNEL,
-  displayName: FALLBACK_CHANNEL === "beta" ? "PDF Suite Beta" : "PDF Suite",
+  displayName: FALLBACK_CHANNEL === "beta" ? "Assistente PA Beta" : "Assistente PA",
   repoUrl: REPO_URL,
   releasesUrl: DEFAULT_RELEASES_URL,
   isPackaged: false,
@@ -515,7 +516,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "PDF_Suite_Documenti.zip";
+      a.download = "Assistente_PA_Documenti.zip";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1131,10 +1132,10 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       <div className="appFrame">
         <header className="appHeader">
           <button className="brand" type="button" onClick={this.goHome} title="Torna a tutti i ruoli">
-            <span className={"brandIcon" + (isBeta ? " beta" : "")}><Icon name="files" size={21}/></span>
+            <span className={"brandIcon" + (isBeta ? " beta" : "")}><Icon name="handshake" size={22}/></span>
             <span className="brandText">
-              <strong>PDF<span> Suite</span>{isBeta && <em className="brandBeta">BETA</em>}</strong>
-              <small>{isBeta ? `VERSIONE BETA · v${appInfo.version}` : `ASSISTENTE UFFICIO · v${appInfo.version}`}</small>
+              <strong>Assistente<span> PA</span>{isBeta && <em className="brandBeta">BETA</em>}</strong>
+              <small>{isBeta ? `VERSIONE BETA · v${appInfo.version}` : `COMUNE DI SALÒ · v${appInfo.version}`}</small>
             </span>
           </button>
           <div className="headerRight">
@@ -1182,14 +1183,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 class UIErrorBoundary extends React.Component<{children: React.ReactNode}, {failed: boolean}> {
   constructor(props: {children: React.ReactNode}) {super(props); this.state = {failed: false};}
   static getDerivedStateFromError() {return {failed: true};}
-  componentDidCatch(error: Error) {console.error("Errore interfaccia PDF Suite:", error);}
+  componentDidCatch(error: Error) {console.error("Errore interfaccia Assistente PA:", error);}
   render() {
     if (this.state.failed) return (
       <div className="secondaryPage" role="alert">
         <div className="secondaryCard">
           <h1>Impossibile mostrare questa schermata</h1>
           <p>Si è verificato un problema nell'interfaccia. Il PDF originale non è stato modificato.</p>
-          <button className="btn primary" onClick={() => window.location.reload()}>Ricarica PDF Suite</button>
+          <button className="btn primary" onClick={() => window.location.reload()}>Ricarica Assistente PA</button>
         </div>
       </div>
     );
