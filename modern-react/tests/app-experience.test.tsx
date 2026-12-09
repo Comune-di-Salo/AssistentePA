@@ -12,12 +12,13 @@ describe("esperienza utente semplificata", () => {
     render(<PDFSuiteApp/>);
     expect(screen.getAllByRole("button", {name: /Converti in PDF\/A/i}).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", {name: /Oscura dati/i}).length).toBeGreaterThan(0);
-    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(6);
+    expect(screen.getAllByRole("button", {name: /Calendario/i}).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(7);
     fireEvent.change(screen.getByLabelText("Cerca uno strumento"), {target: {value: "pagoPA"}});
     expect(document.querySelectorAll(".homeToolCard")).toHaveLength(1);
     expect(screen.getByRole("heading", {name: "1 risultato"})).not.toBeNull();
     fireEvent.click(screen.getByLabelText("Cancella ricerca"));
-    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(6);
+    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(7);
   });
 
   it("analizza automaticamente un file e usa schede di revisione compatte", async () => {

@@ -8,6 +8,7 @@ import type {PDFTool} from "./PDFTools";
 import {TrasparenzaWorkspace} from "./TrasparenzaWorkspace";
 import {AffidamentiWorkspace} from "./AffidamentiWorkspace";
 import {QRCodeTool} from "./QRCodeTool";
+import {CalendarTool} from "./CalendarTool";
 import type {AiConfig, DownloadProgress, OfficeRole, PiiStatus, PiiSuggestResponse, TrasparenzaSession, UploadMeta} from "./types";
 import pkg from "../package.json";
 
@@ -25,7 +26,7 @@ type Group = {
   cf: string;
 };
 type Mode = "moduli" | "pagopa" | "manuale";
-type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools" | "qr";
+type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools" | "qr" | "calendar";
 
 const ROLE_LABELS: Record<OfficeRole, string> = {
   trasparenza: "Trasparenza",
@@ -670,6 +671,20 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       version: prev.version + 1,
     }));
 
+  openCalendarTool = () =>
+    this.setState(prev => ({
+      ...seedState,
+      activeRole: prev.activeRole,
+      trasparenzaSession: prev.trasparenzaSession,
+      appInfo: prev.appInfo,
+      updateState: prev.updateState,
+      updateDismissed: prev.updateDismissed,
+      piiStatus: prev.piiStatus,
+      isOnline: prev.isOnline,
+      screen: "calendar",
+      version: prev.version + 1,
+    }));
+
   updateTrasparenzaSession = (updater: TrasparenzaSession | ((prev: TrasparenzaSession) => TrasparenzaSession)) => {
     this.setState(prev => ({
       trasparenzaSession: typeof updater === "function" ? updater(prev.trasparenzaSession) : updater,
@@ -811,8 +826,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           </div>
         )}
 
-        <div className="railGroup railGroupRoles" role="region" aria-label="Sezione Ruoli">
-          <div className="railSectionLabel">RUOLI</div>
+        <div className="railGroup railGroupRoles" role="region" aria-label="Sezione Funzioni">
+          <div className="railSectionLabel">FUNZIONI</div>
           {roleItems.map(item => (
             <button
               key={item.id}
@@ -851,6 +866,9 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <button type="button" className={screen === "qr" ? "active" : ""} title="QR Code Generator" onClick={this.openQrTool}>
             <Icon name="qrcode" size={17}/><span>QR Code Generator</span>
           </button>
+          <button type="button" className={screen === "calendar" ? "active" : ""} title="Calendario" onClick={this.openCalendarTool}>
+            <Icon name="calendar" size={17}/><span>Calendario</span>
+          </button>
         </div>
 
         <div className="railBottom">
@@ -881,7 +899,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         id: "affidamenti5k" as OfficeRole,
         badge: "IN SVILUPPO · BLOCCATO",
         name: "Affidamenti diretti < 5k",
-        desc: "Area dedicata agli affidamenti diretti sotto i 5.000 €. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        desc: "Area dedicata agli affidamenti diretti sotto i 5.000 €. Questa funzione è in sviluppo e attualmente bloccata.",
         features: [],
         cls: "affidamenti locked",
         icon: "briefcase",
@@ -891,7 +909,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         id: "spazi" as OfficeRole,
         badge: "IN SVILUPPO · BLOCCATO",
         name: "Gestione spazi",
-        desc: "Area dedicata a sale civiche e concessioni di spazi comunali. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        desc: "Area dedicata a sale civiche e concessioni di spazi comunali. Questa funzione è in sviluppo e attualmente bloccata.",
         features: [],
         cls: "spazi locked",
         icon: "building",
@@ -901,7 +919,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         id: "palestre" as OfficeRole,
         badge: "IN SVILUPPO · BLOCCATO",
         name: "Gestione palestre",
-        desc: "Area dedicata a palestre e impianti sportivi. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        desc: "Area dedicata a palestre e impianti sportivi. Questa funzione è in sviluppo e attualmente bloccata.",
         features: [],
         cls: "palestre locked",
         icon: "activity",
@@ -911,7 +929,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         id: "manifestazioni" as OfficeRole,
         badge: "IN SVILUPPO · BLOCCATO",
         name: "Manifestazioni",
-        desc: "Area dedicata a patrocini, autorizzazioni ed eventi. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        desc: "Area dedicata a patrocini, autorizzazioni ed eventi. Questa funzione è in sviluppo e attualmente bloccata.",
         features: [],
         cls: "manifestazioni locked",
         icon: "calendar",
@@ -925,6 +943,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       {id: "pagopa", icon: "users", name: "Separa pagoPA", desc: "Divide gli avvisi per destinatario e li rinomina per te.", category: "AVVISI", color: "lilac", action: () => this.switchMode("pagopa")},
       {id: "manuale", icon: "scissors", name: "Dividi per pagine", desc: "Scegli gli intervalli e crea PDF separati da un unico file.", category: "ORGANIZZA", color: "amber", action: () => this.switchMode("manuale")},
       {id: "qr", icon: "qrcode", name: "QR Code Generator", desc: "Genera QR Code ad alta correzione (H) con logo circolare opzionale e salvataggio PNG.", category: "UTILITÀ", color: "teal", action: this.openQrTool},
+      {id: "calendar", icon: "calendar", name: "Calendario", desc: "Calendario condiviso per eventi, sale e impianti con esportazione DOCX, Excel e PDF.", category: "PIANIFICAZIONE", color: "indigo", action: this.openCalendarTool},
     ];
     const query = this.state.search.trim().toLocaleLowerCase("it");
     const filteredRoles = roles.filter(r => (r.name + " " + r.desc + " " + r.badge + " " + r.features.join(" ")).toLocaleLowerCase("it").includes(query));
@@ -944,7 +963,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
         <div className="homeTopRow">
           <div>
-            <span className="eyebrow">FUNZIONI E RUOLI DELL'UFFICIO</span>
+            <span className="eyebrow">FUNZIONI DELL'UFFICIO</span>
             <h2>Scegli l'area di lavoro</h2>
           </div>
           <label className="homeSearch homeSearchCompact">
@@ -952,7 +971,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             <input
               value={this.state.search}
               onChange={e => this.setState({search: e.target.value})}
-              placeholder="Cerca ruolo o strumento…"
+              placeholder="Cerca funzione o strumento…"
               aria-label="Cerca uno strumento"
             />
             {this.state.search && (
@@ -998,7 +1017,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             <span className="eyebrow">STRUMENTI PDF RAPIDI</span>
             <h2>{query ? `${filteredTools.length} ${filteredTools.length === 1 ? "risultato" : "risultati"}` : "Accesso diretto agli strumenti"}</h2>
           </div>
-          <span>Disponibili anche nella barra laterale di ogni ruolo</span>
+          <span>Disponibili anche nella barra laterale di ogni funzione</span>
         </div>
 
         {filteredTools.length ? (
@@ -1016,7 +1035,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         ) : filteredRoles.length === 0 ? (
           <div className="homeNoResults">
             <Icon name="help" size={25}/>
-            <strong>Nessun ruolo o strumento trovato</strong>
+            <strong>Nessuna funzione o strumento trovato</strong>
             <p>Prova a cercare “Trasparenza”, “Affidamenti”, “converti”, “oscura” oppure “pagoPA”.</p>
             <button className="btn light" onClick={() => this.setState({search: ""})}>Mostra tutto</button>
           </div>
@@ -1362,7 +1381,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             <Icon name="warn" size={16}/>
             <span>
               <strong>Nessuna connessione a internet rilevata.</strong> Le funzioni che richiedono internet (aggiornamenti online,
-              download di nuovi modelli AI/OCR e chiamate AI nei ruoli) sono temporaneamente disabilitate. Tutti gli strumenti locali restano attivi.
+              download di nuovi modelli AI/OCR e chiamate AI nelle funzioni) sono temporaneamente disabilitate. Tutti gli strumenti locali restano attivi.
             </span>
           </div>
         )}
@@ -1412,7 +1431,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <div className="secondaryCard">
           <h2>Assistente AI (Chiavi API)</h2>
           <p>
-            Le chiavi API vengono salvate solo sul tuo PC (mai nella repository) e abilitano le funzioni AI dei ruoli d'ufficio
+            Le chiavi API vengono salvate solo sul tuo PC (mai nella repository) e abilitano le funzionalità AI delle funzioni d'ufficio
             (come l'analisi normativa e la chat basata su <code>normativa_trasparenza_pa.md</code>). Puoi inserire anche più chiavi
             di provider diversi: l'app riconosce automaticamente il provider dalla chiave e imposta l'ordine di fallback dalla prima inserita.
           </p>
@@ -1543,14 +1562,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <div className="eyebrow">ASSISTENZA</div>
         <h1>Guida rapida</h1>
         <div className="secondaryCard">
-          <h2>Ruoli dell'ufficio</h2>
-          <p>Dalla schermata iniziale o dalla sezione <strong>RUOLI</strong> a sinistra puoi aprire la funzione attiva <strong>Trasparenza</strong>. I ruoli <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong>, <strong>Gestione palestre</strong> e <strong>Manifestazioni</strong> sono attualmente in sviluppo e bloccati; gli strumenti PDF generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
+          <h2>Funzioni dell'ufficio</h2>
+          <p>Dalla schermata iniziale o dalla sezione <strong>FUNZIONI</strong> a sinistra puoi aprire la funzione attiva <strong>Trasparenza</strong>. Le funzioni <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong>, <strong>Gestione palestre</strong> e <strong>Manifestazioni</strong> sono attualmente in sviluppo e bloccate; gli strumenti generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
           <h2>Assistente Trasparenza PA</h2>
           <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con una o più chiavi API configurate in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
           <p>Apri «Oscura dati» (o clicca «Apri in Oscura dati» direttamente da Trasparenza). Premi «✨ Suggerisci oscuramenti» per far rilevare a Rizzo PII codici fiscali, IBAN, nomi, email, telefoni e dati sensibili (anche su scansioni se hai scaricato l'OCR locale). Puoi filtrare interi tag con i pulsanti in alto, cliccare su «×»/«+» direttamente sull'anteprima per togliere o riattivare singoli oscuramenti, oppure disegnare e ridimensionare nuovi riquadri a mano.</p>
-          <h2>Converti PDF/A, Divisione PDF e QR Code Generator</h2>
-          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, «Dividi moduli», «Separa pagoPA» e «Dividi per pagine» per separare i fascicoli PDF, oppure «QR Code Generator» per generare QR Code ad alta correzione (H) con logo istituzionale o personalizzato e salvataggio PNG in locale.</p>
+          <h2>Converti PDF/A, Divisione PDF, QR Code Generator e Calendario</h2>
+          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, «Dividi moduli», «Separa pagoPA» e «Dividi per pagine» per separare i fascicoli PDF, «QR Code Generator» per generare QR Code ad alta correzione (H) con logo istituzionale o personalizzato e «Calendario» per gestire il calendario condiviso su cartella SharePoint mantenendo sempre aggiornati DOCX, Excel e PDF.</p>
           <button className="btn light" onClick={this.returnToRoleOrHome}>Torna indietro</button>
         </div>
       </div>
@@ -1603,6 +1622,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         />
       );
     }
+    if (screen === "calendar") {
+      return (
+        <CalendarTool
+          onBack={this.returnToRoleOrHome}
+          backLabel={backLabel}
+        />
+      );
+    }
     if (screen === "upload") return this.renderUpload();
     if (screen === "review") return this.renderReview();
     if (screen === "settings") return this.renderSettings();
@@ -1615,7 +1642,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     return (
       <div className="appFrame">
         <header className="appHeader">
-          <button className="brand" type="button" onClick={this.goHome} title="Torna a tutti i ruoli">
+          <button className="brand" type="button" onClick={this.goHome} title="Torna a tutte le funzioni">
             <span className={"brandIcon" + (isBeta ? " beta" : "")}><Icon name="handshake" size={22}/></span>
             <span className="brandText">
               <strong>Assistente<span> PA</span>{isBeta && <em className="brandBeta">BETA</em>}</strong>

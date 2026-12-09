@@ -425,7 +425,7 @@ export function TrasparenzaWorkspace({
     <div className="roleWorkspace">
       <div className="roleHeader">
         <div>
-          <div className="eyebrow">RUOLO UFFICIO / AMMINISTRAZIONE TRASPARENTE · D.LGS. 33/2013</div>
+          <div className="eyebrow">FUNZIONE UFFICIO / AMMINISTRAZIONE TRASPARENTE · D.LGS. 33/2013</div>
           <h1>Assistente Trasparenza PA</h1>
           <p>
             Carica un atto o documento PDF: il sistema verifica subito se è in <strong>PDF/A</strong>, se contiene{" "}
@@ -438,7 +438,7 @@ export function TrasparenzaWorkspace({
             📄 Base normativa (.md){mdCustomized ? " · Modificata" : ""}
           </button>
           <button type="button" className="btn light small" onClick={onBackHome}>
-            ← Cambia ruolo
+            ← Cambia funzione
           </button>
         </div>
       </div>

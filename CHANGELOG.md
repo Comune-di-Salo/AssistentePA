@@ -5,6 +5,17 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.1] - 2026-12-09
+### Rinomina «Funzioni» e nuovo strumento Calendario condiviso SharePoint (DOCX, Excel, PDF)
+- **Sezione «Funzioni» al posto di «Ruoli»**: rinominata in tutta l'interfaccia (barra laterale, Home, ricerca, Impostazioni e Guida rapida) la sezione dedicata alle aree operative dell'ufficio (**Trasparenza**, **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre**, **Manifestazioni**).
+- **Nuovo strumento «Calendario» nella sezione STRUMENTI**:
+  - **Architettura sicura a cartella unica SharePoint/OneDrive**: ogni utente autorizzato seleziona sul PC la cartella SharePoint del proprio gruppo Microsoft 365. L'app crea automaticamente la sottocartella tecnica `_dati_calendario/` con **1 file JSON per singolo evento** (anti-conflitto OneDrive) e il catalogo spazi/colori `spazi.json`, rilevando automaticamente eventuali permessi in **sola lettura**. Nessun dato del calendario viene salvato nell'app o su GitHub.
+  - **Gestione completa e controllo conflitti**: vista **Calendario mensile** (con spostamento drag & drop tra giorni), vista **Tabella mese** (4 colonne con colonna destra `ANC / Servizi`) e vista **Elenco**, supporto eventi multi-giorno e ricorrenti settimanali, piano B pioggia, codici colore per sala, stato `Da confermare` in rosso e rilevamento automatico delle sovrapposizioni sugli spazi interni.
+  - **Export sempre aggiornati su SharePoint e download diretto**: aggiornamento automatico o su richiesta di **DOCX** (con copertina e stemma Città di Salò, badge bozza interna, colori sale e colonna ANC), **Excel (.xlsx)** (con filtri automatici e foglio Riepilogo) e **PDF** (sia bozza interna ufficio sia versione pubblica pulita).
+  - **Popolamento iniziale da PDF / DOCX**: importatore integrato con anteprima e deduplica per caricare gli eventi esistenti dal calendario 2026–2027 direttamente nella cartella SharePoint del proprio gruppo.
+
+---
+
 ## [0.14.2] - 2026-12-09
 ### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
 - **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.

@@ -348,6 +348,39 @@ function registerIpc() {
     }
     return false;
   });
+
+  ipcMain.handle('pdfsuite:select-folder', async (_event, defaultPath) => {
+    try {
+      const opts = {
+        title: 'Seleziona la cartella SharePoint del Calendario',
+        properties: ['openDirectory', 'createDirectory'],
+      };
+      const candidate = String(defaultPath || '').trim();
+      if (candidate && fs.existsSync(candidate)) {
+        opts.defaultPath = candidate;
+      }
+      const res = await dialog.showOpenDialog(win, opts);
+      if (res.canceled || !res.filePaths || !res.filePaths.length) {
+        return { cancelled: true, path: '' };
+      }
+      return { cancelled: false, path: res.filePaths[0] };
+    } catch (err) {
+      return { cancelled: true, path: '', error: String(err && err.message ? err.message : err) };
+    }
+  });
+
+  ipcMain.handle('pdfsuite:open-folder', async (_event, targetPath) => {
+    try {
+      const p = String(targetPath || '').trim();
+      if (p && fs.existsSync(p) && fs.statSync(p).isDirectory()) {
+        await shell.openPath(p);
+        return true;
+      }
+    } catch (_) {
+      // ignora
+    }
+    return false;
+  });
 }
 
 async function launch() {

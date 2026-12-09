@@ -165,3 +165,97 @@ export type TrasparenzaSession = {
   multimodal: string[];
   chat: TrasparenzaChatMessage[];
 };
+
+export type CalendarCategory =
+  | "evento"
+  | "manifestazione"
+  | "matrimonio"
+  | "istituzionale"
+  | "chiusura"
+  | "festivita";
+
+export type CalendarDomain =
+  | "manifestazioni"
+  | "spazi"
+  | "palestre"
+  | "istituzionale";
+
+export type CalendarStatus = "confermato" | "da_confermare" | "annullato";
+
+export type CalendarSpace = {
+  id: string;
+  name: string;
+  color: string;
+  textColor: string;
+  domain: CalendarDomain;
+  checkConflicts: boolean;
+};
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  description: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  openingTime: string;
+  space: string;
+  spaceColor: string;
+  backupSpace: string;
+  category: CalendarCategory;
+  domain: CalendarDomain;
+  status: CalendarStatus;
+  organizer: string;
+  serviceNote: string;
+  internalNotes: string;
+  updatedAt: string;
+};
+
+export type CalendarConflict = {
+  date: string;
+  space: string;
+  severity: "conflict" | "warning";
+  eventIds: string[];
+  titles: string[];
+  message: string;
+};
+
+export type CalendarExportFile = {
+  format: "docx" | "xlsx" | "pdf";
+  filename: string;
+  path: string;
+  exists: boolean;
+  size: number;
+  updatedAt: string;
+};
+
+export type CalendarConfig = {
+  rootDir: string;
+  filePrefix: string;
+  autoExport: boolean;
+  docTitle: string;
+  docSubtitle: string;
+  docBanner: string;
+  entityName: string;
+};
+
+export type CalendarStateResponse = {
+  configured: boolean;
+  exists: boolean;
+  writable: boolean;
+  config: CalendarConfig;
+  dataDir: string;
+  events: CalendarEvent[];
+  spaces: CalendarSpace[];
+  meta: {
+    entityName: string;
+    title: string;
+    subtitle: string;
+    banner: string;
+    lastUpdated: string;
+    lastExported: string;
+  };
+  conflicts: CalendarConflict[];
+  exportFiles: CalendarExportFile[];
+};

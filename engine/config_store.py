@@ -305,6 +305,13 @@ def _default_config() -> dict:
         "ocr_preset": "balanced",
         "ocr_redact_seals": False,
         "pii_excluded_tags": [],
+        "calendar_root_dir": "",
+        "calendar_file_prefix": "Calendario_Eventi",
+        "calendar_auto_export": True,
+        "calendar_doc_title": "CALENDARIO EVENTI",
+        "calendar_doc_subtitle": "",
+        "calendar_doc_banner": "BOZZA INTERNA UFFICIO – non divulgare",
+        "calendar_entity_name": "Città di Salò",
     }
 
 
@@ -515,6 +522,23 @@ def save_config(patch: dict) -> dict:
             cfg["ocr_redact_seals"] = bool(patch["ocr_redact_seals"])
         if "pii_excluded_tags" in patch and isinstance(patch["pii_excluded_tags"], list):
             cfg["pii_excluded_tags"] = [str(t).strip().upper() for t in patch["pii_excluded_tags"] if str(t).strip()]
+
+        # 6. Impostazioni Calendario condiviso (cartella locale SharePoint/OneDrive)
+        if "calendar_root_dir" in patch:
+            cfg["calendar_root_dir"] = str(patch["calendar_root_dir"] or "").strip()
+        if "calendar_file_prefix" in patch:
+            raw_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(patch["calendar_file_prefix"] or "").strip()).strip(" .")
+            cfg["calendar_file_prefix"] = raw_prefix[:80] or "Calendario_Eventi"
+        if "calendar_auto_export" in patch:
+            cfg["calendar_auto_export"] = bool(patch["calendar_auto_export"])
+        if "calendar_doc_title" in patch:
+            cfg["calendar_doc_title"] = str(patch["calendar_doc_title"] or "").strip()[:120] or "CALENDARIO EVENTI"
+        if "calendar_doc_subtitle" in patch:
+            cfg["calendar_doc_subtitle"] = str(patch["calendar_doc_subtitle"] or "").strip()[:80]
+        if "calendar_doc_banner" in patch:
+            cfg["calendar_doc_banner"] = str(patch["calendar_doc_banner"] or "").strip()[:160]
+        if "calendar_entity_name" in patch:
+            cfg["calendar_entity_name"] = str(patch["calendar_entity_name"] or "").strip()[:120] or "Città di Salò"
 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")

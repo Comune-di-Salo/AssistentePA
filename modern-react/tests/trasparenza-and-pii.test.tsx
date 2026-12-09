@@ -11,22 +11,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ruoli ufficio e barra laterale a 2 sezioni", () => {
-  it("mostra 2 sezioni (Ruoli e Strumenti) nella barra laterale e permette di navigare tra tutti i 5 ruoli", () => {
+describe("funzioni ufficio e barra laterale a 2 sezioni", () => {
+  it("mostra 2 sezioni (Funzioni e Strumenti) nella barra laterale e permette di navigare tra le 5 funzioni e gli strumenti", () => {
     render(<PDFSuiteApp/>);
     const rail = screen.getByLabelText("Barra degli strumenti laterale");
-    const rolesSection = screen.getByRole("region", {name: "Sezione Ruoli"});
+    const functionsSection = screen.getByRole("region", {name: "Sezione Funzioni"});
     const toolsSection = screen.getByRole("region", {name: "Sezione Strumenti"});
 
     expect(rail.textContent).not.toContain("CONVERTI E PROTEGGI");
     expect(rail.textContent).not.toContain("DIVIDI DOCUMENTI");
     expect(rail.textContent).not.toContain("Tutti i ruoli");
+    expect(functionsSection.textContent).toContain("FUNZIONI");
 
-    expect(rolesSection.textContent).toContain("Trasparenza");
-    expect(rolesSection.textContent).toContain("Affidamenti < 5k");
-    expect(rolesSection.textContent).toContain("Gestione spazi");
-    expect(rolesSection.textContent).toContain("Gestione palestre");
-    expect(rolesSection.textContent).toContain("Manifestazioni");
+    expect(functionsSection.textContent).toContain("Trasparenza");
+    expect(functionsSection.textContent).toContain("Affidamenti < 5k");
+    expect(functionsSection.textContent).toContain("Gestione spazi");
+    expect(functionsSection.textContent).toContain("Gestione palestre");
+    expect(functionsSection.textContent).toContain("Manifestazioni");
 
     expect(toolsSection.textContent).toContain("Converti in PDF/A");
     expect(toolsSection.textContent).toContain("Oscura dati");
@@ -34,34 +35,40 @@ describe("ruoli ufficio e barra laterale a 2 sezioni", () => {
     expect(toolsSection.textContent).toContain("Separa pagoPA");
     expect(toolsSection.textContent).toContain("Dividi per pagine");
     expect(toolsSection.textContent).toContain("QR Code Generator");
-    expect(rolesSection.textContent).not.toContain("QR Code Generator");
+    expect(toolsSection.textContent).toContain("Calendario");
+    expect(functionsSection.textContent).not.toContain("QR Code Generator");
+    expect(functionsSection.textContent).not.toContain("Calendario");
 
-    // Entra nei ruoli in sviluppo (tutti tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
+    // Entra nelle funzioni in sviluppo (tutte tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
     fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*In sviluppo/i}));
     expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
-    expect(screen.getByRole("status", {name: /Affidamenti diretti < 5k in sviluppo e attualmente bloccato/i})).not.toBeNull();
-    expect(screen.getByText(/Funzione in sviluppo — ruolo attualmente bloccato/i)).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Funzione Affidamenti diretti < 5k in sviluppo e attualmente bloccata/i})).not.toBeNull();
+    expect(screen.getByText(/Funzione in sviluppo — attualmente bloccata/i)).not.toBeNull();
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
     expect(rail.textContent).toContain("FUNZIONE ATTIVA");
     expect(rail.textContent).not.toContain("Tutti i ruoli");
 
-    // Passaggio diretto agli altri ruoli in sviluppo dalla sezione RUOLI della barra laterale
+    // Passaggio diretto alle altre funzioni in sviluppo dalla sezione FUNZIONI della barra laterale
     fireEvent.click(screen.getByTitle("Gestione spazi"));
     expect(screen.getByRole("heading", {level: 1, name: "Gestione spazi"})).not.toBeNull();
-    expect(screen.getByRole("status", {name: /Gestione spazi in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Funzione Gestione spazi in sviluppo e attualmente bloccata/i})).not.toBeNull();
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
     fireEvent.click(screen.getByTitle("Gestione palestre"));
     expect(screen.getByRole("heading", {level: 1, name: "Gestione palestre"})).not.toBeNull();
-    expect(screen.getByRole("status", {name: /Gestione palestre in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Funzione Gestione palestre in sviluppo e attualmente bloccata/i})).not.toBeNull();
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
     fireEvent.click(screen.getByTitle("Manifestazioni"));
     expect(screen.getByRole("heading", {level: 1, name: "Manifestazioni"})).not.toBeNull();
-    expect(screen.getByRole("status", {name: /Manifestazioni in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Funzione Manifestazioni in sviluppo e attualmente bloccata/i})).not.toBeNull();
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
-    // Passaggio diretto a Trasparenza dalla barra laterale (unico ruolo attivo)
+    // Apertura dello strumento Calendario dalla sezione STRUMENTI
+    fireEvent.click(screen.getByTitle("Calendario"));
+    expect(screen.getByRole("heading", {level: 1, name: "Calendario"})).not.toBeNull();
+
+    // Passaggio diretto a Trasparenza dalla barra laterale (unica funzione attiva)
     fireEvent.click(screen.getByTitle("Trasparenza"));
     expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
   });

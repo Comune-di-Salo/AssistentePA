@@ -10,34 +10,34 @@ type RoleTemplate = {
 
 const ROLE_TEMPLATES: Record<Exclude<OfficeRole, "trasparenza">, RoleTemplate> = {
   affidamenti5k: {
-    eyebrow: "RUOLO UFFICIO / CONTRATTI PUBBLICI · ART. 50 C. 1 LETT. B D.LGS. 36/2023",
+    eyebrow: "FUNZIONE UFFICIO / CONTRATTI PUBBLICI · ART. 50 C. 1 LETT. B D.LGS. 36/2023",
     title: "Affidamenti diretti < 5k",
     description:
-      "Area dedicata alla gestione operativa degli affidamenti diretti sotto i 5.000 €. Le funzioni specifiche di questo ruolo sono attualmente in fase di sviluppo.",
+      "Area dedicata alla gestione operativa degli affidamenti diretti sotto i 5.000 €. Questa funzione è attualmente in fase di sviluppo.",
     bannerNote:
       "Le funzionalità dedicate agli affidamenti diretti sotto i 5.000 € sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
   },
   spazi: {
-    eyebrow: "RUOLO UFFICIO / PATRIMONIO E CONCESSIONI",
+    eyebrow: "FUNZIONE UFFICIO / PATRIMONIO E CONCESSIONI",
     title: "Gestione spazi",
     description:
-      "Area dedicata alla gestione documentale di sale civiche, locali comunali e concessioni di spazi. Le funzioni specifiche di questo ruolo sono attualmente in fase di sviluppo.",
+      "Area dedicata alla gestione documentale di sale civiche, locali comunali e concessioni di spazi. Questa funzione è attualmente in fase di sviluppo.",
     bannerNote:
       "Le funzionalità dedicate alla gestione degli spazi sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
   },
   palestre: {
-    eyebrow: "RUOLO UFFICIO / IMPIANTI SPORTIVI",
+    eyebrow: "FUNZIONE UFFICIO / IMPIANTI SPORTIVI",
     title: "Gestione palestre",
     description:
-      "Area dedicata a concessioni, calendari e documentazione di palestre e impianti sportivi. Le funzioni specifiche di questo ruolo sono attualmente in fase di sviluppo.",
+      "Area dedicata a concessioni, calendari e documentazione di palestre e impianti sportivi. Questa funzione è attualmente in fase di sviluppo.",
     bannerNote:
       "Le funzionalità dedicate alla gestione delle palestre sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
   },
   manifestazioni: {
-    eyebrow: "RUOLO UFFICIO / EVENTI E CULTURA",
+    eyebrow: "FUNZIONE UFFICIO / EVENTI E CULTURA",
     title: "Manifestazioni",
     description:
-      "Area dedicata a pratiche, patrocini, autorizzazioni e fascicoli relativi a eventi e manifestazioni. Le funzioni specifiche di questo ruolo sono attualmente in fase di sviluppo.",
+      "Area dedicata a pratiche, patrocini, autorizzazioni e fascicoli relativi a eventi e manifestazioni. Questa funzione è attualmente in fase di sviluppo.",
     bannerNote:
       "Le funzionalità dedicate alle manifestazioni sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
   },
@@ -72,7 +72,7 @@ export function AffidamentiWorkspace({
       <section
         className="roleLockedBanner"
         role="status"
-        aria-label={`Ruolo ${tpl.title} in sviluppo e attualmente bloccato`}
+        aria-label={`Funzione ${tpl.title} in sviluppo e attualmente bloccata`}
       >
         <div className="roleLockedIcon" aria-hidden="true">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -81,7 +81,7 @@ export function AffidamentiWorkspace({
         </div>
         <div className="roleLockedBody">
           <span className="roleLockedPill">IN SVILUPPO · BLOCCATO</span>
-          <h2>Funzione in sviluppo — ruolo attualmente bloccato</h2>
+          <h2>Funzione in sviluppo — attualmente bloccata</h2>
           <p>{tpl.bannerNote}</p>
           <p className="roleLockedHint">
             L'area sarà attivata nei prossimi aggiornamenti. Nel frattempo puoi utilizzare la funzione attiva{" "}
