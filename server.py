@@ -638,6 +638,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/calendar/events/clear":
                 self.request_json()
+                if APP_CHANNEL != "beta":
+                    raise PermissionError("La cancellazione massiva di tutti gli eventi è disponibile solo nella versione Beta.")
                 cfg = calendar_tools.get_calendar_config()
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")

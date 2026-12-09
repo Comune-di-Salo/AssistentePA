@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.3] - 2026-12-09
+### Pulsante rapido «Elimina tutti gli eventi (BETA)» nel Calendario
+- **Cancellazione massiva solo in Beta**: aggiunto nella barra superiore del Calendario il pulsante rosso **«🗑 Elimina tutti gli eventi (BETA)»** (con conferma e aggiornamento immediato dei file SharePoint) per azzerare il calendario in un solo clic durante i test. La funzione è disattivata e nascosta sia nell'interfaccia sia nel backend nelle build del canale Stabile.
+
+---
+
 ## [0.15.0-beta.2] - 2026-12-09
 ### Calendario: sale Biblioteca e Centro Sociale dettagliate, ricerca spazio con «Altro» anti-doppione e pulizia doppioni
 - **Catalogo spazi aggiornato (con migrazione automatica)**:

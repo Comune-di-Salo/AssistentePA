@@ -560,9 +560,11 @@ async function apiJson(url: string, options?: RequestInit) {
 export function CalendarTool({
   onBack,
   backLabel = "← Home",
+  isBeta = false,
 }: {
   onBack: () => void;
   backLabel?: string;
+  isBeta?: boolean;
 }) {
   const now = React.useMemo(() => new Date(), []);
   const [calState, setCalState] = React.useState<CalendarStateResponse | null>(null);
@@ -1306,6 +1308,17 @@ export function CalendarTool({
               >
                 ⚙ Impostazioni
               </button>
+              {isBeta && (
+                <button
+                  type="button"
+                  className="btn danger small"
+                  disabled={!writable || busy || calState.events.length === 0}
+                  onClick={handleClearAllEvents}
+                  title="Solo versione Beta: elimina in un colpo solo tutti gli eventi dal calendario"
+                >
+                  🗑 Elimina tutti gli eventi (BETA)
+                </button>
+              )}
             </>
           )}
           <button type="button" className="btn light small" onClick={onBack}>
@@ -2579,9 +2592,11 @@ export function CalendarTool({
                         <button type="button" className="btn light small" disabled={busy} onClick={handleNormalizeAllTexts}>
                           ✨ Regolarizza testi esistenti
                         </button>
-                        <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
-                          Svuota calendario
-                        </button>
+                        {isBeta && (
+                          <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
+                            Svuota calendario (BETA)
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

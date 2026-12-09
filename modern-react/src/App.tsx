@@ -1627,6 +1627,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <CalendarTool
           onBack={this.returnToRoleOrHome}
           backLabel={backLabel}
+          isBeta={this.state.appInfo.channel === "beta"}
         />
       );
     }

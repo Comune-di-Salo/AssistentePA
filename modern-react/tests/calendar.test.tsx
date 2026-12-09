@@ -324,5 +324,59 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(capturedPayload.event.ancRequested).toBe(true);
     expect(capturedPayload.event.ancNotes).toBe("Apertura pista ore 14:30");
     expect(screen.getByRole("button", {name: /↓ File ANC \(PDF\)/i})).not.toBeNull();
+    // In canale stabile (isBeta=false) il pulsante Elimina tutti gli eventi NON deve comparire
+    expect(screen.queryByRole("button", {name: /Elimina tutti gli eventi \(BETA\)/i})).toBeNull();
+  });
+
+  it("mostra il pulsante Elimina tutti gli eventi solo in versione Beta", async () => {
+    const sampleEv = {
+      id: "evt_1",
+      title: "Evento test",
+      description: "",
+      startDate: "2026-12-10",
+      endDate: "2026-12-10",
+      startTime: "10:00",
+      endTime: "11:00",
+      openingTime: "",
+      space: "Sala Provveditori",
+      spaceColor: "#00e600",
+      backupSpace: "",
+      category: "evento",
+      domain: "spazi",
+      status: "confermato",
+      organizer: "",
+      serviceNote: "",
+      internalNotes: "",
+      updatedAt: "2026-12-09T16:00:00",
+    };
+    let cleared = false;
+    const makeState = () => ({
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+      dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+      events: cleared ? [] : [sampleEv],
+      spaces: SAMPLE_SPACES,
+      meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+    });
+
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/events/clear" && opts?.method === "POST") {
+        cleared = true;
+        return {ok: true, json: async () => ({removedCount: 1, exportResult: null, state: makeState()})};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}} isBeta/>);
+    const delAllBtn = await waitFor(() => screen.getByRole("button", {name: /Elimina tutti gli eventi \(BETA\)/i}));
+    fireEvent.click(delAllBtn);
+    await waitFor(() => expect(screen.getByText(/Calendario svuotato \(1 eventi rimossi\)/i)).not.toBeNull());
   });
 });
