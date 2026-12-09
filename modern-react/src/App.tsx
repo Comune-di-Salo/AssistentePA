@@ -7,6 +7,7 @@ import {PDFTools} from "./PDFTools";
 import type {PDFTool} from "./PDFTools";
 import {TrasparenzaWorkspace} from "./TrasparenzaWorkspace";
 import {AffidamentiWorkspace} from "./AffidamentiWorkspace";
+import {QRCodeTool} from "./QRCodeTool";
 import type {AiConfig, OfficeRole, PiiStatus, PiiSuggestResponse, TrasparenzaSession, UploadMeta} from "./types";
 import pkg from "../package.json";
 
@@ -24,7 +25,7 @@ type Group = {
   cf: string;
 };
 type Mode = "moduli" | "pagopa" | "manuale";
-type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools";
+type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools" | "qr";
 
 const ROLE_LABELS: Record<OfficeRole, string> = {
   trasparenza: "Trasparenza",
@@ -67,6 +68,7 @@ const glyphs: Record<string, string> = {
   building: "M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16 M9 21v-4h6v4 M8 8h2 M14 8h2 M8 12h2 M14 12h2",
   activity: "M4 12h3l2.5-6 4 12 2.5-6H20",
   calendar: "M4 6h16v14H4z M8 3v4 M16 3v4 M4 10h16 M9 15h6",
+  qrcode: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M6 6h1v1H6z M17 6h1v1h-1z M6 17h1v1H6z M14 14h3v3h-3z M18 18h3v3h-3z M14 20h2 M20 14h1v2",
 };
 function Icon({name, size = 18}: {name: string; size?: number}) {
   return (
@@ -395,6 +397,18 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       version: prev.version + 1,
     }));
 
+  openQrTool = () =>
+    this.setState(prev => ({
+      ...seedState,
+      activeRole: prev.activeRole,
+      trasparenzaSession: prev.trasparenzaSession,
+      appInfo: prev.appInfo,
+      updateState: prev.updateState,
+      updateDismissed: prev.updateDismissed,
+      screen: "qr",
+      version: prev.version + 1,
+    }));
+
   updateTrasparenzaSession = (updater: TrasparenzaSession | ((prev: TrasparenzaSession) => TrasparenzaSession)) => {
     this.setState(prev => ({
       trasparenzaSession: typeof updater === "function" ? updater(prev.trasparenzaSession) : updater,
@@ -573,6 +587,9 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <button type="button" className={["upload", "review"].includes(screen) && mode === "manuale" ? "active" : ""} title="Dividi per pagine" onClick={() => this.switchMode("manuale")}>
             <Icon name="scissors" size={17}/><span>Dividi per pagine</span>
           </button>
+          <button type="button" className={screen === "qr" ? "active" : ""} title="QR Code Generator" onClick={this.openQrTool}>
+            <Icon name="qrcode" size={17}/><span>QR Code Generator</span>
+          </button>
         </div>
 
         <div className="railBottom">
@@ -646,6 +663,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       {id: "moduli", icon: "files", name: "Dividi moduli", desc: "Riconosce e separa automaticamente i moduli amministrativi.", category: "DOCUMENTI", color: "mint", action: () => this.switchMode("moduli")},
       {id: "pagopa", icon: "users", name: "Separa pagoPA", desc: "Divide gli avvisi per destinatario e li rinomina per te.", category: "AVVISI", color: "lilac", action: () => this.switchMode("pagopa")},
       {id: "manuale", icon: "scissors", name: "Dividi per pagine", desc: "Scegli gli intervalli e crea PDF separati da un unico file.", category: "ORGANIZZA", color: "amber", action: () => this.switchMode("manuale")},
+      {id: "qr", icon: "qrcode", name: "QR Code Generator", desc: "Genera QR Code ad alta correzione (H) con logo circolare opzionale e salvataggio PNG.", category: "UTILITÀ", color: "teal", action: this.openQrTool},
     ];
     const query = this.state.search.trim().toLocaleLowerCase("it");
     const filteredRoles = roles.filter(r => (r.name + " " + r.desc + " " + r.badge + " " + r.features.join(" ")).toLocaleLowerCase("it").includes(query));
@@ -1048,8 +1066,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con la chiave API Gemini configurata in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
           <p>Apri «Oscura dati» (o clicca «Apri in Oscura dati» direttamente da Trasparenza). Premi «✨ Suggerisci oscuramenti» per far rilevare a Rizzo PII codici fiscali, IBAN, nomi, email, telefoni e dati sensibili (anche su scansioni se hai scaricato l'OCR locale). Puoi filtrare interi tag con i pulsanti in alto, cliccare su «×»/«+» direttamente sull'anteprima per togliere o riattivare singoli oscuramenti, oppure disegnare e ridimensionare nuovi riquadri a mano.</p>
-          <h2>Converti PDF/A e Divisione PDF</h2>
-          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, oppure «Dividi moduli», «Separa pagoPA» e «Dividi per pagine» per separare i fascicoli PDF.</p>
+          <h2>Converti PDF/A, Divisione PDF e QR Code Generator</h2>
+          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, «Dividi moduli», «Separa pagoPA» e «Dividi per pagine» per separare i fascicoli PDF, oppure «QR Code Generator» per generare QR Code ad alta correzione (H) con logo istituzionale o personalizzato e salvataggio PNG in locale.</p>
           <button className="btn light" onClick={this.returnToRoleOrHome}>Torna indietro</button>
         </div>
       </div>
@@ -1089,6 +1107,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           backLabel={backLabel}
           initialFile={this.state.redactHandoffFile}
           initialPii={this.state.redactHandoffPii}
+        />
+      );
+    }
+    if (screen === "qr") {
+      return (
+        <QRCodeTool
+          onBack={this.returnToRoleOrHome}
+          backLabel={backLabel}
         />
       );
     }

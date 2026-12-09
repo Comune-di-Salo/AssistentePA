@@ -130,8 +130,11 @@ jobs:
             'engine/pii_onnx.py',
             'engine/pii_ocr.py',
             'engine/pii_engine.py',
+            'engine/qr_tools.py',
+            'engine/assets/comune_salo_logo.png',
             'engine/docmd/__init__.py',
             'modern-react/src/PDFTools.tsx',
+            'modern-react/src/QRCodeTool.tsx',
             'modern-react/src/TrasparenzaWorkspace.tsx',
             'modern-react/src/AffidamentiWorkspace.tsx',
             'modern-react/src/MarkdownView.tsx',
@@ -146,6 +149,7 @@ jobs:
             'tests/test_document_tools.py',
             'tests/test_api_tools.py',
             'tests/test_pii_and_trasparenza.py',
+            'tests/test_qr_tools.py',
             'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
           )
           foreach ($file in $required) {
@@ -256,6 +260,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Test motore oscuramento e PDF/A falliti' }
           python tests/test_pii_and_trasparenza.py
           if ($LASTEXITCODE -ne 0) { throw 'Test Trasparenza PA e Rizzo PII falliti' }
+          python tests/test_qr_tools.py
+          if ($LASTEXITCODE -ne 0) { throw 'Test QR Code Generator falliti' }
 
       - name: 11 - Genera e verifica il backend Python EXE
         if: steps.version.outputs.should_release == 'true'
@@ -275,6 +281,11 @@ jobs:
             '--hidden-import', 'pii_onnx',
             '--hidden-import', 'pii_ocr',
             '--hidden-import', 'pii_engine',
+            '--hidden-import', 'qr_tools',
+            '--hidden-import', 'qrcode',
+            '--hidden-import', 'PIL',
+            '--hidden-import', 'PIL.Image',
+            '--hidden-import', 'PIL.ImageDraw',
             '--hidden-import', 'docmd',
             '--hidden-import', 'docmd.pipeline',
             '--hidden-import', 'docmd.layout',

@@ -5,6 +5,20 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.13.0] - 2026-12-09
+### Allineamento Stabile: nuovo strumento integrato QR Code Generator
+- **QR Code Generator nella sezione STRUMENTI**: promosso in versione Stabile il generatore locale di QR Code (da `qr_generator`) nella barra laterale (**STRUMENTI**) e nella Home, non associato ad alcun ruolo.
+- **Funzionalità complete in locale**: generazione di QR Code ad alta correzione d'errore (**livello H**) da qualsiasi URL (con prefisso `https://` automatico), scelta del logo circolare centrale (**Nessun logo**, **Logo del Comune di Salò** precaricato oppure **Carica altro logo** `.png`/`.jpg`), regolazione dimensione QR (`300–1000 px`) e dimensione logo (`30–250 px`), rilevamento modifiche (*Riaggiorna anteprima*) e salvataggio diretto in PNG (`QR_<px>px.png`).
+
+---
+
+## [0.13.0-beta.1] - 2026-12-09
+### Nuovo strumento integrato: QR Code Generator
+- **QR Code Generator nella sezione STRUMENTI**: integrato il generatore di QR Code (da `qr_generator`) come strumento autonomo nella barra laterale (**STRUMENTI**) e nella Home, non associato a nessun ruolo.
+- **Funzionalità complete in locale**: generazione di QR Code ad alta correzione d'errore (**livello H**) da qualsiasi URL (con prefisso `https://` automatico), scelta del logo circolare centrale (**Nessun logo**, **Logo del Comune di Salò** precaricato oppure **Carica altro logo** `.png`/`.jpg`), regolazione dimensione QR (`300–1000 px`) e dimensione logo (`30–250 px`), rilevamento modifiche (*Riaggiorna anteprima*) e salvataggio diretto in PNG (`QR_<px>px.png`).
+
+---
+
 ## [0.12.0] - 2026-12-09
 ### Allineamento Stabile all'ultima Beta: Ruoli d'ufficio, Trasparenza PA, Rizzo PII e barra a 2 sezioni
 - **Architettura a ruoli e barra laterale compatta a 2 sezioni (`RUOLI` / `STRUMENTI`)**: nuova navigazione laterale sempre visibile con la sezione **RUOLI** (**Trasparenza** attiva; **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti con banner esplicito **IN SVILUPPO · BLOCCATO** al posto degli strumenti associati) e la sezione **STRUMENTI** (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).

@@ -212,6 +212,52 @@
 .roleLockedHint{font-size:12.5px !important;color:#7f5d2b !important;background:#ffffffc7;border:1px solid #f0dcad;border-radius:12px;padding:11px 14px}
 .roleLockedActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
 
+/* QR Code Generator integrato */
+.homeToolCard.teal .homeToolIcon{background:#e6f6f4;color:#0f766e}
+.qrWorkspace{display:grid;grid-template-columns:minmax(340px,.95fr) minmax(320px,1.05fr);gap:18px;align-items:start}
+.qrCard{background:#fff;border:1px solid #dce8e2;border-radius:18px;padding:22px 24px;box-shadow:0 5px 22px #163d3307;display:flex;flex-direction:column;gap:18px}
+.qrSection{display:flex;flex-direction:column;gap:7px}
+.qrFieldLabel{font-size:13px;font-weight:800;color:#1e3a32}
+.qrUrlInput{height:44px;border-radius:11px;border:1px solid #cfe0d7;padding:0 13px;font-size:13px;color:#1a332b;background:#fbfdfb;width:100%}
+.qrUrlInput:focus{border-color:#147b73;background:#fff}
+.qrFieldHint{font-size:11px;color:#738a81}
+.qrFieldHint code{background:#edf5f1;color:#12675a;padding:1px 5px;border-radius:5px;font-size:11px}
+.qrLogoBox{margin:0;padding:14px 16px;border:1px solid #dbe7e1;border-radius:14px;background:#f8fbf9;display:flex;flex-direction:column;gap:10px}
+.qrLogoBox legend{padding:0 7px;font-size:12px;font-weight:800;color:#214338}
+.qrRadioRow{display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:#254238;cursor:pointer}
+.qrRadioRow.disabled{opacity:.5;cursor:not-allowed}
+.qrRadioRow input[type=radio]{width:16px;height:16px;accent-color:#147b73;margin:0}
+.qrMiniLogo{width:22px;height:22px;border-radius:50%;object-fit:cover;border:1px solid #d5e4dc;background:#fff}
+.qrUploadRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.qrLogoStatus{font-size:11.5px;color:#5c766d;padding-top:4px;border-top:1px dashed #dce7e1}
+.qrSlidersGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.qrSliderBlock{display:flex;flex-direction:column;gap:7px;padding:13px 14px;border-radius:13px;border:1px solid #e1ebe6;background:#fbfdfc}
+.qrSliderTop{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#213e34}
+.qrSliderTop b{color:#127b70;font-weight:900}
+.qrSliderBlock input[type=range]{width:100%;accent-color:#147b73;cursor:pointer}
+.qrSliderBlock small{font-size:10px;color:#82978f}
+.qrErrorBox{padding:11px 13px;border-radius:11px;background:#fff1ef;border:1px solid #f0cbc7;color:#9b2f27;font-size:12px;font-weight:700;line-height:1.5}
+.qrGenerateRow{display:flex;align-items:center;gap:10px}
+.qrGenerateRow .btn{width:100%}
+.qrDirtyBtn{background:#b42318 !important;color:#fff !important;border-color:#912018 !important;box-shadow:0 5px 14px #b4231826}
+.qrDirtyBtn:hover:not(:disabled){background:#912018 !important}
+.qrPreviewPanel{min-height:460px}
+.qrPreviewHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid #e7efea;padding-bottom:12px}
+.qrPreviewHead h2{font-size:19px;color:#1e3a32}
+.qrPreviewHead p{font-size:11.5px;color:#6c847b;margin-top:4px}
+.qrStateBadge{font-size:10px;font-weight:900;letter-spacing:.7px;text-transform:uppercase;padding:4px 10px;border-radius:99px;background:#e6f6ef;color:#11725d;border:1px solid #bce4d4;white-space:nowrap}
+.qrStateBadge.dirty{background:#fef3c7;color:#92400e;border-color:#f5d08a}
+.qrPreviewStage{flex:1;min-height:290px;border-radius:14px;border:1px dashed #cfe0d7;background:repeating-linear-gradient(45deg,#f5f8f7 0px,#f5f8f7 12px,#eef3f1 12px,#eef3f1 24px);display:grid;place-items:center;padding:22px}
+.qrPreviewStage img{max-width:min(100%,320px);max-height:320px;width:auto;height:auto;border-radius:10px;background:#fff;padding:8px;box-shadow:0 10px 26px #14382f1f}
+.qrPreviewEmpty{text-align:center;display:flex;flex-direction:column;gap:6px;max-width:300px;color:#688078}
+.qrPreviewEmpty strong{font-size:15px;color:#27443a}
+.qrPreviewEmpty span{font-size:12px;line-height:1.55}
+.qrEncodedUrl{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#5c756c;background:#f4f8f6;border:1px solid #e1ebe6;border-radius:10px;padding:8px 11px;overflow:hidden}
+.qrEncodedUrl span{flex-shrink:0;font-weight:800}
+.qrEncodedUrl code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#146d5f}
+.qrDownloadBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #e7efea;padding-top:14px}
+.qrDownloadBar small{font-size:11px;color:#748b83}
+
 @media(max-height:700px){
   .rail{padding:6px 8px !important;gap:5px !important}
   .railGroup{padding:5px 5px 4px;gap:1px}
@@ -226,5 +272,5 @@
   .railRoleHeader{display:none}
   .roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
 }
-@media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid{grid-template-columns:1fr}.roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
-@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}
+@media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid,.qrWorkspace{grid-template-columns:1fr}.roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
+@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.qrSlidersGrid{grid-template-columns:1fr}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}
