@@ -24,6 +24,12 @@ Il repository include un workflow GitHub Actions (`.github/workflows/release.yml
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
 
+## Novità v0.14.2 (Stabile) e v0.14.2-beta.1 (Beta) — Disinstallazione completa (chiavi API, impostazioni e modelli AI/OCR)
+
+La versione **Stabile (`main`, `v0.14.2`)** è ora completamente allineata alla **Beta (`dev`, `v0.14.2-beta.1`)**:
+
+- **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove sia la cartella del programma sia la cartella dati utente `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta`), eliminando quindi anche chiavi API salvate (`config.json`), prompt `.md` personalizzati, cache e modelli AI/OCR scaricati (senza toccare l'altro canale né i PDF dell'utente).
+
 ## Novità v0.14.1 (Stabile) e v0.14.1-beta.1 (Beta) — Download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
 
 La versione **Stabile (`main`, `v0.14.1`)** è ora completamente allineata alla **Beta (`dev`, `v0.14.1-beta.1`)**:
