@@ -87,7 +87,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
 
     await waitFor(() => expect(screen.getByText(/Modifica attiva/i)).not.toBeNull());
     expect(screen.getByRole("button", {name: "+ Nuovo evento"})).not.toBeNull();
-    expect(screen.getByRole("button", {name: /Aggiorna DOCX \/ Excel \/ PDF/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /Aggiorna i 5 file SharePoint/i})).not.toBeNull();
   });
 
   it("visualizza eventi, conflitti sale, vista Tabella mese e permette creazione e aggiornamento export SharePoint", async () => {
@@ -196,11 +196,16 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(tabs[2]).toContain("Elenco");
     expect(tabs[3]).toBe("Calendario");
 
-    // Passa alla vista Tabella mese e verifica evento di febbraio 2027 e colonna ANC
+    // Passa alla vista Tabella mese e verifica evento di febbraio 2027 e nuove 6 colonne
     fireEvent.click(screen.getByRole("tab", {name: "Tabella mese"}));
     await waitFor(() => expect(screen.getByText("Corso Tema Cinema")).not.toBeNull());
-    expect(screen.getByText("ANC / Servizi")).not.toBeNull();
-    expect(screen.getByText("ANC")).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: "Data"})).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: /Orario/i})).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: /Evento, descrizione e luogo/i})).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: "Tag"})).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: "ANC"})).not.toBeNull();
+    expect(screen.getByRole("columnheader", {name: "Note"})).not.toBeNull();
+    expect(screen.getAllByText("ANC").length).toBeGreaterThanOrEqual(2);
 
     // Crea un nuovo evento testando il campo spazio con ricerca live + opzione Altro + avviso doppione
     fireEvent.click(screen.getByRole("button", {name: "+ Nuovo evento"}));
@@ -226,8 +231,8 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByText(/aggiunto al calendario/i)).not.toBeNull());
 
-    // Forza aggiornamento 3 file SharePoint
-    fireEvent.click(screen.getByRole("button", {name: /Aggiorna DOCX \/ Excel \/ PDF/i}));
+    // Forza aggiornamento 5 file SharePoint
+    fireEvent.click(screen.getByRole("button", {name: /Aggiorna i 5 file SharePoint/i}));
     await waitFor(() => expect(screen.getByText(/Aggiornati in SharePoint: Calendario_Eventi\.docx/i)).not.toBeNull());
   });
 

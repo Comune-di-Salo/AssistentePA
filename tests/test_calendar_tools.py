@@ -159,50 +159,64 @@ def test_exports_docx_xlsx_pdf_and_roundtrip_import():
 
             pub = calendar_tools.publish_exports(root)
             assert len(pub["locked"]) == 0
-            assert {
-                "Calendario_Salo.docx",
+            assert set(pub["written"]) == {
                 "Calendario_Salo.xlsx",
-                "Calendario_Salo.pdf",
+                "Calendario_Salo.docx",
+                "Calendario_Salo_uso_interno.pdf",
+                "Calendario_Salo_pubblico.pdf",
                 "Calendario_Salo_ANC.pdf",
-            }.issubset(set(pub["written"]))
+            }
 
             docx_path = root / "Calendario_Salo.docx"
             xlsx_path = root / "Calendario_Salo.xlsx"
-            pdf_path = root / "Calendario_Salo.pdf"
+            pdf_path = root / "Calendario_Salo_uso_interno.pdf"
+            pdf_pub_path = root / "Calendario_Salo_pubblico.pdf"
+            pdf_anc_path = root / "Calendario_Salo_ANC.pdf"
             assert docx_path.is_file() and docx_path.stat().st_size > 2000
             assert xlsx_path.is_file() and xlsx_path.stat().st_size > 2000
             assert pdf_path.is_file() and pdf_path.stat().st_size > 2000
+            assert pdf_pub_path.is_file() and pdf_pub_path.stat().st_size > 1500
+            assert pdf_anc_path.is_file() and pdf_anc_path.stat().st_size > 1500
 
-            # Verifica struttura DOCX valida e presenza logo + contenuti
+            # Verifica struttura DOCX valida (A4 orizzontale, 6 colonne, logo + contenuti)
             with zipfile.ZipFile(docx_path, "r") as zf:
                 names = set(zf.namelist())
                 assert "word/document.xml" in names
                 assert "word/media/comune_salo_logo.png" in names
                 xml_txt = zf.read("word/document.xml").decode("utf-8")
+                assert 'w:orient="landscape"' in xml_txt
                 assert "CALENDARIO EVENTI" in xml_txt
                 assert "BOZZA INTERNA UFFICIO" in xml_txt
+                assert "ORARIO (DALLE – ALLE)" in xml_txt
+                assert "EVENTO, DESCRIZIONE E LUOGO" in xml_txt
                 assert "Concerto Gospel" in xml_txt
                 assert "APERTURA ANC DA COMUNICARE" in xml_txt
 
-            # Verifica Excel con 2 fogli e dati corretti
+            # Verifica Excel con 2 fogli, ordine colonne richiesto e dati corretti
             wb = openpyxl.load_workbook(xlsx_path)
             assert wb.sheetnames == ["Calendario Eventi", "Riepilogo"]
             ws = wb["Calendario Eventi"]
             assert ws.max_row == 5  # 1 header + 4 eventi
             assert ws.auto_filter.ref is not None
+            hdr_vals = [ws.cell(row=1, column=i).value for i in range(1, 13)]
+            assert hdr_vals[:3] == ["Mese", "Giorno settimana", "Numero giorno"]
+            assert hdr_vals[5] == "Orario (dalle - alle)"
+            assert hdr_vals[7:10] == ["Evento", "Descrizione", "Luogo / Spazio"]
+            assert hdr_vals[11] == "Tag"
 
-            # Verifica PDF multipagina + testo
+            # Verifica PDF uso interno A4 orizzontale multipagina + testo
             with fitz.open(pdf_path) as doc:
                 assert doc.page_count >= 2
-                all_txt = "\n".join(p.get_text() for p in doc)
+                assert doc[0].rect.width > doc[0].rect.height
+                all_txt = " ".join("\n".join(p.get_text() for p in doc).split())
                 assert "CALENDARIO EVENTI" in all_txt
                 assert "Concerto Gospel" in all_txt
+                assert "ORARIO" in all_txt
 
-            # Verifica PDF pubblico esclude matrimoni, chiusure e bozze da confermare
-            state = calendar_tools.get_calendar_state()
-            pub_pdf = calendar_tools.build_pdf_bytes(state["events"], state["spaces"], state["meta"], public_mode=True)
-            with fitz.open(stream=pub_pdf, filetype="pdf") as pdoc:
-                pub_txt = "\n".join(p.get_text() for p in pdoc)
+            # Verifica PDF pubblico in SharePoint esclude matrimoni, chiusure e bozze da confermare
+            with fitz.open(pdf_pub_path) as pdoc:
+                assert pdoc[0].rect.width > pdoc[0].rect.height
+                pub_txt = " ".join("\n".join(p.get_text() for p in pdoc).split())
                 assert "Concerto Gospel" in pub_txt
                 assert "BOZZA INTERNA UFFICIO" not in pub_txt
                 assert "TEDx Salò" not in pub_txt
@@ -256,7 +270,9 @@ def test_locked_file_and_readonly_resilience():
                 assert len(pub["locked"]) == 1
                 assert pub["locked"][0]["format"] == "docx"
                 assert "Calendario_Eventi.xlsx" in pub["written"]
-                assert "Calendario_Eventi.pdf" in pub["written"]
+                assert "Calendario_Eventi_uso_interno.pdf" in pub["written"]
+                assert "Calendario_Eventi_pubblico.pdf" in pub["written"]
+                assert "Calendario_Eventi_ANC.pdf" in pub["written"]
 
             # Simulazione cartella in sola lettura
             with mock.patch.object(calendar_tools, "check_folder_writable", return_value=False):
@@ -414,8 +430,8 @@ def test_extended_events_schedule_holidays_conflicts_and_exports():
             wb = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
             ws = wb["Calendario Eventi"]
             assert ws.max_row == 4  # 1 header + 3 eventi (il prolungato è 1 riga sola!)
-            with fitz.open(root / "Calendario_Eventi.pdf") as doc:
-                txt = "\n".join(p.get_text() for p in doc)
+            with fitz.open(root / "Calendario_Eventi_uso_interno.pdf") as doc:
+                txt = " ".join("\n".join(p.get_text() for p in doc).split())
                 assert "EVENTI PROLUNGATI" in txt
                 assert "Sab 10:00–20:00" in txt
 

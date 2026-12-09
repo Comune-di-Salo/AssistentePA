@@ -399,34 +399,63 @@
 .calAncTag{font-size:9.5px;font-weight:900;padding:1px 5px;border-radius:5px;background:#1e3a8a;color:#fff}
 .calConflictTag{font-size:10px;font-weight:900;color:#b45309}
 .calDragHint{font-size:11px;color:#6b837a;padding:8px 12px;margin:0;background:#f8fbf9;border-top:1px solid #e6efea}
-.calTableWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;overflow:auto}
-.calMonthTable{width:100%;border-collapse:collapse;font-size:12.5px}
-.calMonthTable th{background:#f7ebd2;color:#1f2937;padding:9px 10px;text-align:left;border-bottom:1px solid #dfd3ba;font-size:12px}
-.calMonthTable td{border-bottom:1px solid #e6efea;border-right:1px solid #e6efea;padding:7px 9px;vertical-align:top}
+.calTableWrap{background:#fff;border:1px solid #c9dcd3;border-radius:16px;overflow:auto}
+.calMonthTable{width:100%;border-collapse:collapse;font-size:13.5px;color:#0f172a}
+.calMonthTable th{background:#1e3a8a;color:#fff;padding:10px 11px;text-align:left;border-bottom:1px solid #1e3a8a;font-size:12.5px;font-weight:800;letter-spacing:.3px}
+.calMonthTable tr.calTablePeriodRow th{background:#f7ebd2;color:#1e3a8a;font-size:14.5px;font-weight:900;letter-spacing:.4px;border-bottom:1px solid #dfd3ba}
+.calMonthTable td{border-bottom:1px solid #dce8e2;border-right:1px solid #e6efea;padding:9px 10px;vertical-align:top}
 .calMonthTable td:last-child{border-right:none}
+.calMonthTable tr.calEmptyDayRow td{padding:5px 10px;color:#64748b}
+.calMonthTable tr.calEventRow{cursor:pointer;transition:background .1s}
+.calMonthTable tr.calEventRow:hover td{background:#f3faf7}
 .calMonthTable tr.holiday td{background:#e5e7eb}
-.calMonthTable tr.sunday td{background:#fafafa}
+.calMonthTable tr.sunday td{background:#f8fafc}
+.calMonthTable tr.draftRow td{background:#fef2f2}
+.calMonthTable tr.draftRow .calEvTitleBig,.calMonthTable tr.draftRow .calTimeMain,.calMonthTable tr.draftRow .calTableEvSub{color:#b91c1c}
+.calMonthTable tr.cancelled td{opacity:.55;text-decoration:line-through}
 .calMonthTable tr.todayRow td{background:#eefaf6}
-.calMonthTable tr.calMonthDividerRow td{background:#f1f6f3;color:#274c3f;font-size:11px;font-weight:900;letter-spacing:.9px;padding:6px 10px}
-.calTodayPill{display:block;margin-top:2px;font-size:8.5px;font-weight:900;letter-spacing:.6px;background:#147b73;color:#fff;border-radius:4px;padding:1px 4px}
-.calMonthTable .colDay{width:46px;text-align:center}
-.calMonthTable .colWd{width:64px;font-weight:700;color:#526b62}
-.calMonthTable .colNotes{width:160px;font-weight:800;color:#1e3a8a}
-.calTableDayList{display:flex;flex-direction:column;gap:6px}
-.calTableEv{border:1px solid #e3ece7;background:#fbfdfc;border-radius:10px;padding:7px 10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px}
-.calTableEv:hover{border-color:#9bcab7;background:#fff}
-.calTableEv.draft{border-color:#f3b4b4;background:#fff5f5;color:#b91c1c}
-.calTableEv.cancelled{opacity:.55;text-decoration:line-through}
-.calTableEvHead{font-size:13px}
-.calTableEvSub{font-size:11.5px;color:#566f66;white-space:pre-line}
+.calMonthTable tr.calMonthDividerRow td{background:#e8f1ee;color:#1e3a8a;font-size:12.5px;font-weight:900;letter-spacing:.8px;padding:7px 11px}
+.calTodayPill{display:inline-block;margin-top:3px;font-size:9px;font-weight:900;letter-spacing:.6px;background:#147b73;color:#fff;border-radius:4px;padding:2px 5px}
+.calMonthTable .colDate{width:118px;min-width:108px}
+.calMonthTable .colTime{width:148px;min-width:130px}
+.calMonthTable .colEvents{min-width:290px}
+.calMonthTable .colTags{width:148px;min-width:128px}
+.calMonthTable .colAnc{width:158px;min-width:135px}
+.calMonthTable .colNotes{width:165px;min-width:140px}
+.calDateBlock{display:flex;flex-direction:column;gap:1px;line-height:1.15}
+.calDateMonth{font-size:10.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.4px}
+.calDateWd{font-size:12.5px;font-weight:700;color:#1e293b}
+.calDateNum{font-size:21px;font-weight:900;color:#0f172a;line-height:1.1}
+.calDateWd.sun,.calDateNum.sun,.calDateWdSm.sun,.calDateNumSm.sun{color:#b91c1c}
+.calDateCompact{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;font-size:12px}
+.calDateMonthSm{font-size:10px;font-weight:800;color:#64748b}
+.calDateWdSm{font-size:12px;color:#475569}
+.calDateNumSm{font-size:13.5px;font-weight:800;color:#334155}
+.calTimeMain{font-size:13.5px;font-weight:800;color:#0f172a;line-height:1.3}
+.calTimeOpen{font-size:12px;color:#334155;margin-top:3px}
+.calEvCell{display:flex;flex-direction:column;gap:4px}
+.calTableEvHead{font-size:14.5px;line-height:1.3;color:#0f172a}
+.calEvTitleBig{font-size:15px;font-weight:800;color:#0f172a}
+.calEvSpanLine{font-size:12px;font-weight:700;color:#1e4e79}
+.calTableEvSub{font-size:13px;color:#1e293b;white-space:pre-line;line-height:1.4}
+.calTableEvOrg{font-size:12.5px;font-style:italic;color:#334155}
+.calTableEvPlaceRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
+.calSpacePillBig{font-size:12.5px;font-weight:800;padding:3px 8px;border-radius:6px;display:inline-block}
 .calTableEvBadges{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
-.calSpanTag,.calBackupTag,.calCatTag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:6px;background:#edf3f0;color:#3d574e}
-.calWeddingBadge{font-size:10px;font-weight:900;padding:2px 6px;border-radius:6px;background:#cbd5e1;color:#111827}
-.calCloseBadge{font-size:10px;font-weight:900;padding:2px 6px;border-radius:6px;background:#dc2626;color:#fff}
-.calDraftBadge{font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;background:#fee2e2;color:#b91c1c}
-.calTableEmptyAdd{border:none;background:transparent;color:#7a948a;font-size:11.5px;cursor:pointer;padding:2px 0}
+.calTagCellList{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calSpanTag,.calBackupTag,.calCatTag{font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:#e2e8f0;color:#1e293b}
+.calCatTag{background:#dbeafe;color:#1e3a8a}
+.calHashTag{font-size:11.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#ccfbf1;color:#115e59}
+.calPrivTag{font-size:11.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#fee2e2;color:#991b1b}
+.calWeddingBadge{font-size:11px;font-weight:900;padding:2px 7px;border-radius:6px;background:#cbd5e1;color:#0f172a}
+.calCloseBadge{font-size:11px;font-weight:900;padding:2px 7px;border-radius:6px;background:#dc2626;color:#fff}
+.calDraftBadge{font-size:11px;font-weight:900;padding:3px 7px;border-radius:6px;background:#dc2626;color:#fff;display:inline-block}
+.calTableEmptyAdd{border:none;background:transparent;color:#64748b;font-size:12px;cursor:pointer;padding:2px 0}
 .calTableEmptyAdd:hover{color:#147b73}
-.calTableAnc{margin-bottom:6px;font-size:11.5px}
+.calAncCell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calTableAnc{font-size:13px;font-weight:800;color:#1e3a8a;line-height:1.35}
+.calNotesCell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calNoteBody{font-size:12.5px;color:#1e293b;line-height:1.35;white-space:pre-line}
 .calListWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;padding:14px}
 .calEmptyList{text-align:center;padding:34px 16px;color:#627b72}
 .calListGrid{display:flex;flex-direction:column;gap:8px}

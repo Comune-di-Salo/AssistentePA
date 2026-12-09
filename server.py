@@ -277,7 +277,8 @@ class Handler(SimpleHTTPRequestHandler):
                         if anc_mode
                         else calendar_tools.build_pdf_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
                     )
-                    self.respond(200, data_bytes, "application/pdf", f"{prefix}{suffix}.pdf")
+                    pdf_suffix = "_ANC" if anc_mode else ("_pubblico" if public_mode else "_uso_interno")
+                    self.respond(200, data_bytes, "application/pdf", f"{prefix}{pdf_suffix}.pdf")
                 else:
                     raise ValueError("Formato non valido (usa docx, xlsx oppure pdf).")
             except Exception as exc:
@@ -637,6 +638,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.respond(200, as_json({"cleanupResult": cleanup_res, "exportResult": export_res, "state": state}))
                 return
             if path == "/api/calendar/events/clear":
+                # BETA-ONLY: NON portare mai questa funzione di cancellazione massiva nel canale Stabile (main)!
                 self.request_json()
                 if APP_CHANNEL != "beta":
                     raise PermissionError("La cancellazione massiva di tutti gli eventi è disponibile solo nella versione Beta.")

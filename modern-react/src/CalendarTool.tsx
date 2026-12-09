@@ -25,7 +25,28 @@ const MONTHS_IT = [
   "Novembre",
   "Dicembre",
 ];
+const MONTHS_SHORT_IT = ["GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"];
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const WEEKDAYS_FULL = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
+
+const CATEGORY_SHORT_LABELS: Record<CalendarCategory, string> = {
+  evento: "Evento",
+  incontro: "Incontro",
+  corso: "Corso",
+  mostra: "Mostra",
+  assemblea: "Assemblea",
+  matrimonio: "Matrimonio",
+  condominiale: "Condominiale",
+  chiusura: "Logistica",
+  festivita: "Festività",
+};
+
+const NATURE_SHORT_LABELS: Record<CalendarNature, string> = {
+  comunale: "Comunale",
+  patrocinata: "Patrocinata",
+  terzi: "Terzi",
+  istituzionale: "Istituzionale",
+};
 
 const CATEGORY_LABELS: Record<CalendarCategory, string> = {
   evento: "Evento / Manifestazione",
@@ -726,7 +747,7 @@ export function CalendarTool({
       setSettingsOpen(false);
       setNotice(
         next.writable
-          ? `Cartella collegata. Dati JSON in _dati_calendario/ e 3 file export pronti in ${next.config.rootDir}.`
+          ? `Cartella collegata. Dati JSON in _dati_calendario/ e 5 file export pronti in ${next.config.rootDir}.`
           : "Cartella collegata in sola lettura (secondo i permessi SharePoint del tuo account)."
       );
     } catch (err: any) {
@@ -790,7 +811,14 @@ export function CalendarTool({
       }
       const blob = await res.blob();
       const prefix = calState?.config.filePrefix || "Calendario_Eventi";
-      const suffix = mode === "anc" ? "_ANC" : mode === "public" ? "_pubblico" : "";
+      const suffix =
+        mode === "anc"
+          ? "_ANC"
+          : mode === "public"
+            ? "_pubblico"
+            : format === "pdf"
+              ? "_uso_interno"
+              : "";
       const filename = `${prefix}${suffix}.${format}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1253,6 +1281,143 @@ export function CalendarTool({
   const writable = Boolean(calState?.writable);
   const hasDesktopBridge = Boolean((window as any).pdfSuiteDesktop?.selectFolder);
 
+  const renderEventTableRows = (
+    dayIso: string,
+    dayNum: number,
+    monthIdx: number,
+    yearNum: number,
+    wdFull: string,
+    isSunday: boolean,
+    isTodayRow: boolean,
+    dayEvents: CalendarEvent[]
+  ) => {
+    const monthShort = MONTHS_SHORT_IT[monthIdx] || "";
+    if (dayEvents.length === 0) {
+      return (
+        <tr key={`${dayIso}-empty`} className={["calEmptyDayRow", isSunday ? "sunday" : "", isTodayRow ? "todayRow" : ""].filter(Boolean).join(" ")}>
+          <td className="colDate">
+            <div className="calDateCompact">
+              <span className="calDateMonthSm">{monthShort} {yearNum}</span>
+              <span className={`calDateWdSm ${isSunday ? "sun" : ""}`}>{wdFull}</span>
+              <strong className={`calDateNumSm ${isSunday ? "sun" : ""}`}>{dayNum}</strong>
+              {isTodayRow && <span className="calTodayPill">OGGI</span>}
+            </div>
+          </td>
+          <td className="colTime" />
+          <td className="colEvents">
+            {writable && (
+              <button type="button" className="calTableEmptyAdd" onClick={() => openNewEvent(dayIso)}>
+                + Aggiungi evento
+              </button>
+            )}
+          </td>
+          <td className="colTags" />
+          <td className="colAnc" />
+          <td className="colNotes" />
+        </tr>
+      );
+    }
+
+    return dayEvents.map((ev, evIdx) => {
+      const isHoliday = ev.category === "festivita";
+      const isDraft = ev.status === "da_confermare";
+      const isCancelled = ev.status === "annullato";
+      const rowCls = [
+        "calEventRow",
+        isHoliday ? "holiday" : isDraft ? "draftRow" : isSunday ? "sunday" : "",
+        isTodayRow ? "todayRow" : "",
+        isCancelled ? "cancelled" : "",
+      ].filter(Boolean).join(" ");
+
+      const mainTime = ev.extended
+        ? (formatExtendedSchedule(ev.schedule) || "Continuativo")
+        : (ev.startTime && ev.endTime
+            ? `Dalle ${ev.startTime} alle ${ev.endTime}`
+            : ev.startTime
+              ? `Dalle ${ev.startTime}`
+              : (ev.category === "festivita" || ev.category === "mostra" ? "Tutto il giorno" : "—"));
+
+      const hasAnc = Boolean(ev.ancRequested || (ev.serviceNote && ev.serviceNote.toLowerCase().includes("anc")));
+      const ancDetail = (ev.ancNotes || (ev.serviceNote && ev.serviceNote.toUpperCase() !== "ANC" ? ev.serviceNote : "")).trim();
+      const extraNote = (ev.internalNotes || (!hasAnc ? ev.serviceNote : "") || "").trim();
+
+      return (
+        <tr key={`${ev.id}-${dayIso}-${evIdx}`} className={rowCls} onClick={() => openEditEvent(ev)}>
+          <td className="colDate">
+            <div className="calDateBlock">
+              <span className="calDateMonth">{monthShort} {yearNum}</span>
+              <span className={`calDateWd ${isSunday || isHoliday ? "sun" : ""}`}>{wdFull}</span>
+              <strong className={`calDateNum ${isSunday || isHoliday ? "sun" : ""}`}>{dayNum}</strong>
+              {isTodayRow && evIdx === 0 && <span className="calTodayPill">OGGI</span>}
+            </div>
+          </td>
+          <td className="colTime">
+            <div className="calTimeMain">{mainTime}</div>
+            {ev.openingTime && <div className="calTimeOpen">{ev.openingTime}</div>}
+          </td>
+          <td className="colEvents">
+            <div className="calEvCell">
+              <div className="calTableEvHead">
+                {ev.extended && ev.startDate === dayIso && <span className="calOpenBadge">▶ APERTURA</span>}{" "}
+                {ev.extended && ev.endDate === dayIso && ev.startDate !== dayIso && <span className="calCloseBadge">■ CHIUSURA</span>}{" "}
+                {ev.category === "matrimonio" && <span className="calWeddingBadge">MATRIMONIO</span>}{" "}
+                {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}{" "}
+                {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}{" "}
+                <strong className="calEvTitleBig">{ev.title}</strong>
+              </div>
+              {ev.startDate !== ev.endDate && (
+                <div className="calEvSpanLine">
+                  Dal {formatDateIt(ev.startDate)} al {formatDateIt(ev.endDate)}
+                </div>
+              )}
+              {ev.description && <div className="calTableEvSub">{ev.description}</div>}
+              {ev.organizer && <div className="calTableEvOrg">{ev.organizer}</div>}
+              {(ev.space || ev.backupSpace) && (
+                <div className="calTableEvPlaceRow">
+                  {ev.space && (
+                    <span
+                      className="calSpacePillBig"
+                      style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
+                    >
+                      {ev.space}
+                    </span>
+                  )}
+                  {ev.backupSpace && (
+                    <span className="calBackupTag">Pioggia: {ev.backupSpace}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          </td>
+          <td className="colTags">
+            <div className="calTagCellList">
+              <span className="calCatTag">{CATEGORY_SHORT_LABELS[ev.category] || ev.category}</span>
+              {ev.nature && <span className="calSpanTag">{NATURE_SHORT_LABELS[ev.nature] || ev.nature}</span>}
+              {ev.visibility === "privato" && <span className="calPrivTag">🔒 Privato</span>}
+              {(ev.tags || []).map(tag => (
+                <span key={tag} className="calHashTag">#{tag}</span>
+              ))}
+            </div>
+          </td>
+          <td className="colAnc">
+            {hasAnc && (
+              <div className="calAncCell">
+                <span className="calAncTag">ANC</span>
+                {ancDetail && <div className="calTableAnc">{ancDetail}</div>}
+              </div>
+            )}
+          </td>
+          <td className="colNotes">
+            <div className="calNotesCell">
+              {isDraft && <span className="calDraftBadge">DA CONFERMARE</span>}
+              {extraNote && <div className="calNoteBody">{extraNote}</div>}
+            </div>
+          </td>
+        </tr>
+      );
+    });
+  };
+
   return (
     <div className="roleWorkspace calWorkspace">
       <div className="roleHeader">
@@ -1260,8 +1425,9 @@ export function CalendarTool({
           <div className="eyebrow">STRUMENTO / CALENDARIO CONDIVISO SHAREPOINT</div>
           <h1>Calendario</h1>
           <p>
-            Gestisci eventi, sale e presidi ANC nella cartella SharePoint del tuo gruppo e mantieni sempre aggiornati{" "}
-            <strong>DOCX</strong>, <strong>Excel</strong> e <strong>PDF</strong>.
+            Gestisci eventi, sale e presidi ANC nella cartella SharePoint del tuo gruppo e mantieni sempre aggiornati i{" "}
+            <strong>5 file export</strong> (<strong>Excel</strong>, <strong>DOCX</strong>, <strong>PDF uso interno</strong>,{" "}
+            <strong>PDF pubblico</strong> e <strong>PDF ANC</strong>).
           </p>
         </div>
         <div className="roleHeaderActions">
@@ -1280,9 +1446,9 @@ export function CalendarTool({
                 className="btn light small"
                 disabled={!writable || busy}
                 onClick={handlePublishExports}
-                title="Rigenera subito DOCX, Excel e PDF nella cartella SharePoint"
+                title="Rigenera subito i 5 file (Excel, DOCX, PDF interno, PDF pubblico, PDF ANC) nella cartella SharePoint"
               >
-                ↻ Aggiorna DOCX / Excel / PDF
+                ↻ Aggiorna i 5 file SharePoint
               </button>
               <button
                 type="button"
@@ -1308,6 +1474,7 @@ export function CalendarTool({
               >
                 ⚙ Impostazioni
               </button>
+              {/* BETA-ONLY: NON portare mai l'opzione di cancellazione massiva nel canale Stabile (main)! */}
               {isBeta && (
                 <button
                   type="button"
@@ -1347,8 +1514,9 @@ export function CalendarTool({
             <h2>Collega la cartella SharePoint del tuo ufficio</h2>
             <p>
               Seleziona <strong>una sola cartella</strong> SharePoint sincronizzata sul tuo PC (con OneDrive).
-              L'app manterrà lì i 3 file sempre aggiornati (<code>{cfgPrefix}.docx</code>, <code>{cfgPrefix}.xlsx</code>,{" "}
-              <code>{cfgPrefix}.pdf</code>) e creerà automaticamente la sottocartella tecnica{" "}
+              L'app manterrà lì i <strong>5 file sempre aggiornati</strong> (<code>{cfgPrefix}.xlsx</code>,{" "}
+              <code>{cfgPrefix}.docx</code>, <code>{cfgPrefix}_uso_interno.pdf</code>,{" "}
+              <code>{cfgPrefix}_pubblico.pdf</code> e <code>{cfgPrefix}_ANC.pdf</code>) e creerà automaticamente la sottocartella tecnica{" "}
               <code>_dati_calendario/</code> con un file JSON per ogni evento (senza conflitti tra colleghi).
             </p>
           </div>
@@ -1633,94 +1801,42 @@ export function CalendarTool({
             <section className="calTableWrap" aria-label="Tabella prossimi 30 giorni">
               <table className="calMonthTable">
                 <thead>
-                  <tr>
-                    <th className="colDay">#</th>
-                    <th className="colWd">Giorno</th>
-                    <th className="colEvents">
+                  <tr className="calTablePeriodRow">
+                    <th colSpan={6}>
                       PROSSIMI 30 GIORNI ({formatDateIt(next30Days[0].iso)} – {formatDateIt(next30Days[next30Days.length - 1].iso)})
                     </th>
-                    <th className="colNotes">ANC / Servizi</th>
+                  </tr>
+                  <tr className="calTableColsRow">
+                    <th className="colDate">Data</th>
+                    <th className="colTime">Orario (dalle – alle)</th>
+                    <th className="colEvents">Evento, descrizione e luogo</th>
+                    <th className="colTags">Tag</th>
+                    <th className="colAnc">ANC</th>
+                    <th className="colNotes">Note</th>
                   </tr>
                 </thead>
                 <tbody>
                   {next30Days.map((item, idx) => {
                     const showMonthRow = idx === 0 || item.month !== next30Days[idx - 1].month;
                     const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, item.iso));
-                    const isHoliday = dayEvents.some(e => e.category === "festivita");
+                    const wdFull = WEEKDAYS_FULL[(item.dateObj.getDay() + 6) % 7];
                     return (
                       <React.Fragment key={item.iso}>
                         {showMonthRow && (
                           <tr className="calMonthDividerRow">
-                            <td colSpan={4}>{MONTHS_IT[item.month].toUpperCase()} {item.year}</td>
+                            <td colSpan={6}>{MONTHS_IT[item.month].toUpperCase()} {item.year}</td>
                           </tr>
                         )}
-                        <tr className={[isHoliday ? "holiday" : item.dateObj.getDay() === 0 ? "sunday" : "", item.isToday ? "todayRow" : ""].filter(Boolean).join(" ")}>
-                          <td className="colDay">
-                            <strong>{item.dayNum}</strong>
-                            {item.isToday && <span className="calTodayPill">OGGI</span>}
-                          </td>
-                          <td className="colWd">{item.wd.toUpperCase()}</td>
-                          <td className="colEvents">
-                            {dayEvents.length === 0 ? (
-                              writable && (
-                                <button type="button" className="calTableEmptyAdd" onClick={() => openNewEvent(item.iso)}>
-                                  + Aggiungi evento
-                                </button>
-                              )
-                            ) : (
-                              <div className="calTableDayList">
-                                {dayEvents.map(ev => (
-                                  <button
-                                    key={`${ev.id}-${item.iso}`}
-                                    type="button"
-                                    className={`calTableEv ${ev.status === "da_confermare" ? "draft" : ""} ${ev.status === "annullato" ? "cancelled" : ""}`}
-                                    onClick={() => openEditEvent(ev)}
-                                  >
-                                    <div className="calTableEvHead">
-                                      {ev.extended && ev.startDate === item.iso && <span className="calOpenBadge">▶ APERTURA</span>}{" "}
-                                      {ev.extended && ev.endDate === item.iso && ev.startDate !== item.iso && <span className="calCloseBadge">■ CHIUSURA</span>}{" "}
-                                      <strong>{ev.title}</strong>
-                                      {!ev.extended && formatEventTime(ev) && <span> · {formatEventTime(ev)}</span>}
-                                      {ev.extended && formatExtendedSchedule(ev.schedule) && <span> · {formatExtendedSchedule(ev.schedule)}</span>}
-                                      {ev.startDate !== ev.endDate && (
-                                        <span className="calSpanTag">
-                                          dal {formatDateIt(ev.startDate)} al {formatDateIt(ev.endDate)}
-                                        </span>
-                                      )}
-                                    </div>
-                                    {ev.openingTime && <div className="calTableEvSub">{ev.openingTime}</div>}
-                                    {ev.description && <div className="calTableEvSub">{ev.description}</div>}
-                                    <div className="calTableEvBadges">
-                                      {ev.category === "matrimonio" && <span className="calWeddingBadge">MATRIMONIO</span>}
-                                      {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}
-                                      {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}
-                                      {ev.visibility === "privato" && ev.category !== "matrimonio" && ev.category !== "condominiale" && (
-                                        <span className="calSpanTag">🔒 Privato</span>
-                                      )}
-                                      {ev.space && (
-                                        <span
-                                          className="calSpacePill"
-                                          style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                                        >
-                                          {ev.space}
-                                        </span>
-                                      )}
-                                      {ev.backupSpace && (
-                                        <span className="calBackupTag">Piano B pioggia: {ev.backupSpace}</span>
-                                      )}
-                                      {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
-                                    </div>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                          <td className="colNotes">
-                            {dayEvents.filter(e => e.serviceNote).map(e => (
-                              <div key={e.id} className="calTableAnc">{e.serviceNote}</div>
-                            ))}
-                          </td>
-                        </tr>
+                        {renderEventTableRows(
+                          item.iso,
+                          item.dayNum,
+                          item.month,
+                          item.year,
+                          wdFull,
+                          item.dateObj.getDay() === 0,
+                          item.isToday,
+                          dayEvents
+                        )}
                       </React.Fragment>
                     );
                   })}
@@ -1846,11 +1962,16 @@ export function CalendarTool({
             <section className="calTableWrap" aria-label={`Tabella mensile ${MONTHS_IT[cursorMonth]} ${cursorYear}`}>
               <table className="calMonthTable">
                 <thead>
-                  <tr>
-                    <th className="colDay">#</th>
-                    <th className="colWd">Giorno</th>
-                    <th className="colEvents">{MONTHS_IT[cursorMonth].toUpperCase()} {cursorYear}</th>
-                    <th className="colNotes">ANC / Servizi</th>
+                  <tr className="calTablePeriodRow">
+                    <th colSpan={6}>{MONTHS_IT[cursorMonth].toUpperCase()} {cursorYear}</th>
+                  </tr>
+                  <tr className="calTableColsRow">
+                    <th className="colDate">Data</th>
+                    <th className="colTime">Orario (dalle – alle)</th>
+                    <th className="colEvents">Evento, descrizione e luogo</th>
+                    <th className="colTags">Tag</th>
+                    <th className="colAnc">ANC</th>
+                    <th className="colNotes">Note</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1858,76 +1979,21 @@ export function CalendarTool({
                     const dayNum = i + 1;
                     const dObj = new Date(cursorYear, cursorMonth, dayNum);
                     const dIso = isoDate(cursorYear, cursorMonth, dayNum);
-                    const wd = WEEKDAYS_SHORT[(dObj.getDay() + 6) % 7];
+                    const wdFull = WEEKDAYS_FULL[(dObj.getDay() + 6) % 7];
                     const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, dIso));
-                    const isHoliday = dayEvents.some(e => e.category === "festivita");
                     return (
-                      <tr key={dIso} className={isHoliday ? "holiday" : dObj.getDay() === 0 ? "sunday" : ""}>
-                        <td className="colDay">
-                          <strong>{dayNum}</strong>
-                        </td>
-                        <td className="colWd">{wd.toUpperCase()}</td>
-                        <td className="colEvents">
-                          {dayEvents.length === 0 ? (
-                            writable && (
-                              <button type="button" className="calTableEmptyAdd" onClick={() => openNewEvent(dIso)}>
-                                + Aggiungi evento
-                              </button>
-                            )
-                          ) : (
-                            <div className="calTableDayList">
-                              {dayEvents.map(ev => (
-                                <button
-                                  key={`${ev.id}-${dIso}`}
-                                  type="button"
-                                  className={`calTableEv ${ev.status === "da_confermare" ? "draft" : ""} ${ev.status === "annullato" ? "cancelled" : ""}`}
-                                  onClick={() => openEditEvent(ev)}
-                                >
-                                  <div className="calTableEvHead">
-                                    {ev.extended && ev.startDate === dIso && <span className="calOpenBadge">▶ APERTURA</span>}{" "}
-                                    {ev.extended && ev.endDate === dIso && ev.startDate !== dIso && <span className="calCloseBadge">■ CHIUSURA</span>}{" "}
-                                    <strong>{ev.title}</strong>
-                                    {!ev.extended && formatEventTime(ev) && <span> · {formatEventTime(ev)}</span>}
-                                    {ev.extended && formatExtendedSchedule(ev.schedule) && <span> · {formatExtendedSchedule(ev.schedule)}</span>}
-                                    {ev.startDate !== ev.endDate && (
-                                      <span className="calSpanTag">
-                                        dal {formatDateIt(ev.startDate)} al {formatDateIt(ev.endDate)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {ev.openingTime && <div className="calTableEvSub">{ev.openingTime}</div>}
-                                  {ev.description && <div className="calTableEvSub">{ev.description}</div>}
-                                  <div className="calTableEvBadges">
-                                    {ev.category === "matrimonio" && <span className="calWeddingBadge">MATRIMONIO</span>}
-                                    {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}
-                                    {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}
-                                    {ev.visibility === "privato" && ev.category !== "matrimonio" && ev.category !== "condominiale" && (
-                                      <span className="calSpanTag">🔒 Privato</span>
-                                    )}
-                                    {ev.space && (
-                                      <span
-                                        className="calSpacePill"
-                                        style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                                      >
-                                        {ev.space}
-                                      </span>
-                                    )}
-                                    {ev.backupSpace && (
-                                      <span className="calBackupTag">Piano B pioggia: {ev.backupSpace}</span>
-                                    )}
-                                    {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="colNotes">
-                          {dayEvents.filter(e => e.serviceNote).map(e => (
-                            <div key={e.id} className="calTableAnc">{e.serviceNote}</div>
-                          ))}
-                        </td>
-                      </tr>
+                      <React.Fragment key={dIso}>
+                        {renderEventTableRows(
+                          dIso,
+                          dayNum,
+                          cursorMonth,
+                          cursorYear,
+                          wdFull,
+                          dObj.getDay() === 0,
+                          dIso === todayIso(),
+                          dayEvents
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -2580,7 +2646,7 @@ export function CalendarTool({
                 </label>
                 <label className="checkOption full">
                   <input type="checkbox" checked={cfgAutoExport} onChange={e => setCfgAutoExport(e.target.checked)}/>
-                  Aggiorna automaticamente DOCX, Excel e PDF in SharePoint dopo ogni modifica
+                  Aggiorna automaticamente i 5 file (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC) in SharePoint dopo ogni modifica
                 </label>
                 <div className="dialogActions calModalActions full">
                   <div className="calConflictRowBtns">

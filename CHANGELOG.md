@@ -5,6 +5,19 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.4] - 2026-12-09
+### Calendario: 5 file sempre aggiornati in SharePoint e nuova impaginazione orizzontale ad alta leggibilità
+- **Tutti e 5 i file sempre aggiornati nella cartella SharePoint**: ad ogni salvataggio o clic su **«↻ Aggiorna i 5 file SharePoint»** vengono generati e mantenuti sincronizzati nella cartella eventi tutti i 5 file scaricabili:
+  1. `Calendario_Eventi.xlsx` (**Excel**)
+  2. `Calendario_Eventi.docx` (**Word DOCX**)
+  3. `Calendario_Eventi_uso_interno.pdf` (**PDF uso interno**)
+  4. `Calendario_Eventi_pubblico.pdf` (**PDF pubblico**, con i soli eventi confermati e aperti al pubblico)
+  5. `Calendario_Eventi_ANC.pdf` (**PDF ANC**, filtrato sulle sole richieste ANC)
+- **Nuova impaginazione a 6 colonne e testo molto più leggibile (A4 orizzontale)**: ridisegnati DOCX, PDF uso interno, PDF pubblico, PDF ANC, Excel e tabelle dell'app (*Prossimi 30 giorni* e *Tabella mese*) con l'ordine colonne: **Data** *(mese, giorno settimana, numero giorno grande)* → **Orario (dalle – alle)** → **Evento, descrizione e luogo** → **Tag** → **ANC** → **Note**, con caratteri più grandi, contrasto elevato e 1 riga allineata per ogni evento.
+- **Promemoria canale Stabile**: il pulsante di cancellazione massiva **«Elimina tutti gli eventi (BETA)»** rimane strettamente confinato alla versione Beta e **non** deve essere portato nel canale Stabile (`main`).
+
+---
+
 ## [0.15.0-beta.3] - 2026-12-09
 ### Pulsante rapido «Elimina tutti gli eventi (BETA)» nel Calendario
 - **Cancellazione massiva solo in Beta**: aggiunto nella barra superiore del Calendario il pulsante rosso **«🗑 Elimina tutti gli eventi (BETA)»** (con conferma e aggiornamento immediato dei file SharePoint) per azzerare il calendario in un solo clic durante i test. La funzione è disattivata e nascosta sia nell'interfaccia sia nel backend nelle build del canale Stabile.

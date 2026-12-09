@@ -254,7 +254,7 @@ export type CalendarConflict = {
 };
 
 export type CalendarExportFile = {
-  format: "docx" | "xlsx" | "pdf";
+  format: "xlsx" | "docx" | "pdf_internal" | "pdf_public" | "pdf_anc";
   filename: string;
   path: string;
   exists: boolean;

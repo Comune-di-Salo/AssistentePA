@@ -1,8 +1,8 @@
 """Motore Calendario condiviso per Assistente PA.
 
 Gestione sicura su cartella SharePoint/OneDrive sincronizzata:
-- L'utente sceglie una sola cartella (dove risiedono i 3 file sempre aggiornati:
-  DOCX, XLSX e PDF).
+- L'utente sceglie una sola cartella (dove risiedono i 5 file sempre aggiornati:
+  Excel, DOCX, PDF uso interno, PDF pubblico e PDF ANC).
 - All'interno viene creata automaticamente la sottocartella tecnica
   `_dati_calendario/` con 1 file JSON per singolo evento (anti-conflitto OneDrive),
   il catalogo spazi/colori (`spazi.json`) e i metadati (`meta.json`).
@@ -58,6 +58,7 @@ MONTHS_IT = [
     "DICEMBRE",
 ]
 MONTHS_IT_LOWER = [m.lower() for m in MONTHS_IT]
+MONTHS_SHORT_IT = ["", "GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"]
 MONTH_NAME_TO_NUM = {m.lower(): i for i, m in enumerate(MONTHS_IT) if i > 0}
 WEEKDAYS_SHORT_IT = ["LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM"]
 WEEKDAYS_FULL_IT = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
@@ -90,11 +91,30 @@ CATEGORY_LABELS = {
     "festivita": "Festività",
 }
 
+CATEGORY_SHORT_LABELS = {
+    "evento": "Evento",
+    "incontro": "Incontro",
+    "corso": "Corso",
+    "mostra": "Mostra",
+    "assemblea": "Assemblea",
+    "matrimonio": "Matrimonio",
+    "condominiale": "Condominiale",
+    "chiusura": "Logistica",
+    "festivita": "Festività",
+}
+
 NATURE_LABELS = {
     "comunale": "Iniziativa comunale",
     "patrocinata": "Iniziativa patrocinata",
     "terzi": "Terzi / Concessione spazio",
     "istituzionale": "Uso interno / Istituzionale",
+}
+
+NATURE_SHORT_LABELS = {
+    "comunale": "Comunale",
+    "patrocinata": "Patrocinata",
+    "terzi": "Terzi",
+    "istituzionale": "Istituzionale",
 }
 
 VISIBILITY_LABELS = {
@@ -1182,9 +1202,11 @@ def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] 
 def _export_file_paths(root: Path, prefix: str) -> dict[str, Path]:
     safe_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(prefix or "Calendario_Eventi").strip()).strip(" .") or "Calendario_Eventi"
     return {
-        "docx": root / f"{safe_prefix}.docx",
         "xlsx": root / f"{safe_prefix}.xlsx",
-        "pdf": root / f"{safe_prefix}.pdf",
+        "docx": root / f"{safe_prefix}.docx",
+        "pdf_internal": root / f"{safe_prefix}_uso_interno.pdf",
+        "pdf_public": root / f"{safe_prefix}_pubblico.pdf",
+        "pdf_anc": root / f"{safe_prefix}_ANC.pdf",
     }
 
 
@@ -1389,8 +1411,74 @@ def _read_logo_bytes() -> bytes:
     return b""
 
 
+def _format_time_col(ev: dict[str, Any]) -> tuple[str, str]:
+    """Restituisce (orario principale 'Dalle ... alle ...', eventuale apertura/allestimento)."""
+    if ev.get("extended"):
+        sched_lbl = format_extended_schedule_summary(ev)
+        return (sched_lbl or "Evento continuativo", ev.get("openingTime") or "")
+    st = ev.get("startTime") or ""
+    en = ev.get("endTime") or ""
+    if st and en:
+        primary = f"Dalle {st} alle {en}"
+    elif st:
+        primary = f"Dalle {st}"
+    elif ev.get("category") in ("festivita", "mostra"):
+        primary = "Tutto il giorno"
+    else:
+        primary = "—"
+    return (primary, ev.get("openingTime") or "")
+
+
+def _event_tag_pills(ev: dict[str, Any], *, public_mode: bool = False) -> list[tuple[str, str, str]]:
+    """Restituisce lista di (etichetta, bg_hex, fg_hex) per la colonna Tag."""
+    pills: list[tuple[str, str, str]] = []
+    cat = ev.get("category", "evento")
+    cat_lbl = CATEGORY_SHORT_LABELS.get(cat, cat)
+    if cat == "matrimonio":
+        pills.append((cat_lbl, "E2E8F0", "0F172A"))
+    elif cat == "chiusura":
+        pills.append((cat_lbl, "FEE2E2", "991B1B"))
+    elif cat == "festivita":
+        pills.append((cat_lbl, "FEF3C7", "92400E"))
+    else:
+        pills.append((cat_lbl, "DBEAFE", "1E3A8A"))
+
+    nat = ev.get("nature", "comunale")
+    nat_lbl = NATURE_SHORT_LABELS.get(nat, nat)
+    if not public_mode or nat in ("comunale", "patrocinata"):
+        pills.append((nat_lbl, "F1F5F9", "1E293B"))
+
+    if not public_mode and ev.get("visibility") == "privato":
+        pills.append(("Privato", "FEE2E2", "991B1B"))
+
+    for t in ev.get("tags") or []:
+        pills.append((f"#{t}", "CCFBF1", "115E59"))
+    return pills
+
+
+def _event_anc_info(ev: dict[str, Any]) -> tuple[bool, str]:
+    if ev.get("ancRequested"):
+        note = (ev.get("ancNotes") or ev.get("serviceNote") or "").strip()
+        if note.upper() == "ANC":
+            note = ""
+        return (True, note)
+    return (False, "")
+
+
+def _event_notes_items(ev: dict[str, Any]) -> list[tuple[str, bool]]:
+    """Restituisce lista di (testo, is_alert) per la colonna Note."""
+    items: list[tuple[str, bool]] = []
+    if ev.get("status") == "da_confermare":
+        items.append(("DA CONFERMARE", True))
+    if ev.get("internalNotes"):
+        items.append((str(ev["internalNotes"]).strip(), False))
+    if not ev.get("ancRequested") and ev.get("serviceNote"):
+        items.append((str(ev["serviceNote"]).strip(), False))
+    return items
+
+
 # ---------------------------------------------------------------------------
-# 1. Generatore DOCX nativo (OOXML puro, zero dipendenze esterne)
+# 1. Generatore DOCX nativo (OOXML puro, A4 orizzontale ad alta leggibilità)
 # ---------------------------------------------------------------------------
 
 def _docx_run(
@@ -1398,8 +1486,8 @@ def _docx_run(
     *,
     bold: bool = False,
     italic: bool = False,
-    color: str = "111827",
-    size_pt: float = 10.0,
+    color: str = "0F172A",
+    size_pt: float = 10.5,
     shd_fill: str | None = None,
 ) -> str:
     sz = int(round(size_pt * 2))
@@ -1426,7 +1514,7 @@ def _docx_para(
     space_after: int = 40,
     page_break_before: bool = False,
 ) -> str:
-    ppr = [f'<w:spacing w:before="{space_before}" w:after="{space_after}" w:line="240" w:lineRule="auto"/>']
+    ppr = [f'<w:spacing w:before="{space_before}" w:after="{space_after}" w:line="252" w:lineRule="auto"/>']
     if align:
         ppr.append(f'<w:jc w:val="{align}"/>')
     if page_break_before:
@@ -1440,15 +1528,17 @@ def _docx_cell(
     *,
     fill: str | None = None,
     grid_span: int = 1,
+    v_align: str = "top",
 ) -> str:
     tcpr = [f'<w:tcW w:w="{width_twips}" w:type="dxa"/>']
     if grid_span > 1:
         tcpr.append(f'<w:gridSpan w:val="{grid_span}"/>')
     if fill:
         tcpr.append(f'<w:shd w:val="clear" w:color="auto" w:fill="{fill.lstrip("#")}"/>')
+    tcpr.append(f'<w:vAlign w:val="{v_align}"/>')
     tcpr.append(
-        '<w:tcMar><w:top w:w="70" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/>'
-        '<w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>'
+        '<w:tcMar><w:top w:w="90" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/>'
+        '<w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tcMar>'
     )
     body = "".join(paragraphs) if paragraphs else _docx_para([], space_after=0)
     return f'<w:tc><w:tcPr>{"".join(tcpr)}</w:tcPr>{body}</w:tc>'
@@ -1471,10 +1561,9 @@ def build_docx_bytes(
 
     body_parts: list[str] = []
 
-    # --- Copertina ---
+    # --- Copertina (A4 Orizzontale) ---
     if has_logo:
-        # Stemma centrato (~3.8 cm x 4.2 cm)
-        cx, cy = 1368000, 1512000
+        cx, cy = 1220000, 1340000
         drawing = (
             "<w:r><w:drawing>"
             '<wp:inline distT="0" distB="0" distL="0" distR="0">'
@@ -1490,44 +1579,59 @@ def build_docx_bytes(
             "</pic:pic></a:graphicData></a:graphic>"
             "</wp:inline></w:drawing></w:r>"
         )
-        body_parts.append(_docx_para([drawing], align="center", space_before=480, space_after=240))
+        body_parts.append(_docx_para([drawing], align="center", space_before=360, space_after=180))
     else:
-        body_parts.append(_docx_para([], space_before=800, space_after=200))
+        body_parts.append(_docx_para([], space_before=600, space_after=160))
 
-    body_parts.append(_docx_para([_docx_run(entity, bold=True, size_pt=16, color="111827")], align="center", space_after=480))
-    body_parts.append(_docx_para([_docx_run(title, bold=True, size_pt=24, color="3B72B5")], align="center", space_after=140))
-    body_parts.append(_docx_para([_docx_run(subtitle, bold=True, size_pt=22, color="3B72B5")], align="center", space_after=960))
+    body_parts.append(_docx_para([_docx_run(entity, bold=True, size_pt=18, color="0F172A")], align="center", space_after=300))
+    body_parts.append(_docx_para([_docx_run(title, bold=True, size_pt=28, color="1E4E79")], align="center", space_after=120))
+    body_parts.append(_docx_para([_docx_run(subtitle, bold=True, size_pt=24, color="3B72B5")], align="center", space_after=560))
     if banner:
-        body_parts.append(_docx_para([_docx_run(f" {banner} ", bold=True, size_pt=12, color="111827", shd_fill="FFFF00")], align="center", space_after=960))
-    body_parts.append(_docx_para([_docx_run(f"ULTIMO AGGIORNAMENTO {updated_str}", size_pt=10.5, color="374151")], align="right", space_before=600, space_after=120))
+        body_parts.append(_docx_para([_docx_run(f" {banner} ", bold=True, size_pt=13, color="0F172A", shd_fill="FFFF00")], align="center", space_after=520))
+    body_parts.append(_docx_para([_docx_run(f"ULTIMO AGGIORNAMENTO {updated_str}", bold=True, size_pt=11, color="334155")], align="right", space_before=360, space_after=100))
 
-    # --- Tabelle mensili ---
+    # --- Tabelle mensili (A4 Orizzontale: 16838 - 1300 = 15538 twips) ---
     months = _collect_months(events)
     by_day = _events_by_day(events, public_mode=public_mode)
-    # Larghezza utile A4 (margini 1.6 cm -> ~10090 twips)
-    col_widths = [540, 740, 6950, 1860]
+    if public_mode:
+        col_widths = [1900, 2300, 8438, 2900]
+        col_headers = ["DATA", "ORARIO (DALLE – ALLE)", "EVENTO, DESCRIZIONE E LUOGO", "TAG"]
+    else:
+        col_widths = [1650, 1950, 5938, 2050, 1950, 2000]
+        col_headers = ["DATA", "ORARIO (DALLE – ALLE)", "EVENTO, DESCRIZIONE E LUOGO", "TAG", "ANC", "NOTE"]
     total_w = sum(col_widths)
+    num_cols = len(col_widths)
 
     for idx_m, (year, month) in enumerate(months):
         month_label = f"{MONTHS_IT[month]} {year}"
+        month_short = MONTHS_SHORT_IT[month]
         if idx_m == 0:
             body_parts.append(_docx_para([], page_break_before=True, space_after=0))
         else:
             body_parts.append(_docx_para([], space_before=240, space_after=60))
 
         rows_xml: list[str] = []
-        # Header mese
-        hdr_p = _docx_para([_docx_run(month_label, bold=True, size_pt=11, color="1F2937")], space_after=0)
+        # Intestazione mese + intestazione colonne (ripetute ad ogni cambio pagina)
+        hdr_p = _docx_para([_docx_run(month_label, bold=True, size_pt=14, color="1E3A8A")], space_after=0)
         rows_xml.append(
             "<w:tr><w:trPr><w:tblHeader/></w:trPr>"
-            + _docx_cell([hdr_p], total_w, fill="F7EBD2", grid_span=4)
+            + _docx_cell([hdr_p], total_w, fill="F7EBD2", grid_span=num_cols)
             + "</w:tr>"
         )
+        col_hdr_cells = "".join(
+            _docx_cell(
+                [_docx_para([_docx_run(h_lbl, bold=True, size_pt=10.5, color="FFFFFF")], space_after=0)],
+                col_widths[i],
+                fill="1E3A8A",
+            )
+            for i, h_lbl in enumerate(col_headers)
+        )
+        rows_xml.append(f"<w:tr><w:trPr><w:tblHeader/></w:trPr>{col_hdr_cells}</w:tr>")
 
         ext_month = _extended_events_for_month(events, year, month, public_mode=public_mode)
         if ext_month:
             ext_paras = [
-                _docx_para([_docx_run("EVENTI PROLUNGATI / CONTINUATIVI ATTIVI NEL MESE", bold=True, size_pt=9, color="1E3A8A")], space_after=40)
+                _docx_para([_docx_run("EVENTI PROLUNGATI / CONTINUATIVI ATTIVI NEL MESE", bold=True, size_pt=10.5, color="1E3A8A")], space_after=40)
             ]
             for ext_ev in ext_month:
                 d0 = _parse_iso_date(ext_ev["startDate"])
@@ -1535,139 +1639,148 @@ def build_docx_bytes(
                 span_txt = f"dal {d0.strftime('%d/%m/%Y')} al {d1.strftime('%d/%m/%Y')}"
                 sched_txt = format_extended_schedule_summary(ext_ev)
                 runs = [
-                    _docx_run(f"• {ext_ev['title']} ", bold=True, size_pt=9.5, color="CC0000" if ext_ev.get("status") == "da_confermare" else "111827"),
-                    _docx_run(f"({span_txt})", size_pt=9, color="374151"),
+                    _docx_run(f"• {ext_ev['title']} ", bold=True, size_pt=11, color="B91C1C" if ext_ev.get("status") == "da_confermare" else "0F172A"),
+                    _docx_run(f"({span_txt})", bold=True, size_pt=10, color="334155"),
                 ]
                 if ext_ev.get("space"):
-                    runs.append(_docx_run(f" · {ext_ev['space']}", bold=True, size_pt=9, color="111827"))
+                    runs.append(_docx_run(f" · {ext_ev['space']}", bold=True, size_pt=10, color="0F172A"))
                 if sched_txt:
-                    runs.append(_docx_run(f" — {sched_txt}", size_pt=8.5, color="374151"))
+                    runs.append(_docx_run(f" — {sched_txt}", size_pt=10, color="1E293B"))
                 ext_paras.append(_docx_para(runs, space_after=30))
-            rows_xml.append("<w:tr>" + _docx_cell(ext_paras, total_w, fill="EFF6FF", grid_span=4) + "</w:tr>")
+            rows_xml.append("<w:tr>" + _docx_cell(ext_paras, total_w, fill="EFF6FF", grid_span=num_cols) + "</w:tr>")
 
         days_in_month = pycal.monthrange(year, month)[1]
         for day_num in range(1, days_in_month + 1):
             cur_date = dt.date(year, month, day_num)
             day_iso = cur_date.isoformat()
-            wd_short = WEEKDAYS_SHORT_IT[cur_date.weekday()]
+            wd_full = WEEKDAYS_FULL_IT[cur_date.weekday()]
             day_events = by_day.get(day_iso, [])
-            is_holiday = any(e.get("category") == "festivita" for e in day_events)
-            row_fill = "D9D9D9" if is_holiday else ("FAFAFA" if cur_date.weekday() == 6 and not day_events else None)
+            is_sunday = cur_date.weekday() == 6
 
-            c_day = _docx_para([_docx_run(str(day_num), bold=True, size_pt=9.5)], space_after=0)
-            c_wd = _docx_para([_docx_run(wd_short, bold=(cur_date.weekday() == 6), size_pt=9)], space_after=0)
+            if not day_events:
+                if public_mode:
+                    continue
+                row_fill = "F8FAFC" if is_sunday else None
+                c_date_empty = [
+                    _docx_para(
+                        [
+                            _docx_run(f"{month_short} {year} · ", size_pt=8.5, color="64748B"),
+                            _docx_run(f"{wd_full} ", bold=is_sunday, size_pt=9.5, color="B91C1C" if is_sunday else "475569"),
+                            _docx_run(str(day_num), bold=True, size_pt=11, color="B91C1C" if is_sunday else "334155"),
+                        ],
+                        space_after=0,
+                    )
+                ]
+                empty_cells = _docx_cell(c_date_empty, col_widths[0], fill=row_fill)
+                for ci in range(1, num_cols):
+                    empty_cells += _docx_cell([_docx_para([], space_after=0)], col_widths[ci], fill=row_fill)
+                rows_xml.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{empty_cells}</w:tr>")
+                continue
 
-            ev_paras: list[str] = []
-            notes_lines: list[str] = []
-
-            for e_i, ev in enumerate(day_events):
+            for ev in day_events:
                 is_draft = ev.get("status") == "da_confermare"
-                txt_col = "CC0000" if is_draft else "111827"
-                space_before = 120 if e_i > 0 else 0
+                is_holiday = ev.get("category") == "festivita"
+                txt_col = "B91C1C" if is_draft else "0F172A"
+                row_fill = "E5E7EB" if is_holiday else ("FEF2F2" if is_draft else ("F8FAFC" if is_sunday else None))
 
+                # Col 1: Mese, giorno settimana, numero del giorno
+                day_num_col = "B91C1C" if (is_sunday or is_holiday) else "0F172A"
+                c_date = [
+                    _docx_para([_docx_run(f"{month_short} {year}", bold=True, size_pt=9, color="475569")], space_after=10),
+                    _docx_para([_docx_run(wd_full, bold=True, size_pt=10.5, color="B91C1C" if is_sunday else "1E293B")], space_after=10),
+                    _docx_para([_docx_run(str(day_num), bold=True, size_pt=16, color=day_num_col)], space_after=0),
+                ]
+
+                # Col 2: Orario (dalle - alle)
+                main_time, opening_time = _format_time_col(ev)
+                c_time = [_docx_para([_docx_run(main_time, bold=True, size_pt=11, color=txt_col)], space_after=20 if opening_time else 0)]
+                if opening_time:
+                    c_time.append(_docx_para([_docx_run(opening_time, size_pt=9.5, color="334155")], space_after=0))
+
+                # Col 3: Nome evento, descrizione e luogo
+                c_ev: list[str] = []
                 if ev.get("_marker") == "start":
-                    ev_paras.append(
-                        _docx_para(
-                            [_docx_run(f" APERTURA: {ev['title']} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="147B73")],
-                            space_before=space_before,
-                            space_after=20,
-                        )
-                    )
-                    sched_lbl = format_extended_schedule_summary(ev)
-                    if sched_lbl:
-                        ev_paras.append(_docx_para([_docx_run(sched_lbl, size_pt=8.5, color=txt_col)], space_after=20))
+                    c_ev.append(_docx_para([_docx_run(f" APERTURA: {ev['title']} ", bold=True, size_pt=12, color="FFFFFF", shd_fill="147B73")], space_after=30))
                 elif ev.get("_marker") == "end":
-                    ev_paras.append(
-                        _docx_para(
-                            [_docx_run(f" CHIUSURA: {ev['title']} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="DC2626")],
-                            space_before=space_before,
-                            space_after=20,
-                        )
-                    )
+                    c_ev.append(_docx_para([_docx_run(f" CHIUSURA: {ev['title']} ", bold=True, size_pt=12, color="FFFFFF", shd_fill="DC2626")], space_after=30))
                 elif ev.get("category") == "chiusura":
-                    ev_paras.append(
-                        _docx_para(
-                            [_docx_run(f" {ev['title'].upper()} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="DC2626")],
-                            space_before=space_before,
-                            space_after=40,
-                        )
-                    )
+                    c_ev.append(_docx_para([_docx_run(f" {ev['title'].upper()} ", bold=True, size_pt=11.5, color="FFFFFF", shd_fill="DC2626")], space_after=30))
                 elif ev.get("category") == "festivita":
-                    ev_paras.append(
-                        _docx_para(
-                            [_docx_run(ev["title"].upper(), bold=True, size_pt=10, color="111827")],
-                            space_before=space_before,
-                            space_after=20,
-                        )
-                    )
+                    c_ev.append(_docx_para([_docx_run(ev["title"].upper(), bold=True, size_pt=12, color="0F172A")], space_after=20))
+                elif ev.get("category") == "matrimonio":
+                    runs_w = [_docx_run(" MATRIMONIO ", bold=True, size_pt=11, color="0F172A", shd_fill="CBD5E1")]
+                    if ev["title"].strip().lower() != "matrimonio":
+                        runs_w.append(_docx_run(f"  {ev['title']}", bold=True, size_pt=11.5, color=txt_col))
+                    c_ev.append(_docx_para(runs_w, space_after=30))
                 else:
-                    header_line = _format_day_header_it(cur_date, ev)
-                    ev_paras.append(
-                        _docx_para(
-                            [_docx_run(header_line, bold=True, size_pt=9.5, color=txt_col)],
-                            space_before=space_before,
-                            space_after=20,
-                        )
-                    )
-                    if ev.get("category") == "matrimonio":
-                        ev_paras.append(
-                            _docx_para(
-                                [_docx_run(" MATRIMONIO ", bold=True, size_pt=9.5, color="111827", shd_fill="D1D5DB")],
-                                space_after=20,
-                            )
-                        )
-                        if ev["title"].strip().lower() != "matrimonio":
-                            ev_paras.append(_docx_para([_docx_run(ev["title"], size_pt=9.5, color=txt_col)], space_after=20))
-                    else:
-                        ev_paras.append(
-                            _docx_para(
-                                [_docx_run(ev["title"], bold=False, size_pt=9.5, color=txt_col)],
-                                space_after=20,
-                            )
-                        )
+                    c_ev.append(_docx_para([_docx_run(ev["title"], bold=True, size_pt=12, color=txt_col)], space_after=30))
 
-                if ev.get("openingTime"):
-                    ev_paras.append(_docx_para([_docx_run(ev["openingTime"], size_pt=9, color=txt_col)], space_after=20))
+                if ev["startDate"] != ev["endDate"]:
+                    d0 = _parse_iso_date(ev["startDate"])
+                    d1 = _parse_iso_date(ev["endDate"])
+                    span_lbl = f"Dal {d0.day} {MONTHS_IT_LOWER[d0.month]} al {d1.day} {MONTHS_IT_LOWER[d1.month]} {d1.year}"
+                    c_ev.append(_docx_para([_docx_run(span_lbl, bold=True, size_pt=9.5, color="1E4E79")], space_after=20))
                 if ev.get("description"):
-                    ev_paras.append(_docx_para([_docx_run(ev["description"], size_pt=9, color=txt_col)], space_after=20))
+                    c_ev.append(_docx_para([_docx_run(ev["description"], size_pt=10.5, color=txt_col)], space_after=25))
                 if ev.get("organizer"):
-                    ev_paras.append(_docx_para([_docx_run(ev["organizer"], italic=True, size_pt=9, color=txt_col)], space_after=20))
+                    c_ev.append(_docx_para([_docx_run(ev["organizer"], italic=True, size_pt=10, color="334155")], space_after=25))
 
                 if ev.get("space"):
                     bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
                     fg = _contrast_text_color("#" + bg).lstrip("#").upper()
-                    if bg.upper() == "E2E8F0":
-                        ev_paras.append(_docx_para([_docx_run(ev["space"], size_pt=9.5, color=txt_col)], space_after=20))
-                    else:
-                        ev_paras.append(
-                            _docx_para(
-                                [_docx_run(f" {ev['space']} ", bold=True, size_pt=9.5, color=fg, shd_fill=bg)],
-                                space_after=20,
-                            )
-                        )
-                if ev.get("backupSpace"):
-                    ev_paras.append(
+                    c_ev.append(
                         _docx_para(
                             [
-                                _docx_run("RISERVATA in caso di pioggia: ", size_pt=9, color=txt_col),
-                                _docx_run(f" {ev['backupSpace']} ", bold=True, size_pt=9, color="0B2E13", shd_fill="00E600"),
+                                _docx_run("Luogo: ", bold=True, size_pt=10, color="475569"),
+                                _docx_run(f" {ev['space']} ", bold=True, size_pt=10.5, color=fg, shd_fill=bg),
                             ],
-                            space_after=20,
+                            space_after=20 if ev.get("backupSpace") else 0,
                         )
                     )
-                if not public_mode and ev.get("serviceNote"):
-                    notes_lines.append(ev["serviceNote"])
+                if ev.get("backupSpace"):
+                    c_ev.append(
+                        _docx_para(
+                            [
+                                _docx_run("Pioggia: ", bold=True, size_pt=9.5, color="334155"),
+                                _docx_run(f" {ev['backupSpace']} ", bold=True, size_pt=10, color="0B2E13", shd_fill="00E600"),
+                            ],
+                            space_after=0,
+                        )
+                    )
 
-            note_paras = [_docx_para([_docx_run(line, bold=True, size_pt=9, color="1F2937")], space_after=40) for line in notes_lines]
+                # Col 4: Tag
+                pills = _event_tag_pills(ev, public_mode=public_mode)
+                c_tags = [
+                    _docx_para([_docx_run(f" {lbl} ", bold=True, size_pt=9.5, color=fg_h, shd_fill=bg_h)], space_after=30)
+                    for lbl, bg_h, fg_h in pills
+                ]
 
-            rows_xml.append(
-                "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
-                + _docx_cell([c_day], col_widths[0], fill=row_fill)
-                + _docx_cell([c_wd], col_widths[1], fill=row_fill)
-                + _docx_cell(ev_paras, col_widths[2], fill=row_fill)
-                + _docx_cell(note_paras, col_widths[3], fill=row_fill)
-                + "</w:tr>"
-            )
+                row_cells = (
+                    _docx_cell(c_date, col_widths[0], fill=row_fill)
+                    + _docx_cell(c_time, col_widths[1], fill=row_fill)
+                    + _docx_cell(c_ev, col_widths[2], fill=row_fill)
+                    + _docx_cell(c_tags, col_widths[3], fill=row_fill)
+                )
+
+                if not public_mode:
+                    # Col 5: ANC
+                    anc_req, anc_note = _event_anc_info(ev)
+                    c_anc: list[str] = []
+                    if anc_req:
+                        c_anc.append(_docx_para([_docx_run(" ANC ", bold=True, size_pt=10, color="FFFFFF", shd_fill="1E3A8A")], space_after=25 if anc_note else 0))
+                        if anc_note:
+                            c_anc.append(_docx_para([_docx_run(anc_note, bold=True, size_pt=10, color="1E3A8A")], space_after=0))
+                    # Col 6: Note
+                    c_notes: list[str] = []
+                    for n_txt, is_alert in _event_notes_items(ev):
+                        if is_alert:
+                            c_notes.append(_docx_para([_docx_run(f" {n_txt} ", bold=True, size_pt=10, color="FFFFFF", shd_fill="DC2626")], space_after=25))
+                        else:
+                            c_notes.append(_docx_para([_docx_run(n_txt, size_pt=10, color="1E293B")], space_after=20))
+
+                    row_cells += _docx_cell(c_anc, col_widths[4], fill=row_fill) + _docx_cell(c_notes, col_widths[5], fill=row_fill)
+
+                rows_xml.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{row_cells}</w:tr>")
 
         tbl_grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in col_widths)
         tbl_xml = (
@@ -1675,12 +1788,12 @@ def build_docx_bytes(
             "<w:tblPr>"
             f'<w:tblW w:w="{total_w}" w:type="dxa"/>'
             "<w:tblBorders>"
-            '<w:top w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-            '<w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-            '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-            '<w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-            '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-            '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+            '<w:top w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+            '<w:left w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+            '<w:right w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+            '<w:insideH w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
+            '<w:insideV w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
             "</w:tblBorders>"
             "</w:tblPr>"
             f"<w:tblGrid>{tbl_grid}</w:tblGrid>"
@@ -1696,8 +1809,8 @@ def build_docx_bytes(
         'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
         "<w:body>"
         + "".join(body_parts)
-        + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
-        '<w:pgMar w:top="900" w:right="900" w:bottom="900" w:left="900" w:header="450" w:footer="450" w:gutter="0"/>'
+        + '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+        '<w:pgMar w:top="650" w:right="650" w:bottom="650" w:left="650" w:header="400" w:footer="400" w:gutter="0"/>'
         "</w:sectPr></w:body></w:document>"
     )
 
@@ -1740,7 +1853,7 @@ def build_docx_bytes(
 
 
 # ---------------------------------------------------------------------------
-# 2. Generatore Excel (.xlsx) con openpyxl
+# 2. Generatore Excel (.xlsx) con openpyxl (ordine colonne e alta leggibilità)
 # ---------------------------------------------------------------------------
 
 def build_xlsx_bytes(
@@ -1751,79 +1864,92 @@ def build_xlsx_bytes(
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Calendario Eventi"
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
 
-    thin = Side(border_style="thin", color="CBD5E1")
+    thin = Side(border_style="thin", color="94A3B8")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
     headers = [
         "Mese",
+        "Giorno settimana",
+        "Numero giorno",
         "Data inizio",
         "Data fine",
-        "Giorno",
-        "Orario",
+        "Orario (dalle - alle)",
         "Apertura / Allestimento",
-        "Titolo",
+        "Evento",
         "Descrizione",
-        "Spazio",
+        "Luogo / Spazio",
         "Piano B (pioggia)",
+        "Tag",
         "Tipologia",
         "Inquadramento",
         "Visibilità",
-        "Tag",
-        "Ambito",
+        "ANC",
         "Stato",
         "Organizzatore / Ufficio",
-        "Richiesta ANC",
-        "Note ANC / Servizi",
-        "Note interne",
+        "Note",
     ]
     ws.append(headers)
 
-    header_fill = PatternFill("solid", fgColor="1E4E79")
-    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    header_fill = PatternFill("solid", fgColor="1E3A8A")
+    header_font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
     for col_idx in range(1, len(headers) + 1):
         cell = ws.cell(row=1, column=col_idx)
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
-    ws.row_dimensions[1].height = 26
+    ws.row_dimensions[1].height = 30
 
     active_events = [e for e in events if e.get("status") != "annullato"]
     for row_idx, ev in enumerate(active_events, start=2):
         d0 = _parse_iso_date(ev["startDate"])
         month_lbl = f"{MONTHS_IT[d0.month]} {d0.year}"
         wd_lbl = WEEKDAYS_FULL_IT[d0.weekday()]
-        time_lbl = _format_event_time_label(ev)
+        main_time, opening_time = _format_time_col(ev)
+        anc_req, anc_note = _event_anc_info(ev)
+        anc_cell_val = (f"Sì — {anc_note}" if anc_note else "Sì") if anc_req else ""
+        tags_lbl = ", ".join(f"#{t}" for t in (ev.get("tags") or []))
+        notes_parts = [txt for txt, is_al in _event_notes_items(ev) if not is_al]
+
         row_vals = [
             month_lbl,
+            wd_lbl,
+            d0.day,
             ev["startDate"],
             ev["endDate"],
-            wd_lbl,
-            time_lbl,
-            ev.get("openingTime", ""),
+            main_time,
+            opening_time,
             ev["title"],
             ev.get("description", ""),
             ev.get("space", ""),
             ev.get("backupSpace", ""),
+            tags_lbl,
             CATEGORY_LABELS.get(ev.get("category", "evento"), ev.get("category", "")),
             NATURE_LABELS.get(ev.get("nature", "comunale"), ev.get("nature", "")),
             VISIBILITY_LABELS.get(ev.get("visibility", "pubblico"), ev.get("visibility", "")),
-            ", ".join(ev.get("tags") or []),
-            DOMAIN_LABELS.get(ev.get("domain", "manifestazioni"), ev.get("domain", "")),
+            anc_cell_val,
             STATUS_LABELS.get(ev.get("status", "confermato"), ev.get("status", "")),
             ev.get("organizer", ""),
-            "Sì" if ev.get("ancRequested") else "No",
-            ev.get("ancNotes") or ev.get("serviceNote", ""),
-            ev.get("internalNotes", ""),
+            " · ".join(notes_parts),
         ]
         ws.append(row_vals)
         is_draft = ev.get("status") == "da_confermare"
-        base_font = Font(name="Calibri", size=10, color="B91C1C" if is_draft else "111827")
+        base_font = Font(name="Calibri", size=11, color="B91C1C" if is_draft else "0F172A")
+        bold_font = Font(name="Calibri", size=11.5, bold=True, color="B91C1C" if is_draft else "0F172A")
         for col_idx in range(1, len(headers) + 1):
             c = ws.cell(row=row_idx, column=col_idx)
-            c.font = base_font
-            c.alignment = Alignment(vertical="top", wrap_text=True)
+            c.font = bold_font if col_idx in (3, 6, 8) else base_font
+            c.alignment = Alignment(
+                horizontal="center" if col_idx == 3 else "left",
+                vertical="top",
+                wrap_text=True,
+            )
             c.border = border
             if is_draft:
                 c.fill = PatternFill("solid", fgColor="FEF2F2")
@@ -1832,26 +1958,33 @@ def build_xlsx_bytes(
             elif ev.get("category") == "festivita":
                 c.fill = PatternFill("solid", fgColor="E5E7EB")
 
-        # Colora la cella dello spazio
+        # Colora la cella dello spazio (colonna 10)
         if ev.get("space"):
             bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
             fg = _contrast_text_color("#" + bg).lstrip("#").upper()
-            sp_cell = ws.cell(row=row_idx, column=9)
+            sp_cell = ws.cell(row=row_idx, column=10)
             sp_cell.fill = PatternFill("solid", fgColor=bg)
-            sp_cell.font = Font(name="Calibri", size=10, bold=True, color=fg)
+            sp_cell.font = Font(name="Calibri", size=11, bold=True, color=fg)
+
+        # Evidenzia cella ANC (colonna 16)
+        if anc_req:
+            anc_cell = ws.cell(row=row_idx, column=16)
+            anc_cell.fill = PatternFill("solid", fgColor="DBEAFE")
+            anc_cell.font = Font(name="Calibri", size=11, bold=True, color="1E3A8A")
 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(active_events) + 1)}"
 
-    widths = [16, 12, 12, 12, 22, 22, 34, 42, 24, 20, 22, 22, 16, 20, 16, 15, 24, 14, 24, 26]
+    widths = [17, 15, 11, 13, 13, 24, 22, 36, 44, 26, 22, 22, 22, 22, 16, 26, 16, 24, 28]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
     # --- Foglio 2: Riepilogo ---
     ws2 = wb.create_sheet("Riepilogo")
     ws2.append([f"{meta.get('entityName', 'Città di Salò')} — {meta.get('title', 'CALENDARIO EVENTI')} {_compute_subtitle(events, meta)}"])
-    ws2["A1"].font = Font(name="Calibri", size=14, bold=True, color="1E4E79")
+    ws2["A1"].font = Font(name="Calibri", size=15, bold=True, color="1E3A8A")
     ws2.append([f"Ultimo aggiornamento: {dt.datetime.now().strftime('%d/%m/%Y %H:%M')}"])
+    ws2["A2"].font = Font(name="Calibri", size=11, color="334155")
     ws2.append([])
 
     conflicts = detect_conflicts(events, spaces)
@@ -1869,6 +2002,8 @@ def build_xlsx_bytes(
     ]
     for k, v in summary_rows:
         ws2.append([k, v])
+        ws2.cell(row=ws2.max_row, column=1).font = Font(name="Calibri", size=11)
+        ws2.cell(row=ws2.max_row, column=2).font = Font(name="Calibri", size=11, bold=True)
 
     ws2.append([])
     ws2.append(["Spazio", "Numero eventi"])
@@ -1882,8 +2017,10 @@ def build_xlsx_bytes(
         by_space[k] = by_space.get(k, 0) + 1
     for sp_name, cnt in sorted(by_space.items(), key=lambda x: (-x[1], x[0].lower())):
         ws2.append([sp_name, cnt])
+        ws2.cell(row=ws2.max_row, column=1).font = Font(name="Calibri", size=11)
+        ws2.cell(row=ws2.max_row, column=2).font = Font(name="Calibri", size=11, bold=True)
 
-    ws2.column_dimensions["A"].width = 42
+    ws2.column_dimensions["A"].width = 44
     ws2.column_dimensions["B"].width = 18
 
     buf = io.BytesIO()
@@ -1892,7 +2029,7 @@ def build_xlsx_bytes(
 
 
 # ---------------------------------------------------------------------------
-# 3. Generatore PDF istituzionale con PyMuPDF Story
+# 3. Generatore PDF istituzionale con PyMuPDF Story (A4 Orizzontale alta leggibilità)
 # ---------------------------------------------------------------------------
 
 def build_pdf_bytes(
@@ -1912,6 +2049,7 @@ def build_pdf_bytes(
 
     months = _collect_months(events)
     by_day = _events_by_day(events, public_mode=public_mode)
+    num_cols = 4 if public_mode else 6
 
     cover_html = [
         '<div class="cover">',
@@ -1924,9 +2062,33 @@ def build_pdf_bytes(
         "</div>",
     ]
 
+    if public_mode:
+        colgroup_html = ""
+        col_headers_html = (
+            '<tr class="col-hdr">'
+            '<th width="86" style="width:86pt">DATA</th>'
+            '<th width="112" style="width:112pt">ORARIO (DALLE – ALLE)</th>'
+            '<th width="384" style="width:384pt">EVENTO, DESCRIZIONE E LUOGO</th>'
+            '<th width="128" style="width:128pt">TAG</th>'
+            "</tr>"
+        )
+    else:
+        colgroup_html = ""
+        col_headers_html = (
+            '<tr class="col-hdr">'
+            '<th width="72" style="width:72pt">DATA</th>'
+            '<th width="90" style="width:90pt">ORARIO (DALLE – ALLE)</th>'
+            '<th width="268" style="width:268pt">EVENTO, DESCRIZIONE E LUOGO</th>'
+            '<th width="86" style="width:86pt">TAG</th>'
+            '<th width="92" style="width:92pt">ANC</th>'
+            '<th width="92" style="width:92pt">NOTE</th>'
+            "</tr>"
+        )
+
     tables_html: list[str] = []
     for year, month in months:
         month_label = f"{MONTHS_IT[month]} {year}"
+        month_short = MONTHS_SHORT_IT[month]
         rows: list[str] = []
         ext_month = _extended_events_for_month(events, year, month, public_mode=public_mode)
         if ext_month:
@@ -1944,7 +2106,7 @@ def build_pdf_bytes(
                     + "</div>"
                 )
             rows.append(
-                f'<tr class="ext-row"><td colspan="4">'
+                f'<tr class="ext-row"><td colspan="{num_cols}">'
                 f'<div class="ext-title">EVENTI PROLUNGATI / CONTINUATIVI ATTIVI NEL MESE</div>'
                 f'{"".join(ext_items)}</td></tr>'
             )
@@ -1953,125 +2115,213 @@ def build_pdf_bytes(
         for day_num in range(1, days_in_month + 1):
             cur_date = dt.date(year, month, day_num)
             day_iso = cur_date.isoformat()
-            wd_short = WEEKDAYS_SHORT_IT[cur_date.weekday()]
+            wd_full = WEEKDAYS_FULL_IT[cur_date.weekday()]
             day_events = by_day.get(day_iso, [])
-            is_holiday = any(e.get("category") == "festivita" for e in day_events)
-            row_cls = "holiday" if is_holiday else ("sunday" if cur_date.weekday() == 6 and not day_events else "")
+            is_sunday = cur_date.weekday() == 6
 
-            ev_blocks: list[str] = []
-            notes_blocks: list[str] = []
+            if not day_events:
+                if public_mode:
+                    continue
+                row_cls = "empty-day sunday" if is_sunday else "empty-day"
+                empty_tds = "".join("<td></td>" for _ in range(num_cols - 1))
+                rows.append(
+                    f'<tr class="{row_cls}">'
+                    f'<td class="c-date-empty"><span class="dm-sm">{month_short} {year}</span> · '
+                    f'<span class="wd-sm{" sun-txt" if is_sunday else ""}">{wd_full}</span> '
+                    f'<b class="dn-sm{" sun-txt" if is_sunday else ""}">{day_num}</b></td>'
+                    f"{empty_tds}</tr>"
+                )
+                continue
+
             for ev in day_events:
                 is_draft = ev.get("status") == "da_confermare"
-                cls = "ev draft" if is_draft else "ev"
-                parts: list[str] = []
-                if ev.get("_marker") == "start":
-                    parts.append(f'<div><span class="badge-open">APERTURA: {html.escape(ev["title"])}</span></div>')
-                    sched_lbl = format_extended_schedule_summary(ev)
-                    if sched_lbl:
-                        parts.append(f'<div class="ev-sub">{html.escape(sched_lbl)}</div>')
-                elif ev.get("_marker") == "end":
-                    parts.append(f'<div><span class="badge-close">CHIUSURA: {html.escape(ev["title"])}</span></div>')
-                elif ev.get("category") == "chiusura":
-                    parts.append(f'<div><span class="badge-close">{html.escape(ev["title"].upper())}</span></div>')
-                elif ev.get("category") == "festivita":
-                    parts.append(f'<div class="ev-head">{html.escape(ev["title"].upper())}</div>')
-                else:
-                    parts.append(f'<div class="ev-head">{html.escape(_format_day_header_it(cur_date, ev))}</div>')
-                    if ev.get("category") == "matrimonio":
-                        parts.append('<div><span class="badge-wedding">MATRIMONIO</span></div>')
-                        if ev["title"].strip().lower() != "matrimonio":
-                            parts.append(f'<div>{html.escape(ev["title"])}</div>')
-                    else:
-                        parts.append(f'<div>{html.escape(ev["title"])}</div>')
+                is_holiday = ev.get("category") == "festivita"
+                row_cls = "holiday" if is_holiday else ("draft-row" if is_draft else ("sunday" if is_sunday else ""))
 
-                if ev.get("openingTime"):
-                    parts.append(f'<div class="ev-sub">{html.escape(ev["openingTime"])}</div>')
+                # Col 1: Mese, giorno settimana, numero del giorno
+                sun_cls = " sun-txt" if (is_sunday or is_holiday) else ""
+                date_html = (
+                    f'<div class="d-month">{month_short} {year}</div>'
+                    f'<div class="d-wd{sun_cls}">{wd_full}</div>'
+                    f'<div class="d-num{sun_cls}">{day_num}</div>'
+                )
+
+                # Col 2: Orario (dalle - alle)
+                main_time, opening_time = _format_time_col(ev)
+                time_html = f'<div class="t-main">{html.escape(main_time)}</div>'
+                if opening_time:
+                    time_html += f'<div class="t-open">{html.escape(opening_time)}</div>'
+
+                # Col 3: Nome evento, descrizione e luogo
+                ev_parts: list[str] = []
+                if ev.get("_marker") == "start":
+                    ev_parts.append(f'<div><span class="badge-open">APERTURA: {html.escape(ev["title"])}</span></div>')
+                elif ev.get("_marker") == "end":
+                    ev_parts.append(f'<div><span class="badge-close">CHIUSURA: {html.escape(ev["title"])}</span></div>')
+                elif ev.get("category") == "chiusura":
+                    ev_parts.append(f'<div><span class="badge-close">{html.escape(ev["title"].upper())}</span></div>')
+                elif ev.get("category") == "festivita":
+                    ev_parts.append(f'<div class="ev-title">{html.escape(ev["title"].upper())}</div>')
+                elif ev.get("category") == "matrimonio":
+                    extra_t = f' <span class="ev-title">{html.escape(ev["title"])}</span>' if ev["title"].strip().lower() != "matrimonio" else ""
+                    ev_parts.append(f'<div><span class="badge-wedding">MATRIMONIO</span>{extra_t}</div>')
+                else:
+                    ev_parts.append(f'<div class="ev-title">{html.escape(ev["title"])}</div>')
+
+                if ev["startDate"] != ev["endDate"]:
+                    d0 = _parse_iso_date(ev["startDate"])
+                    d1 = _parse_iso_date(ev["endDate"])
+                    span_lbl = f"Dal {d0.day} {MONTHS_IT_LOWER[d0.month]} al {d1.day} {MONTHS_IT_LOWER[d1.month]} {d1.year}"
+                    ev_parts.append(f'<div class="ev-span">{html.escape(span_lbl)}</div>')
                 if ev.get("description"):
-                    parts.append(f'<div class="ev-sub">{html.escape(ev["description"])}</div>')
+                    ev_parts.append(f'<div class="ev-desc">{html.escape(ev["description"])}</div>')
                 if ev.get("organizer"):
-                    parts.append(f'<div class="ev-org">{html.escape(ev["organizer"])}</div>')
+                    ev_parts.append(f'<div class="ev-org">{html.escape(ev["organizer"])}</div>')
                 if ev.get("space"):
                     bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0"))
                     fg = _contrast_text_color(bg)
-                    if bg == "#e2e8f0":
-                        parts.append(f'<div class="ev-sub">{html.escape(ev["space"])}</div>')
-                    else:
-                        parts.append(
-                            f'<div><span class="space-badge" style="background-color:{bg};color:{fg};">'
-                            f'{html.escape(ev["space"])}</span></div>'
-                        )
+                    ev_parts.append(
+                        f'<div class="ev-place"><span class="place-lbl">Luogo:</span> '
+                        f'<span class="space-badge" style="background-color:{bg};color:{fg};">'
+                        f'{html.escape(ev["space"])}</span></div>'
+                    )
                 if ev.get("backupSpace"):
-                    parts.append(
-                        f'<div class="ev-sub">RISERVATA in caso di pioggia: '
+                    ev_parts.append(
+                        f'<div class="ev-place"><span class="place-lbl">Pioggia:</span> '
                         f'<span class="space-badge" style="background-color:#00e600;color:#0b2e13;">'
                         f'{html.escape(ev["backupSpace"])}</span></div>'
                     )
-                ev_blocks.append(f'<div class="{cls}">{"".join(parts)}</div>')
-                if not public_mode and ev.get("serviceNote"):
-                    notes_blocks.append(f'<div class="svc">{html.escape(ev["serviceNote"])}</div>')
 
-            rows.append(
-                f'<tr class="{row_cls}">'
-                f'<td class="c-num">{day_num}</td>'
-                f'<td class="c-wd">{wd_short}</td>'
-                f'<td class="c-ev">{"".join(ev_blocks)}</td>'
-                f'<td class="c-note">{"".join(notes_blocks)}</td>'
-                "</tr>"
-            )
+                # Col 4: Tag
+                pills = _event_tag_pills(ev, public_mode=public_mode)
+                tags_html = "".join(
+                    f'<div class="tag-line"><span class="tag-pill" style="background-color:#{bg_h};color:#{fg_h};">'
+                    f'{html.escape(lbl)}</span></div>'
+                    for lbl, bg_h, fg_h in pills
+                )
+
+                if public_mode:
+                    rows.append(
+                        f'<tr class="{row_cls}">'
+                        f'<td class="c-date-pub">{date_html}</td>'
+                        f'<td class="c-time-pub">{time_html}</td>'
+                        f'<td class="c-ev-pub">{"".join(ev_parts)}</td>'
+                        f'<td class="c-tag-pub">{tags_html}</td>'
+                        "</tr>"
+                    )
+                else:
+                    anc_req, anc_note = _event_anc_info(ev)
+                    anc_html = ""
+                    if anc_req:
+                        anc_html = '<div><span class="badge-anc">ANC</span></div>'
+                        if anc_note:
+                            anc_html += f'<div class="anc-note">{html.escape(anc_note)}</div>'
+
+                    notes_html = ""
+                    for n_txt, is_al in _event_notes_items(ev):
+                        if is_al:
+                            notes_html += f'<div><span class="badge-draft">{html.escape(n_txt)}</span></div>'
+                        else:
+                            notes_html += f'<div class="note-item">{html.escape(n_txt)}</div>'
+
+                    rows.append(
+                        f'<tr class="{row_cls}">'
+                        f'<td class="c-date">{date_html}</td>'
+                        f'<td class="c-time">{time_html}</td>'
+                        f'<td class="c-ev">{"".join(ev_parts)}</td>'
+                        f'<td class="c-tag">{tags_html}</td>'
+                        f'<td class="c-anc">{anc_html}</td>'
+                        f'<td class="c-note">{notes_html}</td>'
+                        "</tr>"
+                    )
+
+        if public_mode and not rows:
+            continue
 
         tables_html.append(
             f'<div class="month-wrap">'
-            f'<table><thead><tr><th colspan="4">{html.escape(month_label)}</th></tr></thead>'
+            f'<table>{colgroup_html}<thead>'
+            f'<tr class="month-hdr"><th colspan="{num_cols}">{html.escape(month_label)}</th></tr>'
+            f'{col_headers_html}</thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
+        )
+
+    if not tables_html:
+        tables_html.append(
+            '<div class="empty-cal">Nessun evento confermato e aperto al pubblico attualmente in calendario.</div>'
         )
 
     doc_html = f"""<!DOCTYPE html>
 <html lang="it">
 <head><meta charset="utf-8"/><style>
-  body {{ font-family: sans-serif; font-size: 9pt; color: #111827; margin: 0; }}
-  .cover {{ text-align: center; padding-top: 70pt; page-break-after: always; }}
-  .logo {{ width: 96pt; height: auto; margin-bottom: 14pt; }}
-  .entity {{ font-size: 15pt; font-weight: bold; margin-bottom: 34pt; }}
-  .doc-title {{ font-size: 22pt; font-weight: bold; color: #3b72b5; margin-bottom: 8pt; }}
-  .doc-sub {{ font-size: 20pt; font-weight: bold; color: #3b72b5; margin-bottom: 90pt; }}
-  .draft-banner span {{ background-color: #ffff00; font-weight: bold; font-size: 11pt; padding: 3pt 8pt; }}
-  .updated {{ margin-top: 90pt; text-align: right; font-size: 9.5pt; color: #374151; }}
-  .month-wrap {{ margin-bottom: 14pt; }}
-  table {{ width: 100%; border-collapse: collapse; }}
-  th {{ background-color: #f7ebd2; color: #1f2937; text-align: left; font-size: 10pt; padding: 5pt 6pt; border: 0.6pt solid #cbd5e1; }}
-  td {{ border: 0.6pt solid #cbd5e1; padding: 4pt 5pt; vertical-align: top; }}
-  .c-num {{ width: 7%; font-weight: bold; }}
-  .c-wd {{ width: 9%; }}
-  .c-ev {{ width: 66%; }}
-  .c-note {{ width: 18%; font-weight: bold; font-size: 8.5pt; }}
-  tr.holiday td {{ background-color: #d9d9d9; }}
-  tr.sunday td {{ background-color: #fafafa; }}
-  .ev {{ margin-bottom: 6pt; }}
-  .ev:last-child {{ margin-bottom: 0; }}
-  .ev.draft {{ color: #cc0000; }}
-  .ev-head {{ font-weight: bold; }}
-  .ev-sub {{ font-size: 8.5pt; }}
-  .ev-org {{ font-size: 8.5pt; font-style: italic; }}
-  .space-badge {{ font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
-  .badge-wedding {{ background-color: #d1d5db; color: #111827; font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
-  .badge-close {{ background-color: #dc2626; color: #ffffff; font-weight: bold; padding: 1pt 5pt; font-size: 8.5pt; }}
-  .badge-open {{ background-color: #147b73; color: #ffffff; font-weight: bold; padding: 1pt 5pt; font-size: 8.5pt; }}
-  tr.ext-row td {{ background-color: #eff6ff; padding: 5pt 6pt; }}
-  .ext-title {{ font-size: 8pt; font-weight: bold; color: #1e3a8a; margin-bottom: 3pt; }}
-  .ext-item {{ font-size: 8.5pt; margin-bottom: 2pt; }}
-  .ext-item.draft {{ color: #cc0000; }}
-  .svc {{ margin-bottom: 4pt; }}
+  body {{ font-family: sans-serif; font-size: 10.5pt; color: #0f172a; margin: 0; line-height: 1.32; }}
+  .cover {{ text-align: center; padding-top: 40pt; page-break-after: always; }}
+  .logo {{ width: 92pt; height: auto; margin-bottom: 12pt; }}
+  .entity {{ font-size: 17pt; font-weight: bold; color: #0f172a; margin-bottom: 22pt; }}
+  .doc-title {{ font-size: 26pt; font-weight: bold; color: #1e4e79; margin-bottom: 8pt; }}
+  .doc-sub {{ font-size: 22pt; font-weight: bold; color: #3b72b5; margin-bottom: 42pt; }}
+  .draft-banner span {{ background-color: #ffff00; color: #0f172a; font-weight: bold; font-size: 13pt; padding: 4pt 10pt; }}
+  .updated {{ margin-top: 48pt; text-align: right; font-size: 10.5pt; font-weight: bold; color: #334155; }}
+  .month-wrap {{ margin-bottom: 16pt; }}
+  table {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
+  tr.month-hdr th {{ background-color: #f7ebd2; color: #1e3a8a; text-align: left; font-size: 13.5pt; font-weight: bold; padding: 6pt 8pt; border: 0.8pt solid #94a3b8; }}
+  tr.col-hdr th {{ background-color: #1e3a8a; color: #ffffff; text-align: left; font-size: 10pt; font-weight: bold; padding: 6pt 7pt; border: 0.8pt solid #94a3b8; }}
+  td {{ border: 0.7pt solid #cbd5e1; padding: 6pt 7pt; vertical-align: top; }}
+  .c-date {{ width: 72pt; }}
+  .c-time {{ width: 90pt; }}
+  .c-ev {{ width: 268pt; }}
+  .c-tag {{ width: 86pt; }}
+  .c-anc {{ width: 92pt; }}
+  .c-note {{ width: 92pt; }}
+  .c-date-pub {{ width: 86pt; }}
+  .c-time-pub {{ width: 112pt; }}
+  .c-ev-pub {{ width: 384pt; }}
+  .c-tag-pub {{ width: 128pt; }}
+  tr.empty-day td {{ padding: 3pt 7pt; color: #64748b; }}
+  .c-date-empty {{ font-size: 9pt; }}
+  .dm-sm {{ font-size: 8pt; color: #64748b; }}
+  .wd-sm {{ font-size: 9pt; }}
+  .dn-sm {{ font-size: 10.5pt; color: #334155; }}
+  .d-month {{ font-size: 8.5pt; font-weight: bold; color: #475569; text-transform: uppercase; }}
+  .d-wd {{ font-size: 10pt; font-weight: bold; color: #1e293b; margin-top: 1pt; }}
+  .d-num {{ font-size: 16pt; font-weight: bold; color: #0f172a; line-height: 1.1; margin-top: 2pt; }}
+  .sun-txt {{ color: #b91c1c; }}
+  .t-main {{ font-size: 11pt; font-weight: bold; color: #0f172a; }}
+  .t-open {{ font-size: 9.5pt; color: #334155; margin-top: 3pt; }}
+  tr.holiday td {{ background-color: #e5e7eb; }}
+  tr.sunday td {{ background-color: #f8fafc; }}
+  tr.draft-row td {{ background-color: #fef2f2; }}
+  tr.draft-row .t-main, tr.draft-row .ev-title, tr.draft-row .ev-desc {{ color: #b91c1c; }}
+  .ev-title {{ font-size: 12pt; font-weight: bold; color: #0f172a; margin-bottom: 2pt; }}
+  .ev-span {{ font-size: 9.5pt; font-weight: bold; color: #1e4e79; margin-bottom: 2pt; }}
+  .ev-desc {{ font-size: 10.5pt; color: #1e293b; margin-top: 2pt; }}
+  .ev-org {{ font-size: 10pt; font-style: italic; color: #334155; margin-top: 2pt; }}
+  .ev-place {{ margin-top: 4pt; font-size: 10pt; }}
+  .place-lbl {{ font-weight: bold; color: #475569; }}
+  .space-badge {{ font-weight: bold; padding: 2pt 6pt; font-size: 10.5pt; }}
+  .badge-wedding {{ background-color: #cbd5e1; color: #0f172a; font-weight: bold; padding: 2pt 6pt; font-size: 10.5pt; }}
+  .badge-close {{ background-color: #dc2626; color: #ffffff; font-weight: bold; padding: 2pt 6pt; font-size: 11pt; }}
+  .badge-open {{ background-color: #147b73; color: #ffffff; font-weight: bold; padding: 2pt 6pt; font-size: 11pt; }}
+  .tag-line {{ margin-bottom: 3pt; }}
+  .tag-pill {{ font-weight: bold; font-size: 9.5pt; padding: 1.5pt 5pt; }}
+  .badge-anc {{ background-color: #1e3a8a; color: #ffffff; font-weight: bold; font-size: 9.5pt; padding: 2pt 6pt; }}
+  .anc-note {{ font-size: 10pt; font-weight: bold; color: #1e3a8a; margin-top: 3pt; }}
+  .badge-draft {{ background-color: #dc2626; color: #ffffff; font-weight: bold; font-size: 9.5pt; padding: 2pt 5pt; }}
+  .note-item {{ font-size: 10pt; color: #1e293b; margin-top: 3pt; }}
+  tr.ext-row td {{ background-color: #eff6ff; padding: 7pt 8pt; }}
+  .ext-title {{ font-size: 9.5pt; font-weight: bold; color: #1e3a8a; margin-bottom: 4pt; }}
+  .ext-item {{ font-size: 10.5pt; margin-bottom: 3pt; }}
+  .ext-item.draft {{ color: #b91c1c; }}
+  .empty-cal {{ text-align: center; padding: 40pt; font-size: 12pt; color: #475569; }}
 </style></head>
 <body>{"".join(cover_html)}{"".join(tables_html)}</body></html>"""
 
     story = fitz.Story(html=doc_html)
-    mediabox = fitz.paper_rect("a4")
-    where = mediabox + (36, 36, -36, -42)
+    mediabox = fitz.paper_rect("a4-l")
+    where = mediabox + (26, 26, -26, -34)
     writer = fitz.DocumentWriter(out_buf := io.BytesIO())
-    page_num = 0
     more = True
     while more:
-        page_num += 1
         dev = writer.begin_page(mediabox)
         more, _filled = story.place(where)
         story.draw(dev)
@@ -2082,14 +2332,15 @@ def build_pdf_bytes(
     out_buf.seek(0)
     with fitz.open(stream=out_buf.getvalue(), filetype="pdf") as pdf_doc:
         total = pdf_doc.page_count
+        kind_lbl = "Calendario Eventi Pubblico" if public_mode else "Calendario Eventi (Uso Interno)"
         for i in range(1, total):
             page = pdf_doc[i]
-            rect = fitz.Rect(36, mediabox.height - 28, mediabox.width - 36, mediabox.height - 12)
+            rect = fitz.Rect(26, mediabox.height - 24, mediabox.width - 26, mediabox.height - 8)
             page.insert_textbox(
                 rect,
-                f"{meta.get('entityName', 'Città di Salò')} · Calendario Eventi · Pagina {i + 1} di {total}",
-                fontsize=7.5,
-                color=(0.42, 0.48, 0.52),
+                f"{meta.get('entityName', 'Città di Salò')} · {kind_lbl} · Pagina {i + 1} di {total}",
+                fontsize=8.5,
+                color=(0.32, 0.38, 0.44),
                 align=2,
             )
         return pdf_doc.tobytes(garbage=3, deflate=True)
@@ -2110,12 +2361,29 @@ def build_anc_xlsx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Richieste ANC"
-    thin = Side(border_style="thin", color="CBD5E1")
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    thin = Side(border_style="thin", color="94A3B8")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     header_fill = PatternFill("solid", fgColor="1E3A8A")
-    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    header_font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
 
-    headers = ["Data inizio", "Data fine", "Giorno", "Orario", "Apertura / Allestimento", "Evento", "Spazio / Sala", "Piano B (pioggia)", "Stato", "Note per ANC"]
+    headers = [
+        "Mese",
+        "Giorno settimana",
+        "Numero giorno",
+        "Data inizio",
+        "Data fine",
+        "Orario (dalle - alle)",
+        "Apertura / Allestimento",
+        "Evento",
+        "Descrizione",
+        "Luogo / Spazio",
+        "Piano B (pioggia)",
+        "Tag",
+        "Note per ANC",
+        "Stato",
+    ]
     ws.append(headers)
     for col_idx in range(1, len(headers) + 1):
         c = ws.cell(row=1, column=col_idx)
@@ -2123,30 +2391,41 @@ def build_anc_xlsx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> 
         c.font = header_font
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         c.border = border
-    ws.row_dimensions[1].height = 24
+    ws.row_dimensions[1].height = 28
 
     for row_idx, ev in enumerate(anc_list, start=2):
         d0 = _parse_iso_date(ev["startDate"])
+        main_time, opening_time = _format_time_col(ev)
+        _, anc_note = _event_anc_info(ev)
         ws.append([
+            f"{MONTHS_IT[d0.month]} {d0.year}",
+            WEEKDAYS_FULL_IT[d0.weekday()],
+            d0.day,
             ev["startDate"],
             ev["endDate"],
-            WEEKDAYS_FULL_IT[d0.weekday()],
-            _format_event_time_label(ev),
-            ev.get("openingTime", ""),
+            main_time,
+            opening_time,
             ev["title"],
+            ev.get("description", ""),
             ev.get("space", ""),
             ev.get("backupSpace", ""),
+            ", ".join(f"#{t}" for t in (ev.get("tags") or [])),
+            anc_note or "Richiesta presidio / apertura ANC",
             STATUS_LABELS.get(ev.get("status", "confermato"), ""),
-            ev.get("ancNotes") or ev.get("serviceNote") or "Richiesta presidio / apertura ANC",
         ])
         for col_idx in range(1, len(headers) + 1):
             c = ws.cell(row=row_idx, column=col_idx)
-            c.font = Font(name="Calibri", size=10, color="B91C1C" if ev.get("status") == "da_confermare" else "111827")
-            c.alignment = Alignment(vertical="top", wrap_text=True)
+            c.font = Font(
+                name="Calibri",
+                size=11,
+                bold=(col_idx in (3, 6, 8, 13)),
+                color="B91C1C" if ev.get("status") == "da_confermare" else ("1E3A8A" if col_idx == 13 else "0F172A"),
+            )
+            c.alignment = Alignment(horizontal="center" if col_idx == 3 else "left", vertical="top", wrap_text=True)
             c.border = border
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(anc_list) + 1)}"
-    for i, w in enumerate([12, 12, 12, 22, 24, 36, 26, 22, 15, 34], start=1):
+    for i, w in enumerate([17, 15, 11, 13, 13, 24, 22, 34, 38, 26, 22, 20, 36, 16], start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     buf = io.BytesIO()
     wb.save(buf)
@@ -2159,59 +2438,86 @@ def build_anc_docx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> 
     updated_str = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
 
     body_parts: list[str] = [
-        _docx_para([_docx_run(entity, bold=True, size_pt=13, color="111827")], space_after=40),
-        _docx_para([_docx_run("CALENDARIO RICHIESTE ANC", bold=True, size_pt=18, color="1E3A8A")], space_after=60),
-        _docx_para([_docx_run(f"Aggiornato al {updated_str} · Totale richieste: {len(anc_list)}", size_pt=9.5, color="4B5563")], space_after=200),
+        _docx_para([_docx_run(entity, bold=True, size_pt=14, color="0F172A")], space_after=40),
+        _docx_para([_docx_run("CALENDARIO RICHIESTE ANC", bold=True, size_pt=20, color="1E3A8A")], space_after=60),
+        _docx_para([_docx_run(f"Aggiornato al {updated_str} · Totale richieste: {len(anc_list)}", bold=True, size_pt=10.5, color="334155")], space_after=200),
     ]
 
-    col_widths = [1500, 1500, 3200, 1900, 1990]
+    col_widths = [1900, 2200, 5838, 2200, 3400]
     total_w = sum(col_widths)
+    headers = ["DATA", "ORARIO (DALLE – ALLE)", "EVENTO, DESCRIZIONE E LUOGO", "TAG", "NOTE PER ANC"]
     rows_xml: list[str] = [
         "<w:tr><w:trPr><w:tblHeader/></w:trPr>"
-        + _docx_cell([_docx_para([_docx_run("Data", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[0], fill="1E3A8A")
-        + _docx_cell([_docx_para([_docx_run("Orario / Apertura", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[1], fill="1E3A8A")
-        + _docx_cell([_docx_para([_docx_run("Evento", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[2], fill="1E3A8A")
-        + _docx_cell([_docx_para([_docx_run("Spazio / Sala", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[3], fill="1E3A8A")
-        + _docx_cell([_docx_para([_docx_run("Note per ANC", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[4], fill="1E3A8A")
+        + "".join(
+            _docx_cell([_docx_para([_docx_run(h, bold=True, size_pt=10.5, color="FFFFFF")], space_after=0)], col_widths[i], fill="1E3A8A")
+            for i, h in enumerate(headers)
+        )
         + "</w:tr>"
     ]
 
     for ev in anc_list:
         d0 = _parse_iso_date(ev["startDate"])
         d1 = _parse_iso_date(ev["endDate"])
-        date_txt = d0.strftime("%d/%m/%Y") + (f" – {d1.strftime('%d/%m/%Y')}" if d1 != d0 else "")
         wd_txt = WEEKDAYS_FULL_IT[d0.weekday()]
-        time_lines = [t for t in (_format_event_time_label(ev), ev.get("openingTime", "")) if t]
-        txt_col = "CC0000" if ev.get("status") == "da_confermare" else "111827"
+        main_time, opening_time = _format_time_col(ev)
+        is_draft = ev.get("status") == "da_confermare"
+        txt_col = "B91C1C" if is_draft else "0F172A"
+        row_fill = "FEF2F2" if is_draft else None
 
         p_date = [
-            _docx_para([_docx_run(date_txt, bold=True, size_pt=9.5, color=txt_col)], space_after=20),
-            _docx_para([_docx_run(wd_txt, size_pt=8.5, color="4B5563")], space_after=0),
+            _docx_para([_docx_run(f"{MONTHS_SHORT_IT[d0.month]} {d0.year}", bold=True, size_pt=9, color="475569")], space_after=10),
+            _docx_para([_docx_run(wd_txt, bold=True, size_pt=10.5, color="1E293B")], space_after=10),
+            _docx_para([_docx_run(str(d0.day), bold=True, size_pt=16, color=txt_col)], space_after=10 if d1 != d0 else 0),
         ]
-        p_time = [_docx_para([_docx_run(line, size_pt=9, color=txt_col)], space_after=20) for line in time_lines] or [_docx_para([_docx_run("—", size_pt=9)], space_after=0)]
-        p_ev = [_docx_para([_docx_run(ev["title"], bold=True, size_pt=9.5, color=txt_col)], space_after=20)]
-        if ev.get("organizer"):
-            p_ev.append(_docx_para([_docx_run(ev["organizer"], italic=True, size_pt=8.5, color="4B5563")], space_after=0))
-        if ev.get("status") == "da_confermare":
-            p_ev.append(_docx_para([_docx_run("Da confermare", bold=True, size_pt=8.5, color="CC0000")], space_after=0))
+        if d1 != d0:
+            p_date.append(_docx_para([_docx_run(f"→ {d1.strftime('%d/%m/%Y')}", bold=True, size_pt=9.5, color="1E4E79")], space_after=0))
 
-        p_sp: list[str] = []
+        p_time = [_docx_para([_docx_run(main_time, bold=True, size_pt=11, color=txt_col)], space_after=20 if opening_time else 0)]
+        if opening_time:
+            p_time.append(_docx_para([_docx_run(opening_time, size_pt=9.5, color="334155")], space_after=0))
+
+        p_ev = [_docx_para([_docx_run(ev["title"], bold=True, size_pt=12, color=txt_col)], space_after=25)]
+        if ev.get("description"):
+            p_ev.append(_docx_para([_docx_run(ev["description"], size_pt=10.5, color=txt_col)], space_after=20))
+        if ev.get("organizer"):
+            p_ev.append(_docx_para([_docx_run(ev["organizer"], italic=True, size_pt=10, color="334155")], space_after=20))
         if ev.get("space"):
             bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
             fg = _contrast_text_color("#" + bg).lstrip("#").upper()
-            p_sp.append(_docx_para([_docx_run(f" {ev['space']} ", bold=True, size_pt=9, color=fg, shd_fill=bg)], space_after=20))
+            p_ev.append(
+                _docx_para(
+                    [_docx_run("Luogo: ", bold=True, size_pt=10, color="475569"), _docx_run(f" {ev['space']} ", bold=True, size_pt=10.5, color=fg, shd_fill=bg)],
+                    space_after=20 if ev.get("backupSpace") else 0,
+                )
+            )
         if ev.get("backupSpace"):
-            p_sp.append(_docx_para([_docx_run(f"Pioggia: {ev['backupSpace']}", size_pt=8.5, color="374151")], space_after=0))
-        note_txt = ev.get("ancNotes") or ev.get("serviceNote") or "Richiesto servizio ANC"
-        p_note = [_docx_para([_docx_run(note_txt, bold=True, size_pt=9, color="1E3A8A")], space_after=0)]
+            p_ev.append(_docx_para([_docx_run(f"Pioggia: {ev['backupSpace']}", bold=True, size_pt=9.5, color="1E293B")], space_after=0))
+        if is_draft:
+            p_ev.append(_docx_para([_docx_run(" DA CONFERMARE ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="DC2626")], space_before=30, space_after=0))
+
+        p_tags = [
+            _docx_para([_docx_run(f" {lbl} ", bold=True, size_pt=9.5, color=fg_h, shd_fill=bg_h)], space_after=25)
+            for lbl, bg_h, fg_h in _event_tag_pills(ev, public_mode=False)
+        ]
+
+        _, anc_note = _event_anc_info(ev)
+        note_txt = anc_note or "Richiesto servizio ANC"
+        p_note = [_docx_para([_docx_run(note_txt, bold=True, size_pt=11, color="1E3A8A")], space_after=0)]
 
         rows_xml.append(
             "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
-            + _docx_cell(p_date, col_widths[0])
-            + _docx_cell(p_time, col_widths[1])
-            + _docx_cell(p_ev, col_widths[2])
-            + _docx_cell(p_sp, col_widths[3])
-            + _docx_cell(p_note, col_widths[4])
+            + _docx_cell(p_date, col_widths[0], fill=row_fill)
+            + _docx_cell(p_time, col_widths[1], fill=row_fill)
+            + _docx_cell(p_ev, col_widths[2], fill=row_fill)
+            + _docx_cell(p_tags, col_widths[3], fill=row_fill)
+            + _docx_cell(p_note, col_widths[4], fill=row_fill)
+            + "</w:tr>"
+        )
+
+    if not anc_list:
+        rows_xml.append(
+            "<w:tr>"
+            + _docx_cell([_docx_para([_docx_run("Nessuna richiesta ANC attualmente presente.", italic=True, size_pt=11, color="64748B")], align="center", space_after=0)], total_w, grid_span=5)
             + "</w:tr>"
         )
 
@@ -2219,12 +2525,12 @@ def build_anc_docx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> 
     body_parts.append(
         "<w:tbl><w:tblPr>"
         f'<w:tblW w:w="{total_w}" w:type="dxa"/>'
-        '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-        '<w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-        '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-        '<w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-        '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-        '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/></w:tblBorders></w:tblPr>'
+        '<w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+        '<w:left w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+        '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+        '<w:right w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
+        '<w:insideH w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
+        '<w:insideV w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/></w:tblBorders></w:tblPr>'
         f"<w:tblGrid>{tbl_grid}</w:tblGrid>{''.join(rows_xml)}</w:tbl>"
     )
 
@@ -2232,7 +2538,7 @@ def build_anc_docx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> 
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
         f'<w:body>{"".join(body_parts)}'
-        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850"/></w:sectPr>'
+        '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="650" w:right="650" w:bottom="650" w:left="650"/></w:sectPr>'
         "</w:body></w:document>"
     )
     content_types = (
@@ -2268,52 +2574,91 @@ def build_anc_pdf_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> b
     for ev in anc_list:
         d0 = _parse_iso_date(ev["startDate"])
         d1 = _parse_iso_date(ev["endDate"])
-        date_txt = d0.strftime("%d/%m/%Y") + (f"<br/>→ {d1.strftime('%d/%m/%Y')}" if d1 != d0 else "")
         wd_txt = WEEKDAYS_FULL_IT[d0.weekday()]
-        time_txt = html.escape(_format_event_time_label(ev))
-        if ev.get("openingTime"):
-            time_txt = (time_txt + "<br/>" if time_txt else "") + html.escape(ev["openingTime"])
-        bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0"))
-        fg = _contrast_text_color(bg)
-        sp_html = (
-            f'<span class="sp" style="background-color:{bg};color:{fg};">{html.escape(ev["space"])}</span>'
-            if ev.get("space") else "—"
+        is_sunday = d0.weekday() == 6
+        sun_cls = " sun-txt" if is_sunday else ""
+        date_html = (
+            f'<div class="d-month">{MONTHS_SHORT_IT[d0.month]} {d0.year}</div>'
+            f'<div class="d-wd{sun_cls}">{wd_txt}</div>'
+            f'<div class="d-num{sun_cls}">{d0.day}</div>'
+            + (f'<div class="d-span">→ {d1.strftime("%d/%m/%Y")}</div>' if d1 != d0 else "")
         )
+        main_time, opening_time = _format_time_col(ev)
+        time_html = f'<div class="t-main">{html.escape(main_time)}</div>'
+        if opening_time:
+            time_html += f'<div class="t-open">{html.escape(opening_time)}</div>'
+
+        ev_parts = [f'<div class="ev-title">{html.escape(ev["title"])}</div>']
+        if ev.get("description"):
+            ev_parts.append(f'<div class="ev-desc">{html.escape(ev["description"])}</div>')
+        if ev.get("organizer"):
+            ev_parts.append(f'<div class="ev-org">{html.escape(ev["organizer"])}</div>')
+        if ev.get("space"):
+            bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0"))
+            fg = _contrast_text_color(bg)
+            ev_parts.append(
+                f'<div class="ev-place"><span class="place-lbl">Luogo:</span> '
+                f'<span class="sp" style="background-color:{bg};color:{fg};">{html.escape(ev["space"])}</span></div>'
+            )
         if ev.get("backupSpace"):
-            sp_html += f'<div class="sub">Pioggia: {html.escape(ev["backupSpace"])}</div>'
-        note_txt = html.escape(ev.get("ancNotes") or ev.get("serviceNote") or "Richiesto servizio ANC")
+            ev_parts.append(
+                f'<div class="ev-place"><span class="place-lbl">Pioggia:</span> '
+                f'<span class="sp" style="background-color:#00e600;color:#0b2e13;">{html.escape(ev["backupSpace"])}</span></div>'
+            )
+        if ev.get("status") == "da_confermare":
+            ev_parts.append('<div style="margin-top:4pt;"><span class="badge-draft">DA CONFERMARE</span></div>')
+
+        tags_html = "".join(
+            f'<div class="tag-line"><span class="tag-pill" style="background-color:#{bg_h};color:#{fg_h};">'
+            f'{html.escape(lbl)}</span></div>'
+            for lbl, bg_h, fg_h in _event_tag_pills(ev, public_mode=False)
+        )
+
+        _, anc_note = _event_anc_info(ev)
+        note_txt = html.escape(anc_note or "Richiesto servizio ANC")
         cls = "draft" if ev.get("status") == "da_confermare" else ""
         rows.append(
             f'<tr class="{cls}">'
-            f'<td><b>{date_txt}</b><div class="sub">{wd_txt}</div></td>'
-            f'<td>{time_txt or "—"}</td>'
-            f'<td><b>{html.escape(ev["title"])}</b>'
-            + (f'<div class="sub">{html.escape(ev["organizer"])}</div>' if ev.get("organizer") else "")
-            + ('<div class="sub-draft">Da confermare</div>' if ev.get("status") == "da_confermare" else "")
-            + "</td>"
-            f"<td>{sp_html}</td>"
+            f"<td>{date_html}</td>"
+            f"<td>{time_html}</td>"
+            f'<td>{"".join(ev_parts)}</td>'
+            f"<td>{tags_html}</td>"
             f'<td class="note">{note_txt}</td>'
             "</tr>"
         )
     if not rows:
-        rows.append('<tr><td colspan="5" style="text-align:center;color:#64748b;padding:18pt;">Nessuna richiesta ANC attualmente presente.</td></tr>')
+        rows.append('<tr><td colspan="5" style="text-align:center;color:#475569;padding:24pt;font-size:11.5pt;">Nessuna richiesta ANC attualmente presente.</td></tr>')
 
     doc_html = f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"/><style>
-  body {{ font-family: sans-serif; font-size: 9pt; color: #111827; margin: 0; }}
-  .head {{ display: flex; align-items: center; margin-bottom: 12pt; border-bottom: 1.5pt solid #1e3a8a; padding-bottom: 8pt; }}
-  .logo {{ width: 42pt; height: auto; margin-right: 10pt; }}
-  .entity {{ font-size: 10pt; font-weight: bold; color: #374151; }}
-  .title {{ font-size: 16pt; font-weight: bold; color: #1e3a8a; }}
-  .meta {{ font-size: 8.5pt; color: #4b5563; margin-top: 2pt; }}
+  body {{ font-family: sans-serif; font-size: 10.5pt; color: #0f172a; margin: 0; line-height: 1.32; }}
+  .head {{ display: flex; align-items: center; margin-bottom: 12pt; border-bottom: 2pt solid #1e3a8a; padding-bottom: 8pt; }}
+  .logo {{ width: 46pt; height: auto; margin-right: 12pt; }}
+  .entity {{ font-size: 11.5pt; font-weight: bold; color: #334155; }}
+  .title {{ font-size: 18pt; font-weight: bold; color: #1e3a8a; }}
+  .meta {{ font-size: 10pt; font-weight: bold; color: #475569; margin-top: 2pt; }}
   table {{ width: 100%; border-collapse: collapse; margin-top: 8pt; }}
-  th {{ background-color: #1e3a8a; color: #ffffff; text-align: left; padding: 5pt 6pt; font-size: 9pt; border: 0.6pt solid #cbd5e1; }}
-  td {{ border: 0.6pt solid #cbd5e1; padding: 5pt 6pt; vertical-align: top; }}
-  tr.draft td {{ color: #b91c1c; background-color: #fff5f5; }}
-  .sub {{ font-size: 8pt; color: #4b5563; margin-top: 2pt; }}
-  .sub-draft {{ font-size: 8pt; font-weight: bold; color: #b91c1c; margin-top: 2pt; }}
-  .sp {{ font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
-  .note {{ font-weight: bold; color: #1e3a8a; }}
+  th {{ background-color: #1e3a8a; color: #ffffff; text-align: left; padding: 6pt 7pt; font-size: 10pt; font-weight: bold; border: 0.8pt solid #94a3b8; }}
+  td {{ border: 0.7pt solid #cbd5e1; padding: 6pt 7pt; vertical-align: top; }}
+  tr.draft td {{ background-color: #fef2f2; }}
+  tr.draft .ev-title, tr.draft .t-main {{ color: #b91c1c; }}
+  .d-month {{ font-size: 8.5pt; font-weight: bold; color: #475569; }}
+  .d-wd {{ font-size: 10pt; font-weight: bold; color: #1e293b; }}
+  .d-num {{ font-size: 16pt; font-weight: bold; color: #0f172a; line-height: 1.1; }}
+  .d-span {{ font-size: 9pt; font-weight: bold; color: #1e4e79; margin-top: 2pt; }}
+  .sun-txt {{ color: #b91c1c; }}
+  .t-main {{ font-size: 11pt; font-weight: bold; color: #0f172a; }}
+  .t-open {{ font-size: 9.5pt; color: #334155; margin-top: 3pt; }}
+  .ev-title {{ font-size: 12pt; font-weight: bold; color: #0f172a; }}
+  .ev-desc {{ font-size: 10.5pt; color: #1e293b; margin-top: 2pt; }}
+  .ev-org {{ font-size: 10pt; font-style: italic; color: #334155; margin-top: 2pt; }}
+  .ev-place {{ margin-top: 4pt; font-size: 10pt; }}
+  .place-lbl {{ font-weight: bold; color: #475569; }}
+  .sp {{ font-weight: bold; padding: 2pt 6pt; font-size: 10.5pt; }}
+  .tag-line {{ margin-bottom: 3pt; }}
+  .tag-pill {{ font-weight: bold; font-size: 9.5pt; padding: 1.5pt 5pt; }}
+  .badge-draft {{ background-color: #dc2626; color: #ffffff; font-weight: bold; font-size: 9.5pt; padding: 2pt 5pt; }}
+  .note {{ font-weight: bold; font-size: 11pt; color: #1e3a8a; }}
 </style></head><body>
   <div class="head">
     {f'<img class="logo" src="data:image/png;base64,{logo_b64}"/>' if logo_b64 else ''}
@@ -2324,14 +2669,14 @@ def build_anc_pdf_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> b
     </div>
   </div>
   <table>
-    <thead><tr><th style="width:15%">Data</th><th style="width:16%">Orario / Apertura</th><th style="width:29%">Evento</th><th style="width:19%">Spazio / Sala</th><th style="width:21%">Note per ANC</th></tr></thead>
+    <thead><tr><th width="82" style="width:82pt">DATA</th><th width="100" style="width:100pt">ORARIO (DALLE – ALLE)</th><th width="272" style="width:272pt">EVENTO, DESCRIZIONE E LUOGO</th><th width="90" style="width:90pt">TAG</th><th width="166" style="width:166pt">NOTE PER ANC</th></tr></thead>
     <tbody>{"".join(rows)}</tbody>
   </table>
 </body></html>"""
 
     story = fitz.Story(html=doc_html)
-    mediabox = fitz.paper_rect("a4")
-    where = mediabox + (32, 32, -32, -36)
+    mediabox = fitz.paper_rect("a4-l")
+    where = mediabox + (26, 26, -26, -34)
     writer = fitz.DocumentWriter(out_buf := io.BytesIO())
     more = True
     while more:
@@ -2342,13 +2687,24 @@ def build_anc_pdf_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> b
     writer.close()
     out_buf.seek(0)
     with fitz.open(stream=out_buf.getvalue(), filetype="pdf") as pdf_doc:
+        total = pdf_doc.page_count
+        for i in range(total):
+            page = pdf_doc[i]
+            rect = fitz.Rect(26, mediabox.height - 24, mediabox.width - 26, mediabox.height - 8)
+            page.insert_textbox(
+                rect,
+                f"{meta.get('entityName', 'Città di Salò')} · Richieste ANC · Pagina {i + 1} di {total}",
+                fontsize=8.5,
+                color=(0.32, 0.38, 0.44),
+                align=2,
+            )
         return pdf_doc.tobytes(garbage=3, deflate=True)
 
 
 def publish_exports(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     c = cfg or get_calendar_config()
     if not check_folder_writable(root):
-        raise PermissionError("Cartella calendario in sola lettura: impossibile aggiornare DOCX, Excel e PDF.")
+        raise PermissionError("Cartella calendario in sola lettura: impossibile aggiornare i 5 file export.")
     ensure_data_structure(root, c)
     spaces = load_spaces(root)
     events = load_events(root, spaces)
@@ -2356,14 +2712,12 @@ def publish_exports(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, 
     paths = _export_file_paths(root, c["filePrefix"])
 
     payloads: dict[str, bytes] = {
-        "docx": build_docx_bytes(events, spaces, meta, public_mode=False),
         "xlsx": build_xlsx_bytes(events, spaces, meta),
-        "pdf": build_pdf_bytes(events, spaces, meta, public_mode=False),
+        "docx": build_docx_bytes(events, spaces, meta, public_mode=False),
+        "pdf_internal": build_pdf_bytes(events, spaces, meta, public_mode=False),
+        "pdf_public": build_pdf_bytes(events, spaces, meta, public_mode=True),
+        "pdf_anc": build_anc_pdf_bytes(events, meta),
     }
-    if _anc_events(events):
-        safe_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(c["filePrefix"] or "Calendario_Eventi").strip()).strip(" .") or "Calendario_Eventi"
-        paths["anc_pdf"] = root / f"{safe_prefix}_ANC.pdf"
-        payloads["anc_pdf"] = build_anc_pdf_bytes(events, meta)
 
     written: list[str] = []
     locked: list[dict[str, str]] = []
@@ -2442,9 +2796,9 @@ _EMPTY_WEEKDAY_ONLY_RE = re.compile(
     re.I,
 )
 _TIME_RANGE_RE = re.compile(r"dall[ea]\s+(?:ore\s+)?(\d{1,2}[.:]\d{2})\s*(?:alle|-|–)\s*(?:ore\s+)?(\d{1,2}[.:]\d{2})", re.I)
-_TIME_SINGLE_RE = re.compile(r"(?:\bore\b|\|)\s*(\d{1,2}[.:]\d{2})", re.I)
+_TIME_SINGLE_RE = re.compile(r"(?:\bore\b|\bdall[ea]\b|\|)\s*(\d{1,2}[.:]\d{2})", re.I)
 _TIME_BARE_RE = re.compile(r"\b(\d{1,2}[.:]\d{2})\b")
-_RAIN_BACKUP_RE = re.compile(r"in\s+caso\s+di\s+pioggia\s+([^\n]+)", re.I)
+_RAIN_BACKUP_RE = re.compile(r"(?:in\s+caso\s+di\s+pioggia|pioggia\s*:)\s*([^\n]+)", re.I)
 _SPAN_DAYS_RE = re.compile(
     r"da\s+(?:[a-zàèéìòù]+\s+)?(\d{1,2})\s+(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\s+a\s+(?:[a-zàèéìòù]+\s+)?(\d{1,2})(?:\s+(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre))?",
     re.I,
@@ -2472,6 +2826,11 @@ def _build_event_from_block(
     lines: list[tuple[str, bool]],
     service_note: str,
     spaces: list[dict[str, Any]],
+    *,
+    extra_time: str = "",
+    extra_tags: str = "",
+    anc_text: str = "",
+    force_draft: bool = False,
 ) -> dict[str, Any] | None:
     clean_lines = [(re.sub(r"\s+", " ", t).strip(), is_red) for t, is_red in lines if t and t.strip()]
     if not clean_lines:
@@ -2481,13 +2840,14 @@ def _build_event_from_block(
         return None
 
     red_ratio = sum(1 for _, r in clean_lines if r) / max(1, len(clean_lines))
-    is_draft = red_ratio >= 0.45 or "??" in full_text
+    is_draft = force_draft or red_ratio >= 0.45 or "??" in full_text
 
-    # Estrai orari
+    # Estrai orari (prima dalla colonna Orario dedicata, poi dal testo blocco)
     start_time = ""
     end_time = ""
     opening_time = ""
-    for line, _ in clean_lines:
+    time_sources = ([extra_time] if extra_time and extra_time.strip() not in ("—", "-") else []) + [l for l, _ in clean_lines]
+    for line in time_sources:
         if "apertura" in line.lower() and _TIME_RANGE_RE.search(line):
             opening_time = line
             continue
@@ -2500,7 +2860,7 @@ def _build_event_from_block(
             if m_s:
                 start_time = _normalize_time(m_s.group(1))
     if not start_time:
-        m_b = _TIME_BARE_RE.search(full_text)
+        m_b = _TIME_BARE_RE.search(extra_time or full_text)
         if m_b:
             start_time = _normalize_time(m_b.group(1))
 
@@ -2523,7 +2883,12 @@ def _build_event_from_block(
 
     # Titolo e descrizione: rimuovi la riga iniziale di sola data/orario e le righe di solo nome sala
     body_lines: list[str] = []
+    skip_next_space_cont = False
     for idx, (line, _) in enumerate(clean_lines):
+        if skip_next_space_cont:
+            skip_next_space_cont = False
+            if space_name and line.lower().strip(" .:") in space_name.lower():
+                continue
         if idx == 0 and _WEEKDAY_HEAD_RE.match(line):
             # Se la riga contiene anche testo dopo la data/orario (es. "corso tema cinema..."), tienila!
             stripped_head = re.sub(
@@ -2547,8 +2912,15 @@ def _build_event_from_block(
         cleaned_line = re.sub(r"^(?:sala\s+(?:dei\s+)?provveditori)\s*(?=[A-Z])", "", line, flags=re.I).strip()
         if not cleaned_line:
             continue
+        # Se la riga inizia con "Luogo:" (nuovo formato export), saltala (e l'eventuale continuazione a capo)
+        if re.match(r"^luogo\s*:", cleaned_line, flags=re.I):
+            skip_next_space_cont = True
+            continue
         # Se la riga è esattamente solo il nome dello spazio, non usarla come titolo
-        if space_name and cleaned_line.lower().replace("presso l'", "").replace("presso ", "").strip(" .:") in (
+        place_probe = cleaned_line.lower().replace("presso l'", "").replace("presso ", "").strip(" .:")
+        if not place_probe:
+            continue
+        if space_name and place_probe in (
             space_name.lower(),
             "biblioteca",
             "sala provveditori",
@@ -2569,7 +2941,7 @@ def _build_event_from_block(
         if _RAIN_BACKUP_RE.search(cleaned_line):
             continue
         if re.fullmatch(
-            r"(?:(?:\||-|–)\s*)?(?:(?:alle\s+)?ore\s+\d{1,2}[.:]\d{2}|dall[ea]\s+(?:ore\s+)?\d{1,2}[.:]\d{2}\s*(?:alle|-|–)\s*(?:ore\s+)?\d{1,2}[.:]\d{2})",
+            r"(?:(?:\||-|–)\s*)?(?:(?:alle\s+)?ore\s+\d{1,2}[.:]\d{2}|dall[ea]\s+(?:ore\s+)?\d{1,2}[.:]\d{2}(?:\s*(?:alle|-|–)\s*(?:ore\s+)?\d{1,2}[.:]\d{2})?)",
             cleaned_line,
             flags=re.I,
         ):
@@ -2606,24 +2978,36 @@ def _build_event_from_block(
         except ValueError:
             pass
 
-    return normalize_event(
-        {
-            "title": title,
-            "description": extra_desc,
-            "startDate": day_date.isoformat(),
-            "endDate": end_date.isoformat(),
-            "startTime": start_time,
-            "endTime": end_time,
-            "openingTime": opening_time,
-            "space": space_name,
-            "backupSpace": backup_space,
-            "category": category,
-            "status": "da_confermare" if is_draft else "confermato",
-            "organizer": organizer,
-            "serviceNote": service_note,
-        },
-        spaces,
-    )
+    parsed_tags = [m.group(1) for m in re.finditer(r"#([A-Za-zÀ-ÖØ-öø-ÿ0-9_-]{2,40})", extra_tags or "")]
+    anc_clean = re.sub(r"^\s*ANC\s*", "", (anc_text or "").strip(), flags=re.I).strip(" -–—:")
+    anc_req = bool((anc_text or "").strip()) or ("anc" in (service_note or "").lower())
+    clean_internal = re.sub(r"\bDA\s+CONFERMARE\b", "", (service_note or ""), flags=re.I).strip(" -–—·")
+
+    payload: dict[str, Any] = {
+        "title": title,
+        "description": extra_desc,
+        "startDate": day_date.isoformat(),
+        "endDate": end_date.isoformat(),
+        "startTime": start_time,
+        "endTime": end_time,
+        "openingTime": opening_time,
+        "space": space_name,
+        "backupSpace": backup_space,
+        "category": category,
+        "status": "da_confermare" if is_draft else "confermato",
+        "organizer": organizer,
+        "tags": parsed_tags,
+    }
+    if anc_text:
+        payload["ancRequested"] = True
+        payload["ancNotes"] = anc_clean
+        payload["internalNotes"] = clean_internal
+    else:
+        payload["serviceNote"] = clean_internal
+        if anc_req:
+            payload["ancRequested"] = True
+
+    return normalize_event(payload, spaces)
 
 
 def _split_day_lines_into_blocks(lines: list[tuple[str, bool, float]]) -> list[list[tuple[str, bool]]]:
@@ -2693,8 +3077,187 @@ def _merge_multiday_duplicates(events: list[dict[str, Any]]) -> list[dict[str, A
     return merged
 
 
+def _extract_day_number_from_cell(text: str, max_d: int) -> int | None:
+    cleaned = re.sub(r"\b20\d{2}\b", "", text or "").strip()
+    m = re.match(r"^(\d{1,2})\b", cleaned) or re.search(r"\b(\d{1,2})\b", cleaned)
+    if not m:
+        return None
+    num = int(m.group(1))
+    return num if 1 <= num <= max_d else None
+
+
+_MONTH_SHORT_TO_NUM = {m: i for i, m in enumerate(MONTHS_SHORT_IT) if i > 0}
+_LAND_ROW_START_RE = re.compile(r"^(GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SET|OTT|NOV|DIC)\s+(20\d{2})$", re.I)
+_LAND_EMPTY_ROW_RE = re.compile(r"^(GEN|FEB|MAR|APR|MAG|GIU|LUG|AGO|SET|OTT|NOV|DIC)\s+(20\d{2})\s*·", re.I)
+
+
+def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Estrae gli eventi dal formato PDF orizzontale a 6 (o 4) colonne generato da Assistente PA."""
+    parsed_events: list[dict[str, Any]] = []
+
+    # Determina e memorizza le coordinate X delle colonne una sola volta su tutto il documento
+    # (le pagine di continuazione di un mese non ripetono l'intestazione colonne in fitz.Story)
+    c1 = c2 = c3 = c4 = c5 = None
+    doc_has_six_col = False
+
+    for page_idx, page in enumerate(doc):
+        w = float(page.rect.width or 842.0)
+        h = float(page.rect.height or 595.0)
+        if w <= h:
+            continue
+
+        d = page.get_text("dict")
+        items: list[tuple[float, float, str, bool]] = []
+        for block in d.get("blocks", []):
+            if block.get("type") != 0:
+                continue
+            for line in block.get("lines", []):
+                spans = line.get("spans", [])
+                if not spans:
+                    continue
+                txt = "".join(s.get("text", "") for s in spans).strip()
+                if not txt:
+                    continue
+                x0 = float(line["bbox"][0])
+                y0 = float(line["bbox"][1])
+                if y0 > h - 30.0 and "Pagina " in txt:
+                    continue
+                red_c = 0
+                tot_c = 0
+                for sp in spans:
+                    st = sp.get("text", "").strip()
+                    if not st:
+                        continue
+                    ci = int(sp.get("color", 0))
+                    rr, gg, bb = (ci >> 16) & 0xFF, (ci >> 8) & 0xFF, ci & 0xFF
+                    tot_c += len(st)
+                    if rr >= 150 and gg <= 85 and bb <= 85:
+                        red_c += len(st)
+                is_red = tot_c > 0 and (red_c / tot_c) >= 0.45
+                items.append((y0, x0, txt, is_red))
+
+        if not items:
+            continue
+        # Salta copertina
+        if page_idx == 0 and any("ULTIMO AGGIORNAMENTO" in t.upper() or "CALENDARIO EVENTI" in t.upper() for _, _, t, _ in items):
+            if not any(_LAND_ROW_START_RE.match(t) for _, _, t, _ in items):
+                continue
+
+        if any(t.upper() == "ANC" or t.upper() == "NOTE" for _, _, t, _ in items):
+            doc_has_six_col = True
+
+        if c1 is None:
+            margin = 26.0
+            usable = max(200.0, w - 2.0 * margin)
+            if doc_has_six_col:
+                c1 = margin + usable * 0.11
+                c2 = margin + usable * 0.24
+                c3 = margin + usable * 0.61
+                c4 = margin + usable * 0.74
+                c5 = margin + usable * 0.87
+            else:
+                c1 = margin + usable * 0.13
+                c2 = margin + usable * 0.29
+                c3 = margin + usable * 0.83
+                c4 = w + 10.0
+                c5 = w + 10.0
+
+        # Trova le coordinate Y delle righe intestazione colonne ("DATA") e aggiorna c1..c5 solo da quelle righe
+        hdr_ys = [hy for hy, hx, ht, _ in items if ht == "DATA" and hx < margin + 30.0]
+        if hdr_ys:
+            for hy, hx, ht, _ in items:
+                if not any(abs(hy - y_ref) <= 4.0 for y_ref in hdr_ys):
+                    continue
+                hu = ht.upper()
+                if hu.startswith("ORARIO"):
+                    c1 = hx - 4.0
+                elif hu.startswith("EVENTO"):
+                    c2 = hx - 4.0
+                elif hu == "TAG":
+                    c3 = hx - 4.0
+                elif hu == "ANC":
+                    c4 = hx - 4.0
+                elif hu == "NOTE":
+                    c5 = hx - 4.0
+
+        # Individua tutti i confini verticali (righe evento, righe vuote, intestazioni mese/colonna, fascia prolungati)
+        boundaries: list[tuple[float, str, int, int]] = []
+        for y0, x0, txt, _ in items:
+            if x0 < c1 + 4.0:
+                m_ev = _LAND_ROW_START_RE.match(txt)
+                if m_ev:
+                    mo = _MONTH_SHORT_TO_NUM.get(m_ev.group(1).upper(), 0)
+                    yr = int(m_ev.group(2))
+                    if mo:
+                        boundaries.append((y0, "event", yr, mo))
+                        continue
+                if _LAND_EMPTY_ROW_RE.match(txt):
+                    boundaries.append((y0, "sep", 0, 0))
+                    continue
+                if txt.upper() == "DATA" or txt.upper().startswith("EVENTI PROLUNGATI") or _MONTH_HEADER_RE.match(txt):
+                    boundaries.append((y0, "sep", 0, 0))
+                    continue
+
+        boundaries.sort(key=lambda b: b[0])
+        for b_idx, (y_start, kind, yr, mo) in enumerate(boundaries):
+            if kind != "event":
+                continue
+            y_end = boundaries[b_idx + 1][0] - 2.5 if b_idx + 1 < len(boundaries) else h - 30.0
+            band = [it for it in items if (y_start - 3.0) <= it[0] < y_end]
+            band.sort(key=lambda it: (round(it[0] / 2.5), it[1]))
+
+            date_txts: list[str] = []
+            time_txts: list[str] = []
+            ev_lines: list[tuple[str, bool]] = []
+            tag_txts: list[str] = []
+            anc_txts: list[str] = []
+            note_txts: list[str] = []
+
+            for _y, x0, txt, is_red in band:
+                if x0 < c1:
+                    date_txts.append(txt)
+                elif x0 < c2:
+                    time_txts.append(txt)
+                elif x0 < c3:
+                    ev_lines.append((txt, is_red))
+                elif x0 < c4:
+                    tag_txts.append(txt)
+                elif x0 < c5:
+                    anc_txts.append(txt)
+                else:
+                    note_txts.append(txt)
+
+            if not ev_lines:
+                continue
+            max_d = pycal.monthrange(yr, mo)[1]
+            day_num = _extract_day_number_from_cell(" ".join(date_txts), max_d)
+            if day_num is None:
+                continue
+            day_date = dt.date(yr, mo, day_num)
+            time_txt = " ".join(time_txts).strip()
+            tag_txt = " ".join(tag_txts).strip()
+            anc_txt = " ".join(anc_txts).strip()
+            note_txt = " ".join(note_txts).strip()
+            is_draft = ("da confermare" in re.sub(r"\s+", " ", note_txt.lower())) or bool(ev_lines and ev_lines[0][1])
+
+            ev = _build_event_from_block(
+                day_date,
+                ev_lines,
+                note_txt,
+                sp_list,
+                extra_time=time_txt,
+                extra_tags=tag_txt,
+                anc_text=anc_txt,
+                force_draft=is_draft,
+            )
+            if ev:
+                parsed_events.append(ev)
+
+    return _merge_multiday_duplicates(parsed_events)
+
+
 def parse_calendar_pdf(pdf_bytes: bytes, spaces: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Estrae gli eventi dal formato PDF tabellare mensile del Comune di Salò."""
+    """Estrae gli eventi dal formato PDF tabellare mensile del Comune di Salò (sia orizzontale 6 col. sia verticale classico)."""
     sp_list = spaces or DEFAULT_SPACES
     raw_days: list[tuple[dt.date, list[tuple[str, bool, float]], list[str]]] = []
 
@@ -2714,6 +3277,11 @@ def parse_calendar_pdf(pdf_bytes: bytes, spaces: list[dict[str, Any]] | None = N
         cur_notes = []
 
     with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+        if any(float(p.rect.width or 0) > float(p.rect.height or 0) for p in doc):
+            land_events = _parse_landscape_calendar_pdf(doc, sp_list)
+            if land_events:
+                return land_events
+
         page_y_offset = 0.0
         for page_idx, page in enumerate(doc):
             w = float(page.rect.width or 595.0)
@@ -2881,17 +3449,37 @@ def parse_calendar_docx(docx_bytes: bytes, spaces: list[dict[str, Any]] | None =
             if found_month or cur_year is None or cur_month is None:
                 continue
 
-            # Trova il numero del giorno nella prima cella
-            m_day = re.match(r"^(\d{1,2})\b", row_texts[0])
-            if not m_day:
+            first_up = row_texts[0].upper() if row_texts else ""
+            if first_up == "DATA" or first_up.startswith("EVENTI PROLUNGATI"):
                 continue
-            day_num = int(m_day.group(1))
+
+            # Trova il numero del giorno nella prima cella (sia formato classico "5" sia nuovo "DIC 2026 Sabato 5")
             max_d = pycal.monthrange(cur_year, cur_month)[1]
-            if not (1 <= day_num <= max_d):
+            day_num = _extract_day_number_from_cell(row_texts[0], max_d)
+            if day_num is None:
                 continue
             day_date = dt.date(cur_year, cur_month, day_num)
 
-            # Supporta sia tabelle a 4 colonne (num | wd | eventi | note) sia a 3 colonne (num+wd | eventi | note)
+            # Nuovo formato orizzontale a 6 colonne: Data | Orario | Evento, desc. e luogo | Tag | ANC | Note
+            if len(cells) == 6:
+                ev_lines = extract_cell_lines(cells[2])
+                if not ev_lines:
+                    continue
+                ev = _build_event_from_block(
+                    day_date,
+                    [(t, r) for t, r, _ in ev_lines],
+                    row_texts[5],
+                    sp_list,
+                    extra_time=row_texts[1],
+                    extra_tags=row_texts[3],
+                    anc_text=row_texts[4],
+                    force_draft=("da confermare" in row_texts[5].lower()),
+                )
+                if ev:
+                    parsed_events.append(ev)
+                continue
+
+            # Supporta anche tabelle a 4 colonne (num | wd | eventi | note) e 3 colonne (num+wd | eventi | note)
             if len(cells) >= 4:
                 ev_cell = cells[2]
                 note_text = row_texts[3]
