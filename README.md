@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.1-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.1-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include gestione avanzata modelli AI/OCR, chiavi API multi-provider con fallback automatico, stato AI live e blocchi offline)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.2-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.2-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include disinstallazione completa di programma, chiavi API e modelli AI/OCR)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici

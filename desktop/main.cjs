@@ -316,7 +316,7 @@ function registerIpc() {
       cancelId: 1,
       title: `Disinstalla ${APP_DISPLAY_NAME}`,
       message: `Vuoi disinstallare completamente ${APP_DISPLAY_NAME}?`,
-      detail: "L'applicazione verrà chiusa e tutti i file installati saranno rimossi. I tuoi documenti PDF non saranno toccati.",
+      detail: "L'applicazione verrà chiusa e saranno rimossi completamente il programma, le chiavi API salvate, le impostazioni locali e gli eventuali modelli AI/OCR scaricati. I tuoi documenti PDF non saranno toccati.",
     });
     if (confirm.response !== 0) return { started: false, cancelled: true };
     stopBackend();

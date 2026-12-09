@@ -126,7 +126,7 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.14.1-beta.1";
+const FALLBACK_VERSION = pkg.version || "0.14.2-beta.1";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
@@ -1406,7 +1406,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
               <button type="button" className="btn plain small" onClick={() => this.openRepoUrl(updateState.releaseUrl || appInfo.releasesUrl)}>Apri GitHub Releases</button>
             </div>
           </div>
-          {appInfo.canUninstall && <div className="uninstallRow"><button type="button" className="btn danger small" onClick={this.uninstallApp}><Icon name="trash" size={15}/> Disinstalla {appInfo.displayName}</button><small>Rimuove il programma installato senza toccare i tuoi PDF.</small></div>}
+          {appInfo.canUninstall && <div className="uninstallRow"><button type="button" className="btn danger small" onClick={this.uninstallApp}><Icon name="trash" size={15}/> Disinstalla {appInfo.displayName}</button><small>Rimuove completamente il programma, le chiavi API salvate, le impostazioni e i modelli AI/OCR scaricati (senza toccare i tuoi PDF).</small></div>}
         </div>
 
         <div className="secondaryCard">
