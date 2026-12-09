@@ -5,6 +5,20 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.2] - 2026-12-09
+### Calendario: sale Biblioteca e Centro Sociale dettagliate, ricerca spazio con «Altro» anti-doppione e pulizia doppioni
+- **Catalogo spazi aggiornato (con migrazione automatica)**:
+  - **Biblioteca** suddivisa in **Biblioteca Auditorium**, **Biblioteca Spazio Bimbi** e **Biblioteca Salotto Cultura**.
+  - **Centro Sociale** suddiviso in **Centro Sociale Sala CONFERENZE**, **Centro Sociale Saletta di ritrovo**, **Centro Sociale Saletta Bar**, **Centro Sociale Palestra**, **Centro Sociale Segreteria** e **Centro Sociale Locale adiacente alla segreteria**.
+- **Campo spazio con autocompletamento rapido + opzione «Altro» con controllo doppioni**: sostituiti i lunghi menu a tendina con un campo in cui inizi a scrivere e compaiono subito i suggerimenti filtrati. Scegliendo **«Altro»** compare il campo obbligatorio per specificare il nuovo spazio (con opzione per salvarlo nel catalogo condiviso), ma se inserisci uno spazio già esistente (anche con piccole differenze di maiuscole o preposizioni) l'app ti avvisa subito e ti permette di selezionare quello già presente.
+- **Classificazione a 3 scelte + Tag opzionali + Regolarizzazione automatica testi**: separati **Tipologia** (*Evento / Manifestazione*, *Incontro / Conferenza / Autore*, *Corso / Laboratorio*, *Mostra / Rassegna*, *Assemblea / Riunione*, *Matrimonio civile*, *Riunione condominiale*, *Logistica / Allestimento / Viabilità*, *Festività*), **Inquadramento amministrativo** (*Iniziativa comunale*, *Patrocinata*, *Terzi / Concessione spazio*, *Uso interno*) e **Visibilità** (*Aperto al pubblico* vs *Privato / Chiuso*, usata per filtrare il *PDF pubblico*), con tag rapidi opzionali e normalizzazione automatica di maiuscole/minuscole, spazi e sigle (più tasto *«Regolarizza testi esistenti»* nelle Impostazioni).
+- **Richiesta ANC dedicata + File ANC filtrato**: spunta **Richiesta ANC** con campo **Note per ANC** condizionale e generazione del file dedicato con le **sole richieste ANC** (aggiornato in SharePoint come `*_ANC.pdf` e scaricabile in PDF ed Excel).
+- **Eventi prolungati / continuativi** *(mercatini di Natale, pista di pattinaggio, mostre)*: spunta dedicata per eventi su più giorni con 3 fasce orarie differenziate (**Lun–Ven**, **Sabato**, **Domenica e festivi** con calendario festività italiane integrato + note eccezioni). Compaiono in una fascia compatta in cima al periodo/mese (e in DOCX/PDF) con segnaposto automatici di **Apertura** e **Chiusura** sui due giorni estremi e una sola riga pulita in Excel.
+- **Vista predefinita «Prossimi 30 giorni» e nuovo ordine viste**: all'apertura il calendario mostra subito la tabella dei prossimi 30 giorni a partire da oggi (con divisori mensili e badge `OGGI`), seguita da **Tabella mese**, **Elenco** e infine **Calendario** a griglia; pulsante download rinominato in **PDF uso interno**.
+- **Pulizia doppioni in 1 clic e importatore più preciso**: pulsante **«Pulisci doppioni»** nella barra conflitti, pulsanti **Apri 1° / Apri 2° / Elimina doppione** su ogni riga di sovrapposizione, deduplica normalizzata nell'importazione PDF/DOCX e pulsante **«Svuota calendario»** nelle Impostazioni.
+
+---
+
 ## [0.15.0-beta.1] - 2026-12-09
 ### Rinomina «Funzioni» e nuovo strumento Calendario condiviso SharePoint (DOCX, Excel, PDF)
 - **Sezione «Funzioni» al posto di «Ruoli»**: rinominata in tutta l'interfaccia (barra laterale, Home, ricerca, Impostazioni e Guida rapida) la sezione dedicata alle aree operative dell'ufficio (**Trasparenza**, **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre**, **Manifestazioni**).

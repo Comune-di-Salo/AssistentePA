@@ -168,11 +168,22 @@ export type TrasparenzaSession = {
 
 export type CalendarCategory =
   | "evento"
-  | "manifestazione"
+  | "incontro"
+  | "corso"
+  | "mostra"
+  | "assemblea"
   | "matrimonio"
-  | "istituzionale"
+  | "condominiale"
   | "chiusura"
   | "festivita";
+
+export type CalendarNature =
+  | "comunale"
+  | "patrocinata"
+  | "terzi"
+  | "istituzionale";
+
+export type CalendarVisibility = "pubblico" | "privato";
 
 export type CalendarDomain =
   | "manifestazioni"
@@ -191,6 +202,18 @@ export type CalendarSpace = {
   checkConflicts: boolean;
 };
 
+export type CalendarScheduleSlot = {
+  start: string;
+  end: string;
+};
+
+export type CalendarExtendedSchedule = {
+  weekday: CalendarScheduleSlot;
+  saturday: CalendarScheduleSlot;
+  holiday: CalendarScheduleSlot;
+  exceptions: string;
+};
+
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -200,13 +223,20 @@ export type CalendarEvent = {
   startTime: string;
   endTime: string;
   openingTime: string;
+  extended?: boolean;
+  schedule?: CalendarExtendedSchedule;
   space: string;
   spaceColor: string;
   backupSpace: string;
   category: CalendarCategory;
+  nature?: CalendarNature;
+  visibility?: CalendarVisibility;
+  tags?: string[];
   domain: CalendarDomain;
   status: CalendarStatus;
   organizer: string;
+  ancRequested?: boolean;
+  ancNotes?: string;
   serviceNote: string;
   internalNotes: string;
   updatedAt: string;
@@ -216,8 +246,10 @@ export type CalendarConflict = {
   date: string;
   space: string;
   severity: "conflict" | "warning";
+  isDuplicate?: boolean;
   eventIds: string[];
   titles: string[];
+  times?: string[];
   message: string;
 };
 
@@ -257,5 +289,6 @@ export type CalendarStateResponse = {
     lastExported: string;
   };
   conflicts: CalendarConflict[];
+  duplicateCount?: number;
   exportFiles: CalendarExportFile[];
 };

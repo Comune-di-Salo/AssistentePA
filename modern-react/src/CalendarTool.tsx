@@ -3,9 +3,12 @@ import type {
   CalendarCategory,
   CalendarDomain,
   CalendarEvent,
+  CalendarExtendedSchedule,
+  CalendarNature,
   CalendarSpace,
   CalendarStateResponse,
   CalendarStatus,
+  CalendarVisibility,
 } from "./types";
 
 const MONTHS_IT = [
@@ -25,13 +28,40 @@ const MONTHS_IT = [
 const WEEKDAYS_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 
 const CATEGORY_LABELS: Record<CalendarCategory, string> = {
-  evento: "Evento culturale",
-  manifestazione: "Manifestazione",
+  evento: "Evento / Manifestazione",
+  incontro: "Incontro / Conferenza / Autore",
+  corso: "Corso / Laboratorio",
+  mostra: "Mostra / Rassegna",
+  assemblea: "Assemblea / Riunione",
   matrimonio: "Matrimonio civile",
-  istituzionale: "Istituzionale / Interno",
-  chiusura: "Chiusura / Allestimento",
+  condominiale: "Riunione condominiale",
+  chiusura: "Logistica / Allestimento / Viabilità",
   festivita: "Festività",
 };
+
+const NATURE_LABELS: Record<CalendarNature, string> = {
+  comunale: "Iniziativa comunale",
+  patrocinata: "Iniziativa patrocinata",
+  terzi: "Terzi / Concessione spazio",
+  istituzionale: "Uso interno / Istituzionale",
+};
+
+const VISIBILITY_LABELS: Record<CalendarVisibility, string> = {
+  pubblico: "Aperto al pubblico",
+  privato: "Privato / Chiuso",
+};
+
+const PRESET_TAGS = [
+  "Sport",
+  "Cultura",
+  "Bambini",
+  "Musica",
+  "Teatro",
+  "Salò in Scena",
+  "Dialoghi sul Golfo",
+  "CPS",
+  "Stefylandia",
+];
 
 const DOMAIN_LABELS: Record<CalendarDomain, string> = {
   manifestazioni: "Manifestazioni",
@@ -46,7 +76,7 @@ const STATUS_LABELS: Record<CalendarStatus, string> = {
   annullato: "Annullato",
 };
 
-type ViewMode = "month" | "table" | "list";
+type ViewMode = "next30" | "table" | "list" | "month";
 
 type EventDraft = {
   id?: string;
@@ -57,17 +87,59 @@ type EventDraft = {
   startTime: string;
   endTime: string;
   openingTime: string;
+  extended: boolean;
+  schedule: CalendarExtendedSchedule;
   space: string;
   spaceColor: string;
   backupSpace: string;
   category: CalendarCategory;
+  nature: CalendarNature;
+  visibility: CalendarVisibility;
+  tags: string[];
   domain: CalendarDomain;
   status: CalendarStatus;
   organizer: string;
+  ancRequested: boolean;
+  ancNotes: string;
   serviceNote: string;
   internalNotes: string;
   repeatWeeks: number;
 };
+
+function emptySchedule(): CalendarExtendedSchedule {
+  return {
+    weekday: {start: "", end: ""},
+    saturday: {start: "", end: ""},
+    holiday: {start: "", end: ""},
+    exceptions: "",
+  };
+}
+
+function formatExtendedSchedule(sched?: CalendarExtendedSchedule): string {
+  if (!sched) return "";
+  const hasAny = Boolean(
+    sched.weekday?.start || sched.weekday?.end ||
+    sched.saturday?.start || sched.saturday?.end ||
+    sched.holiday?.start || sched.holiday?.end
+  );
+  const parts: string[] = [];
+  const add = (label: string, slot?: {start: string; end: string}) => {
+    const st = slot?.start || "";
+    const en = slot?.end || "";
+    if (st && en) parts.push(`${label} ${st}–${en}`);
+    else if (st) parts.push(`${label} dalle ${st}`);
+    else if (hasAny) parts.push(`${label} chiuso`);
+  };
+  if (hasAny) {
+    add("Lun–Ven", sched.weekday);
+    add("Sab", sched.saturday);
+    add("Dom e festivi", sched.holiday);
+  }
+  const base = parts.join(" | ");
+  const exc = (sched.exceptions || "").trim();
+  if (exc) return base ? `${base} · ${exc}` : exc;
+  return base;
+}
 
 type ImportPreviewItem = {
   startDate: string;
@@ -129,8 +201,284 @@ function contrastText(hex: string): string {
   return lum > 0.58 ? "#111827" : "#ffffff";
 }
 
+function normalizeSpaceKey(raw: string): string {
+  const base = String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const tokens = base.split(" ").filter(t => t && !["dei", "delle", "degli", "della", "dello", "del", "di", "la", "il", "lo", "l"].includes(t));
+  return tokens.length ? tokens.join(" ") : base;
+}
+
+function findDuplicateSpace(raw: string, spaces: CalendarSpace[]): CalendarSpace | null {
+  const key = normalizeSpaceKey(raw);
+  if (!key) return null;
+  for (const sp of spaces) {
+    if (normalizeSpaceKey(sp.name) === key) return sp;
+  }
+  return null;
+}
+
+function SpaceCombobox({
+  spaces,
+  value,
+  onChange,
+  disabled = false,
+  placeholder = "Scrivi per cercare uno spazio…",
+  emptyLabel = "(Nessuno spazio)",
+  ariaLabel = "Seleziona spazio",
+  allowOther = false,
+  otherMode = false,
+  otherText = "",
+  otherColor = "#94a3b8",
+  otherSaveToCatalog = true,
+  onOtherModeChange,
+  onOtherTextChange,
+  onOtherColorChange,
+  onOtherSaveToCatalogChange,
+  compact = false,
+}: {
+  spaces: CalendarSpace[];
+  value: string;
+  onChange: (spaceName: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  emptyLabel?: string;
+  ariaLabel?: string;
+  allowOther?: boolean;
+  otherMode?: boolean;
+  otherText?: string;
+  otherColor?: string;
+  otherSaveToCatalog?: boolean;
+  onOtherModeChange?: (active: boolean) => void;
+  onOtherTextChange?: (text: string) => void;
+  onOtherColorChange?: (color: string) => void;
+  onOtherSaveToCatalogChange?: (save: boolean) => void;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState(otherMode ? "Altro" : value);
+  const wrapRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    setQuery(otherMode ? "Altro" : value);
+  }, [value, otherMode]);
+
+  React.useEffect(() => {
+    const onDocClick = (ev: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
+        setOpen(false);
+        setQuery(otherMode ? "Altro" : value);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [otherMode, value]);
+
+  const trimmedQ = query.trim();
+  const normQ = normalizeSpaceKey(trimmedQ);
+  const showAll = !trimmedQ || (!otherMode && trimmedQ === value) || (otherMode && trimmedQ.toLowerCase() === "altro");
+  const matches = React.useMemo(() => {
+    if (showAll) return spaces;
+    return spaces.filter(sp => {
+      const nName = normalizeSpaceKey(sp.name);
+      const rawLow = sp.name.toLowerCase();
+      return nName.includes(normQ) || rawLow.includes(trimmedQ.toLowerCase());
+    });
+  }, [spaces, showAll, normQ, trimmedQ]);
+
+  const duplicateInOther = otherMode ? findDuplicateSpace(otherText, spaces) : null;
+  const selectedMeta = !otherMode ? spaces.find(s => s.name === value) : null;
+
+  const pickSpace = (name: string) => {
+    onOtherModeChange?.(false);
+    onOtherTextChange?.("");
+    onChange(name);
+    setQuery(name);
+    setOpen(false);
+  };
+
+  const pickOther = (seedText = "") => {
+    onOtherModeChange?.(true);
+    if (seedText) onOtherTextChange?.(seedText);
+    setQuery("Altro");
+    setOpen(false);
+  };
+
+  return (
+    <div className={`calSpaceCombo ${compact ? "compact" : ""}`} ref={wrapRef}>
+      <div className="calSpaceComboInputWrap">
+        {selectedMeta && (
+          <span className="calSpaceComboSwatch" style={{background: selectedMeta.color}} aria-hidden="true"/>
+        )}
+        <input
+          type="text"
+          disabled={disabled}
+          value={query}
+          aria-label={ariaLabel}
+          placeholder={placeholder}
+          onFocus={() => {
+            if (!disabled) {
+              setOpen(true);
+              if (query === value || query === "Altro") setQuery("");
+            }
+          }}
+          onChange={e => {
+            const nextVal = e.target.value;
+            setQuery(nextVal);
+            setOpen(true);
+            if (!nextVal.trim() && !allowOther) {
+              onChange("");
+            }
+          }}
+          onKeyDown={e => {
+            if (e.key === "Escape") {
+              setOpen(false);
+              setQuery(otherMode ? "Altro" : value);
+            } else if (e.key === "Enter" && open) {
+              if (matches.length === 1) {
+                e.preventDefault();
+                pickSpace(matches[0].name);
+              }
+            }
+          }}
+        />
+        {!disabled && (value || otherMode || query) && (
+          <button
+            type="button"
+            className="calSpaceComboClear"
+            aria-label={`Pulisci ${ariaLabel}`}
+            onMouseDown={e => {
+              e.preventDefault();
+              pickSpace("");
+            }}
+          >
+            ✕
+          </button>
+        )}
+      </div>
+
+      {open && !disabled && (
+        <div className="calSpaceComboMenu" role="listbox" aria-label={`Suggerimenti ${ariaLabel}`}>
+          <button
+            type="button"
+            className={`calSpaceComboOpt muted ${!value && !otherMode ? "selected" : ""}`}
+            onMouseDown={e => {
+              e.preventDefault();
+              pickSpace("");
+            }}
+          >
+            <span>{emptyLabel}</span>
+          </button>
+
+          {matches.map(sp => (
+            <button
+              key={sp.id}
+              type="button"
+              role="option"
+              aria-selected={!otherMode && value === sp.name}
+              className={`calSpaceComboOpt ${!otherMode && value === sp.name ? "selected" : ""}`}
+              onMouseDown={e => {
+                e.preventDefault();
+                pickSpace(sp.name);
+              }}
+            >
+              <span className="calSpaceComboDot" style={{background: sp.color}}/>
+              <span className="calSpaceComboName">{sp.name}</span>
+              <small className="calSpaceComboDom">{DOMAIN_LABELS[sp.domain]}</small>
+            </button>
+          ))}
+
+          {matches.length === 0 && (
+            <div className="calSpaceComboEmpty">Nessuno spazio trovato per «{trimmedQ}»</div>
+          )}
+
+          {allowOther && (
+            <button
+              type="button"
+              className={`calSpaceComboOpt otherOpt ${otherMode ? "selected" : ""}`}
+              onMouseDown={e => {
+                e.preventDefault();
+                const seed = trimmedQ && trimmedQ.toLowerCase() !== "altro" && matches.length === 0 ? trimmedQ : otherText;
+                pickOther(seed);
+              }}
+            >
+              <span>
+                + Altro{trimmedQ && trimmedQ.toLowerCase() !== "altro" && matches.length === 0 ? `: «${trimmedQ}»` : " (specifica un altro spazio…)"}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {allowOther && otherMode && (
+        <div className="calOtherSpaceBox">
+          <label className="calOtherLabel">
+            <span>Specifica cos'è «Altro» *</span>
+            <input
+              type="text"
+              required
+              disabled={disabled}
+              value={otherText}
+              aria-label="Specifica nuovo spazio Altro"
+              placeholder="Es. Villa Galnica / Campo sportivo…"
+              onChange={e => onOtherTextChange?.(e.target.value)}
+            />
+          </label>
+          {duplicateInOther ? (
+            <div className="calSpaceDupWarn" role="alert">
+              <span>
+                ⚠ Lo spazio <strong>«{otherText.trim()}»</strong> esiste già nell'elenco come{" "}
+                <strong>«{duplicateInOther.name}»</strong>.
+              </span>
+              <button
+                type="button"
+                className="btn light small"
+                onClick={() => pickSpace(duplicateInOther.name)}
+              >
+                Usa «{duplicateInOther.name}»
+              </button>
+            </div>
+          ) : (
+            otherText.trim() && (
+              <div className="calOtherSaveRow">
+                <label className="calAncCheck">
+                  <input
+                    type="checkbox"
+                    checked={otherSaveToCatalog}
+                    onChange={e => onOtherSaveToCatalogChange?.(e.target.checked)}
+                  />
+                  <span>Salva nel catalogo spazi condiviso</span>
+                </label>
+                {otherSaveToCatalog && (
+                  <input
+                    type="color"
+                    value={otherColor}
+                    title="Colore del nuovo spazio"
+                    onChange={e => onOtherColorChange?.(e.target.value)}
+                  />
+                )}
+              </div>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function eventOccursOn(ev: CalendarEvent, dayIso: string): boolean {
+  if (ev.extended) {
+    return ev.startDate === dayIso || ev.endDate === dayIso;
+  }
   return ev.startDate <= dayIso && dayIso <= (ev.endDate || ev.startDate);
+}
+
+function extendedOverlapsRange(ev: CalendarEvent, rangeStart: string, rangeEnd: string): boolean {
+  if (!ev.extended) return false;
+  return ev.startDate <= rangeEnd && (ev.endDate || ev.startDate) >= rangeStart;
 }
 
 function makeEmptyDraft(dateStr: string, spaces: CalendarSpace[]): EventDraft {
@@ -143,13 +491,20 @@ function makeEmptyDraft(dateStr: string, spaces: CalendarSpace[]): EventDraft {
     startTime: "",
     endTime: "",
     openingTime: "",
+    extended: false,
+    schedule: emptySchedule(),
     space: first?.name || "",
     spaceColor: first?.color || "#e2e8f0",
     backupSpace: "",
     category: "evento",
+    nature: "comunale",
+    visibility: "pubblico",
+    tags: [],
     domain: "manifestazioni",
     status: "confermato",
     organizer: "",
+    ancRequested: false,
+    ancNotes: "",
     serviceNote: "",
     internalNotes: "",
     repeatWeeks: 1,
@@ -217,7 +572,7 @@ export function CalendarTool({
   const [notice, setNotice] = React.useState("");
 
   // Navigazione mese & vista
-  const [viewMode, setViewMode] = React.useState<ViewMode>("month");
+  const [viewMode, setViewMode] = React.useState<ViewMode>("next30");
   const [cursorYear, setCursorYear] = React.useState(now.getFullYear());
   const [cursorMonth, setCursorMonth] = React.useState(now.getMonth());
   const [monthInitialized, setMonthInitialized] = React.useState(false);
@@ -226,9 +581,12 @@ export function CalendarTool({
   const [search, setSearch] = React.useState("");
   const [filterSpace, setFilterSpace] = React.useState("");
   const [filterCategory, setFilterCategory] = React.useState("");
+  const [filterNature, setFilterNature] = React.useState("");
+  const [filterVisibility, setFilterVisibility] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
   const [conflictsOpen, setConflictsOpen] = React.useState(false);
+  const [tagInput, setTagInput] = React.useState("");
 
   // Setup / Impostazioni
   const [folderInput, setFolderInput] = React.useState("");
@@ -250,6 +608,10 @@ export function CalendarTool({
   // Modale Evento
   const [eventModalOpen, setEventModalOpen] = React.useState(false);
   const [eventDraft, setEventDraft] = React.useState<EventDraft>(() => makeEmptyDraft(todayIso(), []));
+  const [spaceOtherMode, setSpaceOtherMode] = React.useState(false);
+  const [spaceOtherText, setSpaceOtherText] = React.useState("");
+  const [spaceOtherColor, setSpaceOtherColor] = React.useState("#94a3b8");
+  const [spaceOtherSave, setSpaceOtherSave] = React.useState(true);
   const [dragEventId, setDragEventId] = React.useState<string | null>(null);
   const [dragOverDate, setDragOverDate] = React.useState<string>("");
 
@@ -415,7 +777,7 @@ export function CalendarTool({
     }
   };
 
-  const handleDownloadFile = async (format: "docx" | "xlsx" | "pdf", mode: "internal" | "public" = "internal") => {
+  const handleDownloadFile = async (format: "docx" | "xlsx" | "pdf", mode: "internal" | "public" | "anc" = "internal") => {
     setBusy(true);
     setError("");
     try {
@@ -426,7 +788,7 @@ export function CalendarTool({
       }
       const blob = await res.blob();
       const prefix = calState?.config.filePrefix || "Calendario_Eventi";
-      const suffix = mode === "public" ? "_pubblico" : "";
+      const suffix = mode === "anc" ? "_ANC" : mode === "public" ? "_pubblico" : "";
       const filename = `${prefix}${suffix}.${format}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -444,14 +806,45 @@ export function CalendarTool({
     }
   };
 
+  const handleNormalizeAllTexts = async () => {
+    if (!calState?.writable) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/events/normalize-texts", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      setCalState(res.state);
+      const count = res.updatedCount || 0;
+      setNotice(
+        (count > 0
+          ? `Regolarizzati maiuscole, spazi e campi su ${count} ${count === 1 ? "evento" : "eventi"}.`
+          : "Tutti i testi risultano già uniformi.")
+        + summarizeExport(res.exportResult)
+      );
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openNewEvent = (dateStr?: string) => {
     if (!calState?.writable) return;
     const baseDate = dateStr || isoDate(cursorYear, cursorMonth, 1);
     setEventDraft(makeEmptyDraft(baseDate, calState.spaces));
+    setSpaceOtherMode(false);
+    setSpaceOtherText("");
+    setSpaceOtherColor("#94a3b8");
+    setSpaceOtherSave(true);
+    setTagInput("");
     setEventModalOpen(true);
   };
 
   const openEditEvent = (ev: CalendarEvent) => {
+    const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
     setEventDraft({
       id: ev.id,
       title: ev.title,
@@ -461,17 +854,33 @@ export function CalendarTool({
       startTime: ev.startTime,
       endTime: ev.endTime,
       openingTime: ev.openingTime,
+      extended: Boolean(ev.extended),
+      schedule: ev.schedule ? {
+        weekday: {...(ev.schedule.weekday || {start: "", end: ""})},
+        saturday: {...(ev.schedule.saturday || {start: "", end: ""})},
+        holiday: {...(ev.schedule.holiday || {start: "", end: ""})},
+        exceptions: ev.schedule.exceptions || "",
+      } : emptySchedule(),
       space: ev.space,
       spaceColor: ev.spaceColor,
       backupSpace: ev.backupSpace,
       category: ev.category,
+      nature: ev.nature || "comunale",
+      visibility: ev.visibility || "pubblico",
+      tags: Array.isArray(ev.tags) ? [...ev.tags] : [],
       domain: ev.domain,
       status: ev.status,
       organizer: ev.organizer,
+      ancRequested: Boolean(ev.ancRequested || (ev.serviceNote && ev.serviceNote.toLowerCase().includes("anc"))),
+      ancNotes: ev.ancNotes || (ev.serviceNote && ev.serviceNote.toUpperCase() !== "ANC" ? ev.serviceNote : ""),
       serviceNote: ev.serviceNote,
       internalNotes: ev.internalNotes,
       repeatWeeks: 1,
     });
+    setSpaceOtherMode(!knownSpace && Boolean(ev.space));
+    setSpaceOtherText(!knownSpace ? ev.space : "");
+    setSpaceOtherColor(ev.spaceColor || "#94a3b8");
+    setSpaceOtherSave(false);
     setEventModalOpen(true);
   };
 
@@ -480,7 +889,7 @@ export function CalendarTool({
     setEventDraft(prev => ({
       ...prev,
       space: spaceName,
-      spaceColor: match?.color || prev.spaceColor,
+      spaceColor: match?.color || "#e2e8f0",
       domain: match?.domain || prev.domain,
     }));
   };
@@ -488,22 +897,53 @@ export function CalendarTool({
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!calState?.writable) return;
+
+    let finalSpace = eventDraft.space;
+    let finalSpaceColor = eventDraft.spaceColor;
+    let newSpacePayload: {name: string; color: string; domain: CalendarDomain} | undefined;
+
+    if (spaceOtherMode) {
+      const cleanOther = spaceOtherText.trim();
+      if (!cleanOther) {
+        setError("Hai scelto «Altro»: specifica il nome dello spazio.");
+        return;
+      }
+      const dup = findDuplicateSpace(cleanOther, calState.spaces);
+      if (dup) {
+        setError(`Lo spazio «${cleanOther}» esiste già nell'elenco come «${dup.name}». Seleziona quello esistente.`);
+        return;
+      }
+      finalSpace = cleanOther;
+      finalSpaceColor = spaceOtherColor;
+      if (spaceOtherSave) {
+        newSpacePayload = {
+          name: cleanOther,
+          color: spaceOtherColor,
+          domain: eventDraft.domain,
+        };
+      }
+    }
+
     setBusy(true);
     setError("");
     try {
-      const payload = {
+      const payload: any = {
         event: {
           ...eventDraft,
+          space: finalSpace,
+          spaceColor: finalSpaceColor,
           endDate: eventDraft.endDate && eventDraft.endDate >= eventDraft.startDate ? eventDraft.endDate : eventDraft.startDate,
         },
         repeatWeeks: eventDraft.id ? 1 : Math.max(1, Number(eventDraft.repeatWeeks) || 1),
       };
+      if (newSpacePayload) payload.newSpace = newSpacePayload;
       const res = await apiJson("/api/calendar/events", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload),
       });
       setCalState(res.state);
+      setSpacesDraft(res.state.spaces);
       setEventModalOpen(false);
       const savedCount = (res.saved || []).length;
       setNotice(
@@ -521,20 +961,72 @@ export function CalendarTool({
     }
   };
 
-  const handleDeleteEvent = async () => {
-    if (!eventDraft.id || !calState?.writable) return;
-    if (!window.confirm(`Eliminare l'evento «${eventDraft.title}» dal calendario condiviso?`)) return;
+  const handleDeleteEventById = async (eventId: string, label: string) => {
+    if (!eventId || !calState?.writable) return;
+    if (!window.confirm(`Eliminare l'evento «${label}» dal calendario condiviso?`)) return;
     setBusy(true);
     setError("");
     try {
       const res = await apiJson("/api/calendar/events/delete", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id: eventDraft.id}),
+        body: JSON.stringify({id: eventId}),
       });
       setCalState(res.state);
       setEventModalOpen(false);
-      setNotice(`Evento «${eventDraft.title}» eliminato.` + summarizeExport(res.exportResult));
+      setNotice(`Evento «${label}» eliminato.` + summarizeExport(res.exportResult));
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteEvent = async () => {
+    if (!eventDraft.id) return;
+    await handleDeleteEventById(eventDraft.id, eventDraft.title);
+  };
+
+  const handleCleanupDuplicates = async () => {
+    if (!calState?.writable) return;
+    if (!window.confirm("Unire ed eliminare automaticamente tutti gli eventi duplicati rilevati? Per ogni coppia verrà mantenuta la versione più completa.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/events/cleanup-duplicates", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      setCalState(res.state);
+      const removed = res.cleanupResult?.removedCount || 0;
+      setNotice(
+        (removed > 0
+          ? `Rimossi ${removed} ${removed === 1 ? "doppione" : "doppioni"} dal calendario.`
+          : "Nessun doppione da rimuovere.")
+        + summarizeExport(res.exportResult)
+      );
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearAllEvents = async () => {
+    if (!calState?.writable) return;
+    if (!window.confirm("Vuoi svuotare TUTTI gli eventi dal calendario condiviso su SharePoint? Gli spazi/colori resteranno salvati. L'operazione non è annullabile.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/events/clear", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      setCalState(res.state);
+      setSettingsOpen(false);
+      setNotice(`Calendario svuotato (${res.removedCount || 0} eventi rimossi).` + summarizeExport(res.exportResult));
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -586,6 +1078,12 @@ export function CalendarTool({
   const handleAddSpaceRow = () => {
     const clean = newSpaceName.trim();
     if (!clean) return;
+    const dup = findDuplicateSpace(clean, spacesDraft);
+    if (dup) {
+      setError(`Lo spazio «${clean}» è già presente nel catalogo come «${dup.name}».`);
+      return;
+    }
+    setError("");
     const id = clean.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || `spazio_${Date.now()}`;
     setSpacesDraft(prev => [
       ...prev,
@@ -682,15 +1180,17 @@ export function CalendarTool({
     return all.filter(ev => {
       if (filterSpace && ev.space !== filterSpace && ev.backupSpace !== filterSpace) return false;
       if (filterCategory && ev.category !== filterCategory) return false;
+      if (filterNature && (ev.nature || "comunale") !== filterNature) return false;
+      if (filterVisibility && (ev.visibility || "pubblico") !== filterVisibility) return false;
       if (filterStatus && ev.status !== filterStatus) return false;
-      if (onlyAnc && !ev.serviceNote.trim()) return false;
+      if (onlyAnc && !ev.ancRequested && !ev.serviceNote.trim()) return false;
       if (q) {
-        const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.backupSpace} ${ev.organizer} ${ev.serviceNote} ${ev.internalNotes}`.toLocaleLowerCase("it");
+        const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.backupSpace} ${ev.organizer} ${ev.ancNotes || ""} ${ev.serviceNote} ${(ev.tags || []).join(" ")} ${ev.internalNotes}`.toLocaleLowerCase("it");
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [calState?.events, filterCategory, filterSpace, filterStatus, onlyAnc, search]);
+  }, [calState?.events, filterCategory, filterNature, filterSpace, filterStatus, filterVisibility, onlyAnc, search]);
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
@@ -700,6 +1200,35 @@ export function CalendarTool({
 
   const monthCells = React.useMemo(() => buildMonthGrid(cursorYear, cursorMonth), [cursorYear, cursorMonth]);
   const monthDaysCount = React.useMemo(() => new Date(cursorYear, cursorMonth + 1, 0).getDate(), [cursorYear, cursorMonth]);
+  const next30Days = React.useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return Array.from({length: 30}, (_, idx) => {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx);
+      return {
+        dateObj: d,
+        iso: isoDate(d.getFullYear(), d.getMonth(), d.getDate()),
+        dayNum: d.getDate(),
+        month: d.getMonth(),
+        year: d.getFullYear(),
+        wd: WEEKDAYS_SHORT[(d.getDay() + 6) % 7],
+        isToday: idx === 0,
+      };
+    });
+  }, []);
+  const activeExtendedEvents = React.useMemo(() => {
+    if (viewMode === "next30") {
+      const first = next30Days[0].iso;
+      const last = next30Days[next30Days.length - 1].iso;
+      return filteredEvents.filter(ev => extendedOverlapsRange(ev, first, last));
+    }
+    if (viewMode === "table" || viewMode === "month") {
+      const first = isoDate(cursorYear, cursorMonth, 1);
+      const last = isoDate(cursorYear, cursorMonth, monthDaysCount);
+      return filteredEvents.filter(ev => extendedOverlapsRange(ev, first, last));
+    }
+    return [];
+  }, [cursorMonth, cursorYear, filteredEvents, monthDaysCount, next30Days, viewMode]);
 
   if (loading && !calState) {
     return (
@@ -876,44 +1405,103 @@ export function CalendarTool({
                   ↓ Excel
                 </button>
                 <button type="button" className="btn light small" disabled={busy} onClick={() => handleDownloadFile("pdf", "internal")}>
-                  ↓ PDF bozza
+                  ↓ PDF uso interno
                 </button>
                 <button
                   type="button"
                   className="btn light small"
                   disabled={busy}
                   onClick={() => handleDownloadFile("pdf", "public")}
-                  title="PDF pulito senza note interne, matrimoni o bozze da confermare"
+                  title="PDF pulito con i soli eventi confermati e aperti al pubblico"
                 >
                   ↓ PDF pubblico
+                </button>
+                <button
+                  type="button"
+                  className="btn light small calAncDlBtn"
+                  disabled={busy}
+                  onClick={() => handleDownloadFile("pdf", "anc")}
+                  title="Genera il PDF filtrato con le sole richieste ANC"
+                >
+                  ↓ File ANC (PDF)
+                </button>
+                <button
+                  type="button"
+                  className="btn light small calAncDlBtn"
+                  disabled={busy}
+                  onClick={() => handleDownloadFile("xlsx", "anc")}
+                  title="Genera il foglio Excel filtrato con le sole richieste ANC"
+                >
+                  ↓ ANC (Excel)
                 </button>
               </div>
             </div>
           </section>
 
-          {calState.conflicts.length > 0 && (
+          {(calState.conflicts.length > 0 || (calState.duplicateCount || 0) > 0) && (
             <section className="calConflictBar" role="status">
               <div className="calConflictHead">
-                <strong>⚠ {calState.conflicts.length} {calState.conflicts.length === 1 ? "sovrapposizione sala rilevata" : "sovrapposizioni sale rilevate"}</strong>
-                <button type="button" className="btn plain small" onClick={() => setConflictsOpen(v => !v)}>
-                  {conflictsOpen ? "Nascondi dettagli" : "Mostra dettagli"}
-                </button>
+                <strong>
+                  ⚠ {calState.conflicts.length} {calState.conflicts.length === 1 ? "sovrapposizione sala rilevata" : "sovrapposizioni sale rilevate"}
+                  {(calState.duplicateCount || 0) > 0 ? ` · ${calState.duplicateCount} ${calState.duplicateCount === 1 ? "doppione" : "doppioni"}` : ""}
+                </strong>
+                <div className="calConflictHeadActions">
+                  {writable && (calState.duplicateCount || 0) > 0 && (
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      disabled={busy}
+                      onClick={handleCleanupDuplicates}
+                    >
+                      ✨ Pulisci doppioni ({calState.duplicateCount})
+                    </button>
+                  )}
+                  {calState.conflicts.length > 0 && (
+                    <button type="button" className="btn plain small" onClick={() => setConflictsOpen(v => !v)}>
+                      {conflictsOpen ? "Nascondi dettagli" : "Mostra dettagli"}
+                    </button>
+                  )}
+                </div>
               </div>
-              {conflictsOpen && (
+              {conflictsOpen && calState.conflicts.length > 0 && (
                 <ul className="calConflictList">
                   {calState.conflicts.map((c, idx) => (
                     <li key={`${c.date}-${idx}`} className={c.severity}>
                       <span>{c.message}</span>
-                      <button
-                        type="button"
-                        className="btn plain small"
-                        onClick={() => {
-                          const target = calState.events.find(e => e.id === c.eventIds[0]);
-                          if (target) openEditEvent(target);
-                        }}
-                      >
-                        Apri evento
-                      </button>
+                      <div className="calConflictRowBtns">
+                        <button
+                          type="button"
+                          className="btn plain small"
+                          onClick={() => {
+                            const target = calState.events.find(e => e.id === c.eventIds[0]);
+                            if (target) openEditEvent(target);
+                          }}
+                        >
+                          Apri 1°
+                        </button>
+                        {c.eventIds[1] && (
+                          <button
+                            type="button"
+                            className="btn plain small"
+                            onClick={() => {
+                              const target = calState.events.find(e => e.id === c.eventIds[1]);
+                              if (target) openEditEvent(target);
+                            }}
+                          >
+                            Apri 2°
+                          </button>
+                        )}
+                        {writable && c.isDuplicate && c.eventIds[1] && (
+                          <button
+                            type="button"
+                            className="btn danger small"
+                            disabled={busy}
+                            onClick={() => handleDeleteEventById(c.eventIds[1], c.titles[1] || c.titles[0])}
+                          >
+                            Elimina doppione
+                          </button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -923,8 +1511,8 @@ export function CalendarTool({
 
           <section className="calToolbar">
             <div className="calViewTabs" role="tablist" aria-label="Modalità di visualizzazione calendario">
-              <button type="button" role="tab" aria-selected={viewMode === "month"} className={viewMode === "month" ? "active" : ""} onClick={() => setViewMode("month")}>
-                Mese
+              <button type="button" role="tab" aria-selected={viewMode === "next30"} className={viewMode === "next30" ? "active" : ""} onClick={() => setViewMode("next30")}>
+                Prossimi 30 giorni
               </button>
               <button type="button" role="tab" aria-selected={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>
                 Tabella mese
@@ -932,9 +1520,12 @@ export function CalendarTool({
               <button type="button" role="tab" aria-selected={viewMode === "list"} className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>
                 Elenco ({filteredEvents.length})
               </button>
+              <button type="button" role="tab" aria-selected={viewMode === "month"} className={viewMode === "month" ? "active" : ""} onClick={() => setViewMode("month")}>
+                Calendario
+              </button>
             </div>
 
-            {viewMode !== "list" && (
+            {(viewMode === "table" || viewMode === "month") && (
               <div className="calMonthNav">
                 <button type="button" className="btn light small" onClick={() => stepMonth(-1)} aria-label="Mese precedente">◀</button>
                 <strong className="calMonthTitle">{MONTHS_IT[cursorMonth]} {cursorYear}</strong>
@@ -951,17 +1542,31 @@ export function CalendarTool({
                 placeholder="Cerca evento, sala, ANC…"
                 aria-label="Cerca nel calendario"
               />
-              <select value={filterSpace} onChange={e => setFilterSpace(e.target.value)} aria-label="Filtra per spazio">
-                <option value="">Tutti gli spazi</option>
-                {calState.spaces.map(sp => (
-                  <option key={sp.id} value={sp.name}>{sp.name}</option>
-                ))}
-              </select>
-              <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} aria-label="Filtra per categoria">
-                <option value="">Tutte le categorie</option>
+              <SpaceCombobox
+                compact
+                spaces={calState.spaces}
+                value={filterSpace}
+                onChange={setFilterSpace}
+                placeholder="Filtra spazio (scrivi…)"
+                emptyLabel="Tutti gli spazi"
+                ariaLabel="Filtra per spazio"
+              />
+              <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} aria-label="Filtra per tipologia">
+                <option value="">Tutte le tipologie</option>
                 {(Object.keys(CATEGORY_LABELS) as CalendarCategory[]).map(cat => (
                   <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>
                 ))}
+              </select>
+              <select value={filterNature} onChange={e => setFilterNature(e.target.value)} aria-label="Filtra per inquadramento">
+                <option value="">Tutti gli inquadramenti</option>
+                {(Object.keys(NATURE_LABELS) as CalendarNature[]).map(nat => (
+                  <option key={nat} value={nat}>{NATURE_LABELS[nat]}</option>
+                ))}
+              </select>
+              <select value={filterVisibility} onChange={e => setFilterVisibility(e.target.value)} aria-label="Filtra per visibilità">
+                <option value="">Tutte le visibilità</option>
+                <option value="pubblico">Aperti al pubblico</option>
+                <option value="privato">Privati / Chiusi</option>
               </select>
               <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} aria-label="Filtra per stato">
                 <option value="">Tutti gli stati</option>
@@ -975,6 +1580,141 @@ export function CalendarTool({
               </label>
             </div>
           </section>
+
+          {activeExtendedEvents.length > 0 && (
+            <section className="calExtendedStrip" aria-label="Eventi prolungati attivi nel periodo">
+              <div className="calExtendedStripTitle">📌 Eventi prolungati / continuativi attivi</div>
+              <div className="calExtendedStripList">
+                {activeExtendedEvents.map(ev => {
+                  const schedSummary = formatExtendedSchedule(ev.schedule);
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      className={`calExtendedCard ${ev.status === "da_confermare" ? "draft" : ""}`}
+                      onClick={() => openEditEvent(ev)}
+                    >
+                      <div className="calExtendedCardTop">
+                        <strong>{ev.title}</strong>
+                        <span className="calSpanTag">
+                          {formatDateIt(ev.startDate)} → {formatDateIt(ev.endDate)}
+                        </span>
+                        {ev.space && (
+                          <span
+                            className="calSpacePill"
+                            style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
+                          >
+                            {ev.space}
+                          </span>
+                        )}
+                      </div>
+                      {schedSummary && <span className="calExtendedSched">{schedSummary}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {viewMode === "next30" && (
+            <section className="calTableWrap" aria-label="Tabella prossimi 30 giorni">
+              <table className="calMonthTable">
+                <thead>
+                  <tr>
+                    <th className="colDay">#</th>
+                    <th className="colWd">Giorno</th>
+                    <th className="colEvents">
+                      PROSSIMI 30 GIORNI ({formatDateIt(next30Days[0].iso)} – {formatDateIt(next30Days[next30Days.length - 1].iso)})
+                    </th>
+                    <th className="colNotes">ANC / Servizi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {next30Days.map((item, idx) => {
+                    const showMonthRow = idx === 0 || item.month !== next30Days[idx - 1].month;
+                    const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, item.iso));
+                    const isHoliday = dayEvents.some(e => e.category === "festivita");
+                    return (
+                      <React.Fragment key={item.iso}>
+                        {showMonthRow && (
+                          <tr className="calMonthDividerRow">
+                            <td colSpan={4}>{MONTHS_IT[item.month].toUpperCase()} {item.year}</td>
+                          </tr>
+                        )}
+                        <tr className={[isHoliday ? "holiday" : item.dateObj.getDay() === 0 ? "sunday" : "", item.isToday ? "todayRow" : ""].filter(Boolean).join(" ")}>
+                          <td className="colDay">
+                            <strong>{item.dayNum}</strong>
+                            {item.isToday && <span className="calTodayPill">OGGI</span>}
+                          </td>
+                          <td className="colWd">{item.wd.toUpperCase()}</td>
+                          <td className="colEvents">
+                            {dayEvents.length === 0 ? (
+                              writable && (
+                                <button type="button" className="calTableEmptyAdd" onClick={() => openNewEvent(item.iso)}>
+                                  + Aggiungi evento
+                                </button>
+                              )
+                            ) : (
+                              <div className="calTableDayList">
+                                {dayEvents.map(ev => (
+                                  <button
+                                    key={`${ev.id}-${item.iso}`}
+                                    type="button"
+                                    className={`calTableEv ${ev.status === "da_confermare" ? "draft" : ""} ${ev.status === "annullato" ? "cancelled" : ""}`}
+                                    onClick={() => openEditEvent(ev)}
+                                  >
+                                    <div className="calTableEvHead">
+                                      {ev.extended && ev.startDate === item.iso && <span className="calOpenBadge">▶ APERTURA</span>}{" "}
+                                      {ev.extended && ev.endDate === item.iso && ev.startDate !== item.iso && <span className="calCloseBadge">■ CHIUSURA</span>}{" "}
+                                      <strong>{ev.title}</strong>
+                                      {!ev.extended && formatEventTime(ev) && <span> · {formatEventTime(ev)}</span>}
+                                      {ev.extended && formatExtendedSchedule(ev.schedule) && <span> · {formatExtendedSchedule(ev.schedule)}</span>}
+                                      {ev.startDate !== ev.endDate && (
+                                        <span className="calSpanTag">
+                                          dal {formatDateIt(ev.startDate)} al {formatDateIt(ev.endDate)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {ev.openingTime && <div className="calTableEvSub">{ev.openingTime}</div>}
+                                    {ev.description && <div className="calTableEvSub">{ev.description}</div>}
+                                    <div className="calTableEvBadges">
+                                      {ev.category === "matrimonio" && <span className="calWeddingBadge">MATRIMONIO</span>}
+                                      {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}
+                                      {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}
+                                      {ev.visibility === "privato" && ev.category !== "matrimonio" && ev.category !== "condominiale" && (
+                                        <span className="calSpanTag">🔒 Privato</span>
+                                      )}
+                                      {ev.space && (
+                                        <span
+                                          className="calSpacePill"
+                                          style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
+                                        >
+                                          {ev.space}
+                                        </span>
+                                      )}
+                                      {ev.backupSpace && (
+                                        <span className="calBackupTag">Piano B pioggia: {ev.backupSpace}</span>
+                                      )}
+                                      {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="colNotes">
+                            {dayEvents.filter(e => e.serviceNote).map(e => (
+                              <div key={e.id} className="calTableAnc">{e.serviceNote}</div>
+                            ))}
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {viewMode === "month" && (
             <section className="calGridWrap" aria-label={`Calendario mensile ${MONTHS_IT[cursorMonth]} ${cursorYear}`}>
@@ -1057,8 +1797,12 @@ export function CalendarTool({
                               title={`${ev.title}${ev.space ? ` · ${ev.space}` : ""}${ev.serviceNote ? ` · ${ev.serviceNote}` : ""}`}
                             >
                               <span className="calEvChipTop">
-                                {ev.startTime && <b>{ev.startTime}</b>}
-                                <span className="calEvChipTitle">{ev.title}</span>
+                                {ev.extended && ev.startDate === cell.date && <b>▶</b>}
+                                {ev.extended && ev.endDate === cell.date && ev.startDate !== cell.date && <b>■</b>}
+                                {!ev.extended && ev.startTime && <b>{ev.startTime}</b>}
+                                <span className="calEvChipTitle">
+                                  {ev.extended ? `${ev.startDate === cell.date ? "Apertura: " : "Chiusura: "}${ev.title}` : ev.title}
+                                </span>
                               </span>
                               <span className="calEvChipMeta">
                                 {ev.space && (
@@ -1127,8 +1871,11 @@ export function CalendarTool({
                                   onClick={() => openEditEvent(ev)}
                                 >
                                   <div className="calTableEvHead">
+                                    {ev.extended && ev.startDate === dIso && <span className="calOpenBadge">▶ APERTURA</span>}{" "}
+                                    {ev.extended && ev.endDate === dIso && ev.startDate !== dIso && <span className="calCloseBadge">■ CHIUSURA</span>}{" "}
                                     <strong>{ev.title}</strong>
-                                    {formatEventTime(ev) && <span> · {formatEventTime(ev)}</span>}
+                                    {!ev.extended && formatEventTime(ev) && <span> · {formatEventTime(ev)}</span>}
+                                    {ev.extended && formatExtendedSchedule(ev.schedule) && <span> · {formatExtendedSchedule(ev.schedule)}</span>}
                                     {ev.startDate !== ev.endDate && (
                                       <span className="calSpanTag">
                                         dal {formatDateIt(ev.startDate)} al {formatDateIt(ev.endDate)}
@@ -1139,7 +1886,11 @@ export function CalendarTool({
                                   {ev.description && <div className="calTableEvSub">{ev.description}</div>}
                                   <div className="calTableEvBadges">
                                     {ev.category === "matrimonio" && <span className="calWeddingBadge">MATRIMONIO</span>}
-                                    {ev.category === "chiusura" && <span className="calCloseBadge">CHIUSURA / LOGISTICA</span>}
+                                    {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}
+                                    {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}
+                                    {ev.visibility === "privato" && ev.category !== "matrimonio" && ev.category !== "condominiale" && (
+                                      <span className="calSpanTag">🔒 Privato</span>
+                                    )}
                                     {ev.space && (
                                       <span
                                         className="calSpacePill"
@@ -1198,8 +1949,12 @@ export function CalendarTool({
                       </div>
                       <div className="calListMain">
                         <strong>{ev.title}</strong>
+                        {ev.extended && formatExtendedSchedule(ev.schedule) && (
+                          <p className="calExtendedSched">{formatExtendedSchedule(ev.schedule)}</p>
+                        )}
                         {ev.description && <p>{ev.description}</p>}
                         <div className="calTableEvBadges">
+                          {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
                           {ev.space && (
                             <span
                               className="calSpacePill"
@@ -1208,8 +1963,11 @@ export function CalendarTool({
                               {ev.space}
                             </span>
                           )}
-                          <span className="calCatTag">{CATEGORY_LABELS[ev.category]}</span>
-                          {ev.serviceNote && <span className="calAncTag">{ev.serviceNote}</span>}
+                          <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
+                          {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
+                          {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
+                          {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
+                          {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
                           {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
                         </div>
                       </div>
@@ -1266,71 +2024,219 @@ export function CalendarTool({
                   disabled={!writable}
                   min={eventDraft.startDate}
                   value={eventDraft.endDate}
-                  onChange={e => setEventDraft(p => ({...p, endDate: e.target.value}))}
+                  onChange={e => {
+                    const v = e.target.value;
+                    setEventDraft(p => ({...p, endDate: v, extended: v > p.startDate ? p.extended : false}));
+                  }}
                 />
               </label>
 
-              <label className="calField">
-                <span>Ora inizio</span>
-                <input
-                  type="time"
-                  disabled={!writable}
-                  value={eventDraft.startTime}
-                  onChange={e => setEventDraft(p => ({...p, startTime: e.target.value}))}
-                />
-              </label>
-              <label className="calField">
-                <span>Ora fine</span>
-                <input
-                  type="time"
-                  disabled={!writable}
-                  value={eventDraft.endTime}
-                  onChange={e => setEventDraft(p => ({...p, endTime: e.target.value}))}
-                />
-              </label>
+              {eventDraft.endDate > eventDraft.startDate && (
+                <div className="calExtendedToggleBox full">
+                  <label className="calAncCheck">
+                    <input
+                      type="checkbox"
+                      disabled={!writable}
+                      checked={eventDraft.extended}
+                      onChange={e => setEventDraft(p => ({...p, extended: e.target.checked}))}
+                    />
+                    <span>Evento prolungato / continuativo (es. mercatini di Natale, pista di pattinaggio, mostre)</span>
+                  </label>
+                  <small>
+                    Compare in una fascia dedicata in cima al mese (e come apertura/chiusura sui due giorni) con orari diversi tra feriali, sabato e festivi.
+                  </small>
+                </div>
+              )}
 
-              <label className="calField">
-                <span>Spazio / Sala</span>
-                <select
-                  disabled={!writable}
+              {eventDraft.extended && eventDraft.endDate > eventDraft.startDate ? (
+                <div className="calScheduleBox full" aria-label="Orari evento prolungato">
+                  <div className="calScheduleHead">
+                    <strong>Orari di apertura (lascia vuoto se chiuso)</strong>
+                  </div>
+                  <div className="calScheduleRow">
+                    <span>Lun – Ven</span>
+                    <input
+                      type="time"
+                      aria-label="Orario inizio Lun-Ven"
+                      disabled={!writable}
+                      value={eventDraft.schedule.weekday.start}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, weekday: {...p.schedule.weekday, start: e.target.value}}}))}
+                    />
+                    <span>–</span>
+                    <input
+                      type="time"
+                      aria-label="Orario fine Lun-Ven"
+                      disabled={!writable}
+                      value={eventDraft.schedule.weekday.end}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, weekday: {...p.schedule.weekday, end: e.target.value}}}))}
+                    />
+                  </div>
+                  <div className="calScheduleRow">
+                    <span>Sabato</span>
+                    <input
+                      type="time"
+                      aria-label="Orario inizio Sabato"
+                      disabled={!writable}
+                      value={eventDraft.schedule.saturday.start}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, saturday: {...p.schedule.saturday, start: e.target.value}}}))}
+                    />
+                    <span>–</span>
+                    <input
+                      type="time"
+                      aria-label="Orario fine Sabato"
+                      disabled={!writable}
+                      value={eventDraft.schedule.saturday.end}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, saturday: {...p.schedule.saturday, end: e.target.value}}}))}
+                    />
+                  </div>
+                  <div className="calScheduleRow">
+                    <span>Domenica e festivi</span>
+                    <input
+                      type="time"
+                      aria-label="Orario inizio Domenica e festivi"
+                      disabled={!writable}
+                      value={eventDraft.schedule.holiday.start}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, holiday: {...p.schedule.holiday, start: e.target.value}}}))}
+                    />
+                    <span>–</span>
+                    <input
+                      type="time"
+                      aria-label="Orario fine Domenica e festivi"
+                      disabled={!writable}
+                      value={eventDraft.schedule.holiday.end}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, holiday: {...p.schedule.holiday, end: e.target.value}}}))}
+                    />
+                  </div>
+                  <label className="calField">
+                    <span>Eccezioni / note orari (opzionale)</span>
+                    <input
+                      disabled={!writable}
+                      value={eventDraft.schedule.exceptions}
+                      onChange={e => setEventDraft(p => ({...p, schedule: {...p.schedule, exceptions: e.target.value}}))}
+                      placeholder="Es. 25 dicembre chiuso · 31 dicembre aperto fino alle 01:00"
+                    />
+                  </label>
+                </div>
+              ) : (
+                <>
+                  <label className="calField">
+                    <span>Ora inizio</span>
+                    <input
+                      type="time"
+                      disabled={!writable}
+                      value={eventDraft.startTime}
+                      onChange={e => setEventDraft(p => ({...p, startTime: e.target.value}))}
+                    />
+                  </label>
+                  <label className="calField">
+                    <span>Ora fine</span>
+                    <input
+                      type="time"
+                      disabled={!writable}
+                      value={eventDraft.endTime}
+                      onChange={e => setEventDraft(p => ({...p, endTime: e.target.value}))}
+                    />
+                  </label>
+                </>
+              )}
+
+              <div className="calField">
+                <span>Spazio / Sala (scrivi per cercare o scegli Altro)</span>
+                <SpaceCombobox
+                  spaces={calState?.spaces || []}
                   value={eventDraft.space}
-                  onChange={e => handleSpaceSelectInForm(e.target.value)}
-                >
-                  <option value="">(Nessuno spazio specifico)</option>
-                  {(calState?.spaces || []).map(sp => (
-                    <option key={sp.id} value={sp.name}>{sp.name}</option>
-                  ))}
-                  {eventDraft.space && !(calState?.spaces || []).some(s => s.name === eventDraft.space) && (
-                    <option value={eventDraft.space}>{eventDraft.space}</option>
-                  )}
-                </select>
-              </label>
-              <label className="calField">
-                <span>Piano B (riservata in caso di pioggia)</span>
-                <select
+                  onChange={handleSpaceSelectInForm}
                   disabled={!writable}
+                  placeholder="Inizia a scrivere (es. Biblioteca, Centro Sociale, Sala…)"
+                  emptyLabel="(Nessuno spazio specifico)"
+                  ariaLabel="Spazio o sala evento"
+                  allowOther
+                  otherMode={spaceOtherMode}
+                  otherText={spaceOtherText}
+                  otherColor={spaceOtherColor}
+                  otherSaveToCatalog={spaceOtherSave}
+                  onOtherModeChange={setSpaceOtherMode}
+                  onOtherTextChange={setSpaceOtherText}
+                  onOtherColorChange={setSpaceOtherColor}
+                  onOtherSaveToCatalogChange={setSpaceOtherSave}
+                />
+              </div>
+              <div className="calField">
+                <span>Piano B (riservata in caso di pioggia)</span>
+                <SpaceCombobox
+                  spaces={calState?.spaces || []}
                   value={eventDraft.backupSpace}
-                  onChange={e => setEventDraft(p => ({...p, backupSpace: e.target.value}))}
-                >
-                  <option value="">Nessuna</option>
-                  {(calState?.spaces || []).map(sp => (
-                    <option key={sp.id} value={sp.name}>{sp.name}</option>
-                  ))}
-                </select>
-              </label>
+                  onChange={v => setEventDraft(p => ({...p, backupSpace: v}))}
+                  disabled={!writable}
+                  placeholder="Scrivi per cercare la sala di riserva…"
+                  emptyLabel="Nessuna"
+                  ariaLabel="Piano B sala di riserva"
+                />
+              </div>
 
               <label className="calField">
-                <span>Categoria</span>
+                <span>Tipologia (cos'è)</span>
                 <select
                   disabled={!writable}
                   value={eventDraft.category}
-                  onChange={e => setEventDraft(p => ({...p, category: e.target.value as CalendarCategory}))}
+                  onChange={e => {
+                    const cat = e.target.value as CalendarCategory;
+                    const forcePrivate = cat === "matrimonio" || cat === "condominiale" || cat === "chiusura";
+                    setEventDraft(p => ({
+                      ...p,
+                      category: cat,
+                      nature: cat === "matrimonio" || cat === "condominiale" ? "terzi" : cat === "chiusura" ? "istituzionale" : p.nature,
+                      visibility: forcePrivate ? "privato" : p.visibility,
+                    }));
+                  }}
                 >
                   {(Object.keys(CATEGORY_LABELS) as CalendarCategory[]).map(cat => (
                     <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>
                   ))}
                 </select>
               </label>
+              <label className="calField">
+                <span>Inquadramento amministrativo (chi promuove)</span>
+                <select
+                  disabled={!writable}
+                  value={eventDraft.nature}
+                  onChange={e => {
+                    const nat = e.target.value as CalendarNature;
+                    const forcePrivate = eventDraft.category === "matrimonio" || eventDraft.category === "condominiale" || eventDraft.category === "chiusura";
+                    setEventDraft(p => ({
+                      ...p,
+                      nature: nat,
+                      visibility: forcePrivate ? "privato" : nat === "istituzionale" ? "privato" : (nat === "comunale" || nat === "patrocinata" ? "pubblico" : p.visibility),
+                    }));
+                  }}
+                >
+                  {(Object.keys(NATURE_LABELS) as CalendarNature[]).map(nat => (
+                    <option key={nat} value={nat}>{NATURE_LABELS[nat]}</option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="calField">
+                <span>Visibilità (PDF pubblico vs uso interno)</span>
+                <div className="calVisToggle" role="group" aria-label="Visibilità evento">
+                  <button
+                    type="button"
+                    disabled={!writable || eventDraft.category === "matrimonio" || eventDraft.category === "condominiale" || eventDraft.category === "chiusura"}
+                    className={eventDraft.visibility === "pubblico" ? "active public" : ""}
+                    onClick={() => setEventDraft(p => ({...p, visibility: "pubblico"}))}
+                  >
+                    🌐 {VISIBILITY_LABELS.pubblico}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!writable}
+                    className={eventDraft.visibility === "privato" ? "active private" : ""}
+                    onClick={() => setEventDraft(p => ({...p, visibility: "privato"}))}
+                  >
+                    🔒 {VISIBILITY_LABELS.privato}
+                  </button>
+                </div>
+              </div>
               <label className="calField">
                 <span>Stato</span>
                 <select
@@ -1366,31 +2272,123 @@ export function CalendarTool({
                 />
               </label>
 
-              <label className="calField">
-                <span>Organizzatore / Associazione / Ufficio</span>
+              <label className="calField full">
+                <span>Organizzatore / Associazione / Ente</span>
                 <input
                   disabled={!writable}
                   value={eventDraft.organizer}
                   onChange={e => setEventDraft(p => ({...p, organizer: e.target.value}))}
-                  placeholder="Es. A cura della Banda di Salò / Ufficio Demografici"
+                  placeholder="Es. Comitato Centro Sociale / CPS / Stefylandia / Banda di Salò"
                 />
               </label>
-              <label className="calField">
-                <span>Colonna destra: ANC / Presidio / Servizi</span>
-                <input
-                  disabled={!writable}
-                  value={eventDraft.serviceNote}
-                  onChange={e => setEventDraft(p => ({...p, serviceNote: e.target.value}))}
-                  placeholder="Es. ANC oppure APERTURA ANC DA COMUNICARE"
-                />
+
+              <div className="calField full">
+                <span>Tag opzionali (es. Sport, Cultura, rassegne, gruppi)</span>
+                <div className="calTagRow">
+                  {PRESET_TAGS.map(tag => {
+                    const active = eventDraft.tags.some(t => t.toLowerCase() === tag.toLowerCase());
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        disabled={!writable}
+                        className={`calTagBtn ${active ? "active" : ""}`}
+                        onClick={() => {
+                          setEventDraft(p => ({
+                            ...p,
+                            tags: active
+                              ? p.tags.filter(t => t.toLowerCase() !== tag.toLowerCase())
+                              : [...p.tags, tag],
+                          }));
+                        }}
+                      >
+                        {active ? "✓ " : "+ "}{tag}
+                      </button>
+                    );
+                  })}
+                </div>
                 {writable && (
-                  <div className="calQuickChips">
-                    <button type="button" onClick={() => setEventDraft(p => ({...p, serviceNote: "ANC"}))}>ANC</button>
-                    <button type="button" onClick={() => setEventDraft(p => ({...p, serviceNote: "APERTURA ANC DA COMUNICARE"}))}>APERTURA ANC DA COMUNICARE</button>
-                    {eventDraft.serviceNote && <button type="button" onClick={() => setEventDraft(p => ({...p, serviceNote: ""}))}>Pulisci</button>}
+                  <div className="calTagAddRow">
+                    <input
+                      value={tagInput}
+                      onChange={e => setTagInput(e.target.value)}
+                      placeholder="Aggiungi un tag personalizzato…"
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && tagInput.trim()) {
+                          e.preventDefault();
+                          const clean = tagInput.trim();
+                          if (!eventDraft.tags.some(t => t.toLowerCase() === clean.toLowerCase())) {
+                            setEventDraft(p => ({...p, tags: [...p.tags, clean]}));
+                          }
+                          setTagInput("");
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn light small"
+                      disabled={!tagInput.trim()}
+                      onClick={() => {
+                        const clean = tagInput.trim();
+                        if (clean && !eventDraft.tags.some(t => t.toLowerCase() === clean.toLowerCase())) {
+                          setEventDraft(p => ({...p, tags: [...p.tags, clean]}));
+                        }
+                        setTagInput("");
+                      }}
+                    >
+                      + Tag
+                    </button>
                   </div>
                 )}
-              </label>
+                {eventDraft.tags.filter(t => !PRESET_TAGS.some(pt => pt.toLowerCase() === t.toLowerCase())).length > 0 && (
+                  <div className="calTagRow">
+                    {eventDraft.tags
+                      .filter(t => !PRESET_TAGS.some(pt => pt.toLowerCase() === t.toLowerCase()))
+                      .map(t => (
+                        <button
+                          key={t}
+                          type="button"
+                          disabled={!writable}
+                          className="calTagBtn active"
+                          onClick={() => setEventDraft(p => ({...p, tags: p.tags.filter(x => x !== t)}))}
+                        >
+                          {t} ✕
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="calAncBox full">
+                <label className="calAncCheck">
+                  <input
+                    type="checkbox"
+                    disabled={!writable}
+                    checked={eventDraft.ancRequested}
+                    onChange={e => setEventDraft(p => ({...p, ancRequested: e.target.checked, ancNotes: e.target.checked ? p.ancNotes : ""}))}
+                  />
+                  <span>Richiesta ANC (includi questo evento nel file dedicato per ANC)</span>
+                </label>
+                {eventDraft.ancRequested && (
+                  <div className="calField">
+                    <span>Note per ANC</span>
+                    <input
+                      disabled={!writable}
+                      value={eventDraft.ancNotes}
+                      aria-label="Note per ANC"
+                      onChange={e => setEventDraft(p => ({...p, ancNotes: e.target.value}))}
+                      placeholder="Es. Apertura sala ore 17:30 · Presidio uscita · APERTURA ANC DA COMUNICARE"
+                    />
+                    {writable && (
+                      <div className="calQuickChips">
+                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "Apertura e chiusura sala"}))}>Apertura e chiusura sala</button>
+                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "APERTURA ANC DA COMUNICARE"}))}>APERTURA ANC DA COMUNICARE</button>
+                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "Presidio evento"}))}>Presidio evento</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label className="calField full">
                 <span>Descrizione / Dettagli</span>
@@ -1572,9 +2570,21 @@ export function CalendarTool({
                   Aggiorna automaticamente DOCX, Excel e PDF in SharePoint dopo ogni modifica
                 </label>
                 <div className="dialogActions calModalActions full">
-                  <button type="button" className="btn danger small" onClick={handleDisconnectFolder}>
-                    Scollega cartella
-                  </button>
+                  <div className="calConflictRowBtns">
+                    <button type="button" className="btn danger small" onClick={handleDisconnectFolder}>
+                      Scollega cartella
+                    </button>
+                    {writable && (
+                      <>
+                        <button type="button" className="btn light small" disabled={busy} onClick={handleNormalizeAllTexts}>
+                          ✨ Regolarizza testi esistenti
+                        </button>
+                        <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
+                          Svuota calendario
+                        </button>
+                      </>
+                    )}
+                  </div>
                   <div className="calModalRightActions">
                     <button type="button" className="btn light" onClick={() => setSettingsOpen(false)}>Chiudi</button>
                     <button type="submit" className="btn primary" disabled={busy}>Salva impostazioni</button>

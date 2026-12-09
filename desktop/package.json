@@ -1,7 +1,7 @@
 {
   "name": "assistente-pa-desktop",
   "productName": "Assistente PA",
-  "version": "0.15.0-beta.1",
+  "version": "0.15.0-beta.2",
   "description": "Assistente PA: funzioni d'ufficio, Trasparenza PA, Rizzo PII, PDF/A-2b, QR Code Generator e Calendario condiviso",
   "author": "Comune di Salò",
   "private": true,

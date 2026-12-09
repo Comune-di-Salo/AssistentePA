@@ -19,6 +19,7 @@ import io
 import json
 import os
 import re
+import unicodedata
 import uuid
 import zipfile
 from pathlib import Path
@@ -61,18 +62,57 @@ MONTH_NAME_TO_NUM = {m.lower(): i for i, m in enumerate(MONTHS_IT) if i > 0}
 WEEKDAYS_SHORT_IT = ["LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM"]
 WEEKDAYS_FULL_IT = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
 
-VALID_CATEGORIES = ("evento", "manifestazione", "matrimonio", "istituzionale", "chiusura", "festivita")
+VALID_CATEGORIES = (
+    "evento",
+    "incontro",
+    "corso",
+    "mostra",
+    "assemblea",
+    "matrimonio",
+    "condominiale",
+    "chiusura",
+    "festivita",
+)
+VALID_NATURES = ("comunale", "patrocinata", "terzi", "istituzionale")
+VALID_VISIBILITIES = ("pubblico", "privato")
 VALID_DOMAINS = ("manifestazioni", "spazi", "palestre", "istituzionale")
 VALID_STATUSES = ("confermato", "da_confermare", "annullato")
 
 CATEGORY_LABELS = {
-    "evento": "Evento culturale",
-    "manifestazione": "Manifestazione",
+    "evento": "Evento / Manifestazione",
+    "incontro": "Incontro / Conferenza / Autore",
+    "corso": "Corso / Laboratorio",
+    "mostra": "Mostra / Rassegna",
+    "assemblea": "Assemblea / Riunione",
     "matrimonio": "Matrimonio civile",
-    "istituzionale": "Istituzionale / Interno",
-    "chiusura": "Chiusura / Allestimento",
+    "condominiale": "Riunione condominiale",
+    "chiusura": "Logistica / Allestimento / Viabilità",
     "festivita": "Festività",
 }
+
+NATURE_LABELS = {
+    "comunale": "Iniziativa comunale",
+    "patrocinata": "Iniziativa patrocinata",
+    "terzi": "Terzi / Concessione spazio",
+    "istituzionale": "Uso interno / Istituzionale",
+}
+
+VISIBILITY_LABELS = {
+    "pubblico": "Aperto al pubblico",
+    "privato": "Privato / Chiuso",
+}
+
+PRESET_TAGS = [
+    "Sport",
+    "Cultura",
+    "Bambini",
+    "Musica",
+    "Teatro",
+    "Salò in Scena",
+    "Dialoghi sul Golfo",
+    "CPS",
+    "Stefylandia",
+]
 
 DOMAIN_LABELS = {
     "manifestazioni": "Manifestazioni",
@@ -93,9 +133,16 @@ DEFAULT_SPACES: list[dict[str, Any]] = [
     {"id": "sala_consiglio", "name": "Sala Consiglio", "color": "#16a34a", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "saletta_vantini", "name": "Saletta Vantini", "color": "#4ade80", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
     {"id": "sala_appalti", "name": "Sala Appalti", "color": "#86efac", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
-    {"id": "biblioteca", "name": "Biblioteca", "color": "#e81cff", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_auditorium", "name": "Biblioteca Auditorium", "color": "#e81cff", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_spazio_bimbi", "name": "Biblioteca Spazio Bimbi", "color": "#d946ef", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_salotto_cultura", "name": "Biblioteca Salotto Cultura", "color": "#c026d3", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "auditorium_ceccato", "name": "Auditorium P. Ceccato", "color": "#fde047", "textColor": "#3b2f00", "domain": "spazi", "checkConflicts": True},
-    {"id": "centro_sociale", "name": "Centro Sociale", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_sala_conferenze", "name": "Centro Sociale Sala CONFERENZE", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_saletta_ritrovo", "name": "Centro Sociale Saletta di ritrovo", "color": "#22d3ee", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_saletta_bar", "name": "Centro Sociale Saletta Bar", "color": "#38bdf8", "textColor": "#082f49", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_palestra", "name": "Centro Sociale Palestra", "color": "#06b6d4", "textColor": "#ffffff", "domain": "palestre", "checkConflicts": True},
+    {"id": "centro_sociale_segreteria", "name": "Centro Sociale Segreteria", "color": "#67e8f9", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_locale_segreteria", "name": "Centro Sociale Locale adiacente alla segreteria", "color": "#a5f3fc", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "piazza_vittoria", "name": "Piazza Vittoria", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "piazza_emanuele", "name": "Piazza V. Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "piazza_serenissima", "name": "Piazza Serenissima", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
@@ -107,6 +154,9 @@ DEFAULT_SPACES: list[dict[str, Any]] = [
     {"id": "online", "name": "On line", "color": "#dbeafe", "textColor": "#1e3a8a", "domain": "istituzionale", "checkConflicts": False},
     {"id": "da_definire", "name": "Da definire", "color": "#fef3c7", "textColor": "#92400e", "domain": "spazi", "checkConflicts": False},
 ]
+
+_BIBLIOTECA_NEW_SPACES = [s for s in DEFAULT_SPACES if s["id"].startswith("biblioteca_")]
+_CENTRO_SOCIALE_NEW_SPACES = [s for s in DEFAULT_SPACES if s["id"].startswith("centro_sociale_")]
 
 
 def _now_iso() -> str:
@@ -304,6 +354,49 @@ def _normalize_space(raw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _normalize_text_key(text: str) -> str:
+    """Normalizza un testo ignorando accenti, virgolette, punteggiatura e spazi multipli."""
+    s = unicodedata.normalize("NFKD", str(text or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.lower()
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return s
+
+
+def _normalize_space_key(name: str) -> str:
+    base = _normalize_text_key(name)
+    # Rimuove articoli/preposizioni brevi che spesso variano ("sala dei provveditori" == "sala provveditori")
+    tokens = [t for t in base.split() if t not in ("dei", "delle", "degli", "della", "dello", "del", "di", "la", "il", "lo", "l")]
+    return " ".join(tokens) if tokens else base
+
+
+def find_duplicate_space(name: str, spaces: list[dict[str, Any]]) -> dict[str, Any] | None:
+    key = _normalize_space_key(name)
+    if not key:
+        return None
+    for s in spaces:
+        if _normalize_space_key(s.get("name", "")) == key:
+            return s
+    return None
+
+
+def _migrate_legacy_spaces(spaces: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Sostituisce i vecchi spazi generici Biblioteca / Centro Sociale con le nuove sale dettagliate."""
+    ids = {s["id"] for s in spaces}
+    changed = False
+    out: list[dict[str, Any]] = []
+    for sp in spaces:
+        if sp["id"] == "biblioteca" and "biblioteca_auditorium" not in ids:
+            out.extend(dict(x) for x in _BIBLIOTECA_NEW_SPACES)
+            changed = True
+        elif sp["id"] == "centro_sociale" and "centro_sociale_sala_conferenze" not in ids:
+            out.extend(dict(x) for x in _CENTRO_SOCIALE_NEW_SPACES)
+            changed = True
+        else:
+            out.append(sp)
+    return (out, changed)
+
+
 def load_spaces(root: Path) -> list[dict[str, Any]]:
     sp_path = _data_dir(root) / SPACES_FILE
     if sp_path.is_file():
@@ -312,7 +405,13 @@ def load_spaces(root: Path) -> list[dict[str, Any]]:
             if isinstance(raw, list):
                 cleaned = [s for s in (_normalize_space(x) for x in raw) if s]
                 if cleaned:
-                    return cleaned
+                    migrated, changed = _migrate_legacy_spaces(cleaned)
+                    if changed and check_folder_writable(root):
+                        try:
+                            _atomic_write_json(sp_path, migrated)
+                        except OSError:
+                            pass
+                    return migrated
         except Exception:
             pass
     return [dict(s) for s in DEFAULT_SPACES]
@@ -324,10 +423,15 @@ def save_spaces(root: Path, spaces: list[dict[str, Any]]) -> list[dict[str, Any]
     ensure_data_structure(root)
     cleaned: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    seen_keys: dict[str, str] = {}
     for raw in spaces:
         item = _normalize_space(raw)
         if not item:
             continue
+        k = _normalize_space_key(item["name"])
+        if k in seen_keys:
+            raise ValueError(f"Lo spazio «{item['name']}» è già presente come «{seen_keys[k]}».")
+        seen_keys[k] = item["name"]
         if item["id"] in seen_ids:
             item["id"] = f"{item['id']}_{len(cleaned) + 1}"
         seen_ids.add(item["id"])
@@ -336,6 +440,27 @@ def save_spaces(root: Path, spaces: list[dict[str, Any]]) -> list[dict[str, Any]
         raise ValueError("Inserisci almeno uno spazio nel catalogo.")
     _atomic_write_json(_data_dir(root) / SPACES_FILE, cleaned)
     return cleaned
+
+
+def add_custom_space(root: Path, name: str, *, color: str = "#94a3b8", domain: str = "spazi") -> dict[str, Any]:
+    """Aggiunge un nuovo spazio verificando che non esista già un doppione nel catalogo."""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        raise ValueError("Specifica il nome del nuovo spazio.")
+    spaces = load_spaces(root)
+    dup = find_duplicate_space(clean_name, spaces)
+    if dup is not None:
+        raise ValueError(f"Lo spazio «{clean_name}» esiste già nell'elenco come «{dup['name']}».")
+    new_item = _normalize_space({
+        "id": _slugify(clean_name),
+        "name": clean_name,
+        "color": color,
+        "domain": domain,
+        "checkConflicts": True,
+    })
+    assert new_item is not None
+    updated = save_spaces(root, spaces + [new_item])
+    return next(s for s in updated if _normalize_space_key(s["name"]) == _normalize_space_key(clean_name))
 
 
 def load_meta(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -390,10 +515,188 @@ def _find_space_meta(space_name: str, spaces: list[dict[str, Any]]) -> dict[str,
     return None
 
 
+def _easter_sunday(year: int) -> dt.date:
+    """Calcolo esatto della domenica di Pasqua (algoritmo gregoriano)."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return dt.date(year, month, day)
+
+
+def is_italian_holiday(d: dt.date) -> bool:
+    """Restituisce True per le festività nazionali italiane (fisse + Pasqua/Pasquetta)."""
+    if (d.month, d.day) in {
+        (1, 1),   # Capodanno
+        (1, 6),   # Epifania
+        (4, 25),  # Liberazione
+        (5, 1),   # Festa del Lavoro
+        (6, 2),   # Festa della Repubblica
+        (8, 15),  # Ferragosto
+        (11, 1),  # Ognissanti
+        (12, 8),  # Immacolata
+        (12, 25), # Natale
+        (12, 26), # Santo Stefano
+    }:
+        return True
+    easter = _easter_sunday(d.year)
+    return d == easter or d == easter + dt.timedelta(days=1)
+
+
+def _normalize_schedule(raw_sched: Any) -> dict[str, Any]:
+    src = raw_sched if isinstance(raw_sched, dict) else {}
+
+    def _slot(key: str) -> dict[str, str]:
+        s = src.get(key)
+        if not isinstance(s, dict):
+            return {"start": "", "end": ""}
+        return {
+            "start": _normalize_time(str(s.get("start") or "")),
+            "end": _normalize_time(str(s.get("end") or "")),
+        }
+
+    return {
+        "weekday": _slot("weekday"),
+        "saturday": _slot("saturday"),
+        "holiday": _slot("holiday"),
+        "exceptions": str(src.get("exceptions") or "").strip()[:240],
+    }
+
+
+def _schedule_has_any_hours(sched: dict[str, Any]) -> bool:
+    for key in ("weekday", "saturday", "holiday"):
+        slot = sched.get(key) or {}
+        if slot.get("start") or slot.get("end"):
+            return True
+    return False
+
+
+def format_extended_schedule_summary(ev: dict[str, Any]) -> str:
+    """Genera una sintesi leggibile degli orari di un evento prolungato."""
+    sched = _normalize_schedule(ev.get("schedule"))
+    has_any = _schedule_has_any_hours(sched)
+    parts: list[str] = []
+
+    def _fmt_slot(label: str, key: str) -> None:
+        slot = sched[key]
+        st, en = slot["start"], slot["end"]
+        if st and en:
+            parts.append(f"{label} {st}–{en}")
+        elif st:
+            parts.append(f"{label} dalle {st}")
+        elif has_any:
+            parts.append(f"{label} chiuso")
+
+    if has_any:
+        _fmt_slot("Lun–Ven", "weekday")
+        _fmt_slot("Sab", "saturday")
+        _fmt_slot("Dom e festivi", "holiday")
+    summary = " | ".join(parts)
+    exc = sched.get("exceptions", "")
+    if exc:
+        summary = f"{summary} · {exc}" if summary else exc
+    return summary
+
+
+_KEEP_UPPER_WORDS = {
+    "ANC", "CAI", "CPS", "CCNL", "OPCL", "SICP", "SIAE", "CCR", "ASACOM",
+    "PA", "PDF", "ASD", "SSD", "AVIS", "CRI", "ENPALS", "INPS", "II", "III", "IV", "VI", "X",
+}
+_PROPER_NOUNS: dict[str, str] = {
+    "salò": "Salò",
+    "salo": "Salò",
+    "garda": "Garda",
+    "natale": "Natale",
+    "capodanno": "Capodanno",
+    "pasqua": "Pasqua",
+    "pasquetta": "Pasquetta",
+    "carnevale": "Carnevale",
+    "duomo": "Duomo",
+    "vivaldi": "Vivaldi",
+    "stefylandia": "Stefylandia",
+    "soroptimist": "Soroptimist",
+    "millemiglia": "MilleMiglia",
+    "triathlon": "Triathlon",
+    "tedex": "TEDx",
+    "tedx": "TEDx",
+    "pinocchio": "Pinocchio",
+    "collodi": "Collodi",
+    "barbie": "Barbie",
+    "oppenheimer": "Oppenheimer",
+    "boccioni": "Boccioni",
+    "battisti": "Battisti",
+    "ceccato": "Ceccato",
+    "provveditori": "Provveditori",
+    "vantini": "Vantini",
+    "vittoria": "Vittoria",
+    "serenissima": "Serenissima",
+    "emanuele": "Emanuele",
+    "baden": "Baden",
+    "powell": "Powell",
+    "lucia": "Lucia",
+    "stefano": "Stefano",
+    "barbara": "Barbara",
+}
+
+
+def normalize_calendar_text(raw: str, *, is_title: bool = False) -> str:
+    """Regolarizza maiuscole/minuscole, spazi e rimuove marker di formattazione disomogenei."""
+    s = str(raw or "").replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"__([^_]+)__", r"\1", s)
+    lines_out: list[str] = []
+    for line in s.split("\n"):
+        cleaned = re.sub(r"[ \t]+", " ", line).strip()
+        if not cleaned:
+            continue
+        letters = [ch for ch in cleaned if ch.isalpha()]
+        upper_ratio = (sum(1 for ch in letters if ch.isupper()) / len(letters)) if letters else 0.0
+        if len(letters) >= 4 and upper_ratio >= 0.70:
+            def _fix_word(match: re.Match[str]) -> str:
+                w = match.group(0)
+                up = w.upper()
+                if up in _KEEP_UPPER_WORDS:
+                    return up
+                low = w.lower()
+                if low in _PROPER_NOUNS:
+                    return _PROPER_NOUNS[low]
+                return low
+
+            cleaned = re.sub(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", _fix_word, cleaned)
+        else:
+            def _fix_known(match: re.Match[str]) -> str:
+                w = match.group(0)
+                if w.upper() in _KEEP_UPPER_WORDS and (w.isupper() or (len(w) <= 4 and w.lower() in ("anc", "cai", "cps", "ccnl", "siae"))):
+                    return w.upper()
+                if w.lower() in ("salò", "stefylandia", "millemiglia"):
+                    return _PROPER_NOUNS[w.lower()]
+                return w
+
+            cleaned = re.sub(r"[A-Za-zÀ-ÖØ-öø-ÿ]+", _fix_known, cleaned)
+
+        for idx_ch, ch in enumerate(cleaned):
+            if ch.isalpha():
+                cleaned = cleaned[:idx_ch] + ch.upper() + cleaned[idx_ch + 1:]
+                break
+        lines_out.append(cleaned)
+    result = " ".join(lines_out) if is_title else "\n".join(lines_out)
+    return result.strip()
+
+
 def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("Evento non valido")
-    title = str(raw.get("title") or "").strip()
+    title = normalize_calendar_text(str(raw.get("title") or ""), is_title=True)
     if not title:
         raise ValueError("Il titolo dell'evento è obbligatorio")
     start_d = _parse_iso_date(str(raw.get("startDate") or ""))
@@ -404,11 +707,73 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
 
     start_time = _normalize_time(str(raw.get("startTime") or ""))
     end_time = _normalize_time(str(raw.get("endTime") or ""))
-    opening_time = str(raw.get("openingTime") or "").strip()[:100]
+    opening_time = normalize_calendar_text(str(raw.get("openingTime") or ""), is_title=True)[:100]
 
-    category = str(raw.get("category") or "evento").strip().lower()
-    if category not in VALID_CATEGORIES:
+    raw_cat = str(raw.get("category") or "evento").strip().lower()
+    raw_nature = str(raw.get("nature") or "").strip().lower()
+    raw_vis = str(raw.get("visibility") or "").strip().lower()
+
+    if raw_cat == "manifestazione":
         category = "evento"
+    elif raw_cat == "istituzionale":
+        category = "assemblea"
+        if not raw_nature:
+            raw_nature = "istituzionale"
+    elif raw_cat in VALID_CATEGORIES:
+        category = raw_cat
+    else:
+        category = "evento"
+
+    if raw_nature in VALID_NATURES:
+        nature = raw_nature
+    elif category in ("matrimonio", "condominiale"):
+        nature = "terzi"
+    elif category == "chiusura":
+        nature = "istituzionale"
+    else:
+        nature = "comunale"
+
+    if category in ("matrimonio", "condominiale", "chiusura"):
+        visibility = "privato"
+    elif raw_vis in VALID_VISIBILITIES:
+        visibility = raw_vis
+    elif nature == "istituzionale":
+        visibility = "privato"
+    else:
+        visibility = "pubblico"
+
+    raw_tags = raw.get("tags")
+    tags: list[str] = []
+    if isinstance(raw_tags, list):
+        seen_t: set[str] = set()
+        for t in raw_tags:
+            clean_t = normalize_calendar_text(str(t or ""), is_title=True)[:40]
+            if clean_t and clean_t.lower() not in seen_t:
+                seen_t.add(clean_t.lower())
+                tags.append(clean_t)
+    elif isinstance(raw_tags, str) and raw_tags.strip():
+        seen_t = set()
+        for t in raw_tags.split(","):
+            clean_t = normalize_calendar_text(t, is_title=True)[:40]
+            if clean_t and clean_t.lower() not in seen_t:
+                seen_t.add(clean_t.lower())
+                tags.append(clean_t)
+
+    legacy_service = str(raw.get("serviceNote") or "").strip()[:180]
+    if "ancRequested" in raw:
+        anc_requested = bool(raw.get("ancRequested"))
+        anc_notes = str(raw.get("ancNotes") or "").strip()[:240]
+        if anc_requested and not anc_notes and legacy_service and legacy_service.upper() != "ANC":
+            anc_notes = legacy_service
+    else:
+        anc_requested = bool(legacy_service) and ("anc" in legacy_service.lower())
+        anc_notes = "" if legacy_service.upper() == "ANC" else legacy_service
+
+    if anc_requested:
+        service_note = f"ANC — {anc_notes}" if anc_notes and "anc" not in anc_notes.lower() else (anc_notes or "ANC")
+    else:
+        anc_notes = ""
+        service_note = "" if "anc" in legacy_service.lower() else legacy_service
 
     space_name = str(raw.get("space") or "").strip()[:120]
     space_list = spaces or DEFAULT_SPACES
@@ -428,9 +793,9 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
     if domain not in VALID_DOMAINS:
         if sp_match and sp_match.get("domain") in VALID_DOMAINS:
             domain = sp_match["domain"]
-        elif category in ("manifestazione", "evento"):
+        elif category in ("evento", "mostra"):
             domain = "manifestazioni"
-        elif category == "matrimonio":
+        elif category in ("matrimonio", "condominiale", "corso", "incontro"):
             domain = "spazi"
         else:
             domain = "istituzionale"
@@ -443,23 +808,33 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
     if not eid or not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", eid):
         eid = f"evt_{start_d.strftime('%Y%m%d')}_{uuid.uuid4().hex[:8]}"
 
+    extended = bool(raw.get("extended", False)) and end_d > start_d
+    schedule = _normalize_schedule(raw.get("schedule"))
+
     return {
         "id": eid,
         "title": title[:220],
-        "description": str(raw.get("description") or "").strip()[:2000],
+        "description": normalize_calendar_text(str(raw.get("description") or ""))[:2000],
         "startDate": start_d.isoformat(),
         "endDate": end_d.isoformat(),
         "startTime": start_time,
         "endTime": end_time,
         "openingTime": opening_time,
+        "extended": extended,
+        "schedule": schedule,
         "space": space_name,
         "spaceColor": space_color,
         "backupSpace": str(raw.get("backupSpace") or "").strip()[:120],
         "category": category,
+        "nature": nature,
+        "visibility": visibility,
+        "tags": tags,
         "domain": domain,
         "status": status,
-        "organizer": str(raw.get("organizer") or "").strip()[:200],
-        "serviceNote": str(raw.get("serviceNote") or "").strip()[:180],
+        "organizer": normalize_calendar_text(str(raw.get("organizer") or ""), is_title=True)[:200],
+        "ancRequested": anc_requested,
+        "ancNotes": anc_notes,
+        "serviceNote": service_note[:180],
         "internalNotes": str(raw.get("internalNotes") or "").strip()[:1000],
         "updatedAt": str(raw.get("updatedAt") or _now_iso()),
     }
@@ -534,6 +909,139 @@ def move_event(root: Path, event_id: str, new_start_date: str) -> dict[str, Any]
     return ev
 
 
+def _are_duplicate_events(ev_a: dict[str, Any], ev_b: dict[str, Any]) -> bool:
+    """Riconosce eventi duplicati anche con piccole differenze di virgolette, accenti o orario."""
+    if ev_a.get("startDate") != ev_b.get("startDate"):
+        return False
+    ta = _normalize_text_key(ev_a.get("title", ""))
+    tb = _normalize_text_key(ev_b.get("title", ""))
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        sa = _normalize_space_key(ev_a.get("space", ""))
+        sb = _normalize_space_key(ev_b.get("space", ""))
+        # Stesso giorno e stesso titolo normalizzato: duplicato salvo spazi chiaramente diversi ed entrambi valorizzati
+        if not sa or not sb or sa == sb:
+            return True
+    # Confronto parole significative se stessa sala (o stessa sala di riserva) e stesso orario (o uno dei due vuoto)
+    sa = _normalize_space_key(ev_a.get("space", ""))
+    sb = _normalize_space_key(ev_b.get("space", ""))
+    if sa and sb and sa == sb:
+        t1, t2 = ev_a.get("startTime", ""), ev_b.get("startTime", "")
+        if not t1 or not t2 or t1 == t2:
+            wa = {w for w in ta.split() if len(w) >= 3}
+            wb = {w for w in tb.split() if len(w) >= 3}
+            if wa and wb:
+                jaccard = len(wa & wb) / len(wa | wb)
+                if jaccard >= 0.72:
+                    return True
+    return False
+
+
+def _event_richness_score(ev: dict[str, Any]) -> tuple[int, int, int, str]:
+    """Sceglie quale copia tenere tra due duplicati (preferisce quella con più dettagli)."""
+    filled = sum(1 for k in ("startTime", "endTime", "openingTime", "space", "backupSpace", "organizer", "serviceNote", "internalNotes") if ev.get(k))
+    status_rank = 1 if ev.get("status") == "confermato" else 0
+    return (filled, len(ev.get("description", "")), status_rank, ev.get("updatedAt", ""))
+
+
+def find_duplicate_pairs(events: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for i in range(len(events)):
+        for j in range(i + 1, len(events)):
+            if _are_duplicate_events(events[i], events[j]):
+                pairs.append((events[i], events[j]))
+    return pairs
+
+
+def cleanup_duplicates(root: Path) -> dict[str, Any]:
+    """Unisce e rimuove i doppioni nella cartella eventi, mantenendo la versione più completa."""
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    spaces = load_spaces(root)
+    events = load_events(root, spaces)
+    removed_ids: set[str] = set()
+    merged_count = 0
+
+    for i in range(len(events)):
+        ev_a = events[i]
+        if ev_a["id"] in removed_ids:
+            continue
+        for j in range(i + 1, len(events)):
+            ev_b = events[j]
+            if ev_b["id"] in removed_ids:
+                continue
+            if not _are_duplicate_events(ev_a, ev_b):
+                continue
+            keep, drop = (ev_a, ev_b) if _event_richness_score(ev_a) >= _event_richness_score(ev_b) else (ev_b, ev_a)
+            # Copia eventuali campi utili presenti solo nella copia eliminata
+            changed = False
+            for field in ("startTime", "endTime", "openingTime", "space", "backupSpace", "organizer", "serviceNote", "internalNotes", "description"):
+                if not keep.get(field) and drop.get(field):
+                    keep[field] = drop[field]
+                    changed = True
+            if drop["endDate"] > keep["endDate"]:
+                keep["endDate"] = drop["endDate"]
+                changed = True
+            if changed:
+                keep["updatedAt"] = _now_iso()
+                _atomic_write_json(_events_dir(root) / f"{keep['id']}.json", keep)
+            target_drop = _events_dir(root) / f"{drop['id']}.json"
+            target_drop.unlink(missing_ok=True)
+            removed_ids.add(drop["id"])
+            merged_count += 1
+            if drop["id"] == ev_a["id"]:
+                break
+
+    if removed_ids:
+        _touch_meta(root, exported=False)
+    return {"removedCount": len(removed_ids), "mergedPairs": merged_count}
+
+
+def normalize_all_event_texts(root: Path) -> int:
+    """Rilegge, regolarizza (maiuscole/spazi/tag/ANC) e risalva tutti gli eventi esistenti."""
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    e_dir = _events_dir(root)
+    if not e_dir.is_dir():
+        return 0
+    spaces = load_spaces(root)
+    updated = 0
+    for path in sorted(e_dir.glob("*.json")):
+        if path.name.startswith("."):
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            norm = normalize_event(raw, spaces)
+            if norm != raw:
+                norm["updatedAt"] = _now_iso()
+                _atomic_write_json(path, norm)
+                updated += 1
+        except Exception:
+            continue
+    if updated:
+        _touch_meta(root, exported=False)
+    return updated
+
+
+def clear_all_events(root: Path) -> int:
+    """Elimina tutti i file evento JSON nella cartella calendario."""
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    e_dir = _events_dir(root)
+    if not e_dir.is_dir():
+        return 0
+    removed = 0
+    for path in list(e_dir.glob("*.json")):
+        if path.name.startswith("."):
+            continue
+        path.unlink(missing_ok=True)
+        removed += 1
+    if removed:
+        _touch_meta(root, exported=False)
+    return removed
+
+
 def delete_event(root: Path, event_id: str) -> bool:
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
@@ -561,8 +1069,27 @@ def _iter_event_dates(ev: dict[str, Any]) -> list[str]:
     return days
 
 
-def _event_time_interval(ev: dict[str, Any]) -> tuple[int, int]:
-    """Restituisce l'intervallo [start_min, end_min) stimato (default 90 min se manca fine)."""
+def _event_time_interval_for_day(ev: dict[str, Any], day_iso: str) -> tuple[int, int] | None:
+    """Restituisce l'intervallo [start_min, end_min) per quel giorno, oppure None se chiuso."""
+    if ev.get("extended"):
+        sched = _normalize_schedule(ev.get("schedule"))
+        if _schedule_has_any_hours(sched):
+            d = _parse_iso_date(day_iso)
+            if d.weekday() == 6 or is_italian_holiday(d):
+                slot = sched["holiday"]
+            elif d.weekday() == 5:
+                slot = sched["saturday"]
+            else:
+                slot = sched["weekday"]
+            s = _time_to_minutes(slot.get("start", ""))
+            e = _time_to_minutes(slot.get("end", ""))
+            if s is None and e is None:
+                return None  # Chiuso in questo giorno!
+            if s is not None and e is None:
+                return (s, min(24 * 60, s + 90))
+            if s is None and e is not None:
+                return (max(0, e - 90), e)
+            return (s, e) if e > s else (s, min(24 * 60, s + 90))
     s = _time_to_minutes(ev.get("startTime", ""))
     e = _time_to_minutes(ev.get("endTime", ""))
     if s is None and e is None:
@@ -612,12 +1139,18 @@ def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] 
             continue
         for i in range(len(entries)):
             ev_a, is_backup_a = entries[i]
-            a0, a1 = _event_time_interval(ev_a)
+            iv_a = _event_time_interval_for_day(ev_a, day)
+            if iv_a is None:
+                continue
+            a0, a1 = iv_a
             for j in range(i + 1, len(entries)):
                 ev_b, is_backup_b = entries[j]
                 if ev_a["id"] == ev_b["id"]:
                     continue
-                b0, b1 = _event_time_interval(ev_b)
+                iv_b = _event_time_interval_for_day(ev_b, day)
+                if iv_b is None:
+                    continue
+                b0, b1 = iv_b
                 if a0 < b1 and b0 < a1:
                     pair = tuple(sorted((ev_a["id"], ev_b["id"])))
                     key = (day, pair[0], pair[1])
@@ -626,15 +1159,20 @@ def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] 
                     seen_pairs.add(key)
                     space_label = ev_a.get("backupSpace") if is_backup_a else ev_a.get("space")
                     severity = "warning" if (is_backup_a or is_backup_b) else "conflict"
+                    is_dup = _are_duplicate_events(ev_a, ev_b)
                     conflicts.append({
                         "date": day,
                         "space": space_label or _space_key,
                         "severity": severity,
+                        "isDuplicate": is_dup,
                         "eventIds": [ev_a["id"], ev_b["id"]],
                         "titles": [ev_a["title"], ev_b["title"]],
+                        "times": [_format_event_time_label(ev_a), _format_event_time_label(ev_b)],
                         "message": (
-                            f"{day} · {space_label}: possibile sovrapposizione tra "
-                            f"«{ev_a['title']}» e «{ev_b['title']}»"
+                            f"{day} · {space_label}: "
+                            + ("probabile doppione di " if is_dup else "possibile sovrapposizione tra ")
+                            + f"«{ev_a['title']}»"
+                            + ("" if is_dup else f" e «{ev_b['title']}»")
                             + (" (include sala di riserva pioggia)" if severity == "warning" else "")
                         ),
                     })
@@ -695,6 +1233,7 @@ def get_calendar_state() -> dict[str, Any]:
                 "lastExported": "",
             },
             "conflicts": [],
+            "duplicateCount": 0,
             "exportFiles": [],
         }
 
@@ -714,6 +1253,7 @@ def get_calendar_state() -> dict[str, Any]:
         "lastExported": "",
     }
     conflicts = detect_conflicts(events, spaces)
+    duplicate_count = len(find_duplicate_pairs(events))
     export_files = _describe_export_files(root, cfg["filePrefix"]) if exists else []
     return {
         "configured": True,
@@ -725,6 +1265,7 @@ def get_calendar_state() -> dict[str, Any]:
         "spaces": spaces,
         "meta": meta,
         "conflicts": conflicts,
+        "duplicateCount": duplicate_count,
         "exportFiles": export_files,
     }
 
@@ -770,9 +1311,15 @@ def _events_by_day(events: list[dict[str, Any]], *, public_mode: bool = False) -
         if ev.get("status") == "annullato":
             continue
         if public_mode and (
-            ev.get("status") == "da_confermare"
-            or ev.get("category") in ("matrimonio", "istituzionale", "chiusura")
+            ev.get("status") != "confermato"
+            or ev.get("visibility") != "pubblico"
         ):
+            continue
+        if ev.get("extended"):
+            # Gli eventi prolungati compaiono nella fascia mensile dedicata e come apertura/chiusura nei due giorni estremi
+            by_day.setdefault(ev["startDate"], []).append({**ev, "_marker": "start"})
+            if ev["endDate"] != ev["startDate"]:
+                by_day.setdefault(ev["endDate"], []).append({**ev, "_marker": "end"})
             continue
         for day_iso in _iter_event_dates(ev):
             by_day.setdefault(day_iso, []).append(ev)
@@ -781,7 +1328,28 @@ def _events_by_day(events: list[dict[str, Any]], *, public_mode: bool = False) -
     return by_day
 
 
+def _extended_events_for_month(events: list[dict[str, Any]], year: int, month: int, *, public_mode: bool = False) -> list[dict[str, Any]]:
+    first_iso = dt.date(year, month, 1).isoformat()
+    last_iso = dt.date(year, month, pycal.monthrange(year, month)[1]).isoformat()
+    out: list[dict[str, Any]] = []
+    for ev in events:
+        if not ev.get("extended") or ev.get("status") == "annullato":
+            continue
+        if public_mode and (
+            ev.get("status") != "confermato"
+            or ev.get("visibility") != "pubblico"
+        ):
+            continue
+        if ev["startDate"] <= last_iso and ev["endDate"] >= first_iso:
+            out.append(ev)
+    return out
+
+
 def _format_event_time_label(ev: dict[str, Any]) -> str:
+    if ev.get("extended"):
+        sched_lbl = format_extended_schedule_summary(ev)
+        if sched_lbl:
+            return sched_lbl
     st = ev.get("startTime") or ""
     en = ev.get("endTime") or ""
     if st and en:
@@ -956,6 +1524,27 @@ def build_docx_bytes(
             + "</w:tr>"
         )
 
+        ext_month = _extended_events_for_month(events, year, month, public_mode=public_mode)
+        if ext_month:
+            ext_paras = [
+                _docx_para([_docx_run("EVENTI PROLUNGATI / CONTINUATIVI ATTIVI NEL MESE", bold=True, size_pt=9, color="1E3A8A")], space_after=40)
+            ]
+            for ext_ev in ext_month:
+                d0 = _parse_iso_date(ext_ev["startDate"])
+                d1 = _parse_iso_date(ext_ev["endDate"])
+                span_txt = f"dal {d0.strftime('%d/%m/%Y')} al {d1.strftime('%d/%m/%Y')}"
+                sched_txt = format_extended_schedule_summary(ext_ev)
+                runs = [
+                    _docx_run(f"• {ext_ev['title']} ", bold=True, size_pt=9.5, color="CC0000" if ext_ev.get("status") == "da_confermare" else "111827"),
+                    _docx_run(f"({span_txt})", size_pt=9, color="374151"),
+                ]
+                if ext_ev.get("space"):
+                    runs.append(_docx_run(f" · {ext_ev['space']}", bold=True, size_pt=9, color="111827"))
+                if sched_txt:
+                    runs.append(_docx_run(f" — {sched_txt}", size_pt=8.5, color="374151"))
+                ext_paras.append(_docx_para(runs, space_after=30))
+            rows_xml.append("<w:tr>" + _docx_cell(ext_paras, total_w, fill="EFF6FF", grid_span=4) + "</w:tr>")
+
         days_in_month = pycal.monthrange(year, month)[1]
         for day_num in range(1, days_in_month + 1):
             cur_date = dt.date(year, month, day_num)
@@ -976,7 +1565,26 @@ def build_docx_bytes(
                 txt_col = "CC0000" if is_draft else "111827"
                 space_before = 120 if e_i > 0 else 0
 
-                if ev.get("category") == "chiusura":
+                if ev.get("_marker") == "start":
+                    ev_paras.append(
+                        _docx_para(
+                            [_docx_run(f" APERTURA: {ev['title']} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="147B73")],
+                            space_before=space_before,
+                            space_after=20,
+                        )
+                    )
+                    sched_lbl = format_extended_schedule_summary(ev)
+                    if sched_lbl:
+                        ev_paras.append(_docx_para([_docx_run(sched_lbl, size_pt=8.5, color=txt_col)], space_after=20))
+                elif ev.get("_marker") == "end":
+                    ev_paras.append(
+                        _docx_para(
+                            [_docx_run(f" CHIUSURA: {ev['title']} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="DC2626")],
+                            space_before=space_before,
+                            space_after=20,
+                        )
+                    )
+                elif ev.get("category") == "chiusura":
                     ev_paras.append(
                         _docx_para(
                             [_docx_run(f" {ev['title'].upper()} ", bold=True, size_pt=9.5, color="FFFFFF", shd_fill="DC2626")],
@@ -1158,11 +1766,15 @@ def build_xlsx_bytes(
         "Descrizione",
         "Spazio",
         "Piano B (pioggia)",
-        "Categoria",
+        "Tipologia",
+        "Inquadramento",
+        "Visibilità",
+        "Tag",
         "Ambito",
         "Stato",
         "Organizzatore / Ufficio",
-        "Servizi / ANC",
+        "Richiesta ANC",
+        "Note ANC / Servizi",
         "Note interne",
     ]
     ws.append(headers)
@@ -1195,10 +1807,14 @@ def build_xlsx_bytes(
             ev.get("space", ""),
             ev.get("backupSpace", ""),
             CATEGORY_LABELS.get(ev.get("category", "evento"), ev.get("category", "")),
+            NATURE_LABELS.get(ev.get("nature", "comunale"), ev.get("nature", "")),
+            VISIBILITY_LABELS.get(ev.get("visibility", "pubblico"), ev.get("visibility", "")),
+            ", ".join(ev.get("tags") or []),
             DOMAIN_LABELS.get(ev.get("domain", "manifestazioni"), ev.get("domain", "")),
             STATUS_LABELS.get(ev.get("status", "confermato"), ev.get("status", "")),
             ev.get("organizer", ""),
-            ev.get("serviceNote", ""),
+            "Sì" if ev.get("ancRequested") else "No",
+            ev.get("ancNotes") or ev.get("serviceNote", ""),
             ev.get("internalNotes", ""),
         ]
         ws.append(row_vals)
@@ -1227,7 +1843,7 @@ def build_xlsx_bytes(
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(active_events) + 1)}"
 
-    widths = [16, 12, 12, 12, 18, 22, 34, 42, 22, 20, 18, 16, 15, 24, 22, 26]
+    widths = [16, 12, 12, 12, 22, 22, 34, 42, 24, 20, 22, 22, 16, 20, 16, 15, 24, 14, 24, 26]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
@@ -1248,7 +1864,7 @@ def build_xlsx_bytes(
         ("Eventi confermati", sum(1 for e in active_events if e.get("status") == "confermato")),
         ("Eventi da confermare", sum(1 for e in active_events if e.get("status") == "da_confermare")),
         ("Matrimoni civili", sum(1 for e in active_events if e.get("category") == "matrimonio")),
-        ("Eventi con servizio ANC / note operative", sum(1 for e in active_events if e.get("serviceNote"))),
+        ("Eventi con richiesta ANC", sum(1 for e in active_events if e.get("ancRequested"))),
         ("Sovrapposizioni sale rilevate", len(conflicts)),
     ]
     for k, v in summary_rows:
@@ -1312,6 +1928,27 @@ def build_pdf_bytes(
     for year, month in months:
         month_label = f"{MONTHS_IT[month]} {year}"
         rows: list[str] = []
+        ext_month = _extended_events_for_month(events, year, month, public_mode=public_mode)
+        if ext_month:
+            ext_items: list[str] = []
+            for ext_ev in ext_month:
+                d0 = _parse_iso_date(ext_ev["startDate"])
+                d1 = _parse_iso_date(ext_ev["endDate"])
+                sched_txt = format_extended_schedule_summary(ext_ev)
+                cls = "ext-item draft" if ext_ev.get("status") == "da_confermare" else "ext-item"
+                ext_items.append(
+                    f'<div class="{cls}"><b>{html.escape(ext_ev["title"])}</b> '
+                    f'({d0.strftime("%d/%m/%Y")} – {d1.strftime("%d/%m/%Y")})'
+                    + (f' · <b>{html.escape(ext_ev["space"])}</b>' if ext_ev.get("space") else "")
+                    + (f' — {html.escape(sched_txt)}' if sched_txt else "")
+                    + "</div>"
+                )
+            rows.append(
+                f'<tr class="ext-row"><td colspan="4">'
+                f'<div class="ext-title">EVENTI PROLUNGATI / CONTINUATIVI ATTIVI NEL MESE</div>'
+                f'{"".join(ext_items)}</td></tr>'
+            )
+
         days_in_month = pycal.monthrange(year, month)[1]
         for day_num in range(1, days_in_month + 1):
             cur_date = dt.date(year, month, day_num)
@@ -1327,7 +1964,14 @@ def build_pdf_bytes(
                 is_draft = ev.get("status") == "da_confermare"
                 cls = "ev draft" if is_draft else "ev"
                 parts: list[str] = []
-                if ev.get("category") == "chiusura":
+                if ev.get("_marker") == "start":
+                    parts.append(f'<div><span class="badge-open">APERTURA: {html.escape(ev["title"])}</span></div>')
+                    sched_lbl = format_extended_schedule_summary(ev)
+                    if sched_lbl:
+                        parts.append(f'<div class="ev-sub">{html.escape(sched_lbl)}</div>')
+                elif ev.get("_marker") == "end":
+                    parts.append(f'<div><span class="badge-close">CHIUSURA: {html.escape(ev["title"])}</span></div>')
+                elif ev.get("category") == "chiusura":
                     parts.append(f'<div><span class="badge-close">{html.escape(ev["title"].upper())}</span></div>')
                 elif ev.get("category") == "festivita":
                     parts.append(f'<div class="ev-head">{html.escape(ev["title"].upper())}</div>')
@@ -1411,6 +2055,11 @@ def build_pdf_bytes(
   .space-badge {{ font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
   .badge-wedding {{ background-color: #d1d5db; color: #111827; font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
   .badge-close {{ background-color: #dc2626; color: #ffffff; font-weight: bold; padding: 1pt 5pt; font-size: 8.5pt; }}
+  .badge-open {{ background-color: #147b73; color: #ffffff; font-weight: bold; padding: 1pt 5pt; font-size: 8.5pt; }}
+  tr.ext-row td {{ background-color: #eff6ff; padding: 5pt 6pt; }}
+  .ext-title {{ font-size: 8pt; font-weight: bold; color: #1e3a8a; margin-bottom: 3pt; }}
+  .ext-item {{ font-size: 8.5pt; margin-bottom: 2pt; }}
+  .ext-item.draft {{ color: #cc0000; }}
   .svc {{ margin-bottom: 4pt; }}
 </style></head>
 <body>{"".join(cover_html)}{"".join(tables_html)}</body></html>"""
@@ -1446,6 +2095,256 @@ def build_pdf_bytes(
         return pdf_doc.tobytes(garbage=3, deflate=True)
 
 
+# ---------------------------------------------------------------------------
+# 3b. Generatori dedicati RICHIESTE ANC (PDF, DOCX, Excel — solo eventi ANC)
+# ---------------------------------------------------------------------------
+
+def _anc_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = [e for e in events if e.get("status") != "annullato" and e.get("ancRequested")]
+    out.sort(key=lambda e: (e["startDate"], e["startTime"] or "99:99", e["title"].lower()))
+    return out
+
+
+def build_anc_xlsx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> bytes:
+    anc_list = _anc_events(events)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Richieste ANC"
+    thin = Side(border_style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    header_fill = PatternFill("solid", fgColor="1E3A8A")
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+
+    headers = ["Data inizio", "Data fine", "Giorno", "Orario", "Apertura / Allestimento", "Evento", "Spazio / Sala", "Piano B (pioggia)", "Stato", "Note per ANC"]
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        c = ws.cell(row=1, column=col_idx)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = border
+    ws.row_dimensions[1].height = 24
+
+    for row_idx, ev in enumerate(anc_list, start=2):
+        d0 = _parse_iso_date(ev["startDate"])
+        ws.append([
+            ev["startDate"],
+            ev["endDate"],
+            WEEKDAYS_FULL_IT[d0.weekday()],
+            _format_event_time_label(ev),
+            ev.get("openingTime", ""),
+            ev["title"],
+            ev.get("space", ""),
+            ev.get("backupSpace", ""),
+            STATUS_LABELS.get(ev.get("status", "confermato"), ""),
+            ev.get("ancNotes") or ev.get("serviceNote") or "Richiesta presidio / apertura ANC",
+        ])
+        for col_idx in range(1, len(headers) + 1):
+            c = ws.cell(row=row_idx, column=col_idx)
+            c.font = Font(name="Calibri", size=10, color="B91C1C" if ev.get("status") == "da_confermare" else "111827")
+            c.alignment = Alignment(vertical="top", wrap_text=True)
+            c.border = border
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(anc_list) + 1)}"
+    for i, w in enumerate([12, 12, 12, 22, 24, 36, 26, 22, 15, 34], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def build_anc_docx_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> bytes:
+    anc_list = _anc_events(events)
+    entity = str(meta.get("entityName") or "Città di Salò")
+    updated_str = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    body_parts: list[str] = [
+        _docx_para([_docx_run(entity, bold=True, size_pt=13, color="111827")], space_after=40),
+        _docx_para([_docx_run("CALENDARIO RICHIESTE ANC", bold=True, size_pt=18, color="1E3A8A")], space_after=60),
+        _docx_para([_docx_run(f"Aggiornato al {updated_str} · Totale richieste: {len(anc_list)}", size_pt=9.5, color="4B5563")], space_after=200),
+    ]
+
+    col_widths = [1500, 1500, 3200, 1900, 1990]
+    total_w = sum(col_widths)
+    rows_xml: list[str] = [
+        "<w:tr><w:trPr><w:tblHeader/></w:trPr>"
+        + _docx_cell([_docx_para([_docx_run("Data", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[0], fill="1E3A8A")
+        + _docx_cell([_docx_para([_docx_run("Orario / Apertura", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[1], fill="1E3A8A")
+        + _docx_cell([_docx_para([_docx_run("Evento", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[2], fill="1E3A8A")
+        + _docx_cell([_docx_para([_docx_run("Spazio / Sala", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[3], fill="1E3A8A")
+        + _docx_cell([_docx_para([_docx_run("Note per ANC", bold=True, size_pt=9.5, color="FFFFFF")], space_after=0)], col_widths[4], fill="1E3A8A")
+        + "</w:tr>"
+    ]
+
+    for ev in anc_list:
+        d0 = _parse_iso_date(ev["startDate"])
+        d1 = _parse_iso_date(ev["endDate"])
+        date_txt = d0.strftime("%d/%m/%Y") + (f" – {d1.strftime('%d/%m/%Y')}" if d1 != d0 else "")
+        wd_txt = WEEKDAYS_FULL_IT[d0.weekday()]
+        time_lines = [t for t in (_format_event_time_label(ev), ev.get("openingTime", "")) if t]
+        txt_col = "CC0000" if ev.get("status") == "da_confermare" else "111827"
+
+        p_date = [
+            _docx_para([_docx_run(date_txt, bold=True, size_pt=9.5, color=txt_col)], space_after=20),
+            _docx_para([_docx_run(wd_txt, size_pt=8.5, color="4B5563")], space_after=0),
+        ]
+        p_time = [_docx_para([_docx_run(line, size_pt=9, color=txt_col)], space_after=20) for line in time_lines] or [_docx_para([_docx_run("—", size_pt=9)], space_after=0)]
+        p_ev = [_docx_para([_docx_run(ev["title"], bold=True, size_pt=9.5, color=txt_col)], space_after=20)]
+        if ev.get("organizer"):
+            p_ev.append(_docx_para([_docx_run(ev["organizer"], italic=True, size_pt=8.5, color="4B5563")], space_after=0))
+        if ev.get("status") == "da_confermare":
+            p_ev.append(_docx_para([_docx_run("Da confermare", bold=True, size_pt=8.5, color="CC0000")], space_after=0))
+
+        p_sp: list[str] = []
+        if ev.get("space"):
+            bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
+            fg = _contrast_text_color("#" + bg).lstrip("#").upper()
+            p_sp.append(_docx_para([_docx_run(f" {ev['space']} ", bold=True, size_pt=9, color=fg, shd_fill=bg)], space_after=20))
+        if ev.get("backupSpace"):
+            p_sp.append(_docx_para([_docx_run(f"Pioggia: {ev['backupSpace']}", size_pt=8.5, color="374151")], space_after=0))
+        note_txt = ev.get("ancNotes") or ev.get("serviceNote") or "Richiesto servizio ANC"
+        p_note = [_docx_para([_docx_run(note_txt, bold=True, size_pt=9, color="1E3A8A")], space_after=0)]
+
+        rows_xml.append(
+            "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+            + _docx_cell(p_date, col_widths[0])
+            + _docx_cell(p_time, col_widths[1])
+            + _docx_cell(p_ev, col_widths[2])
+            + _docx_cell(p_sp, col_widths[3])
+            + _docx_cell(p_note, col_widths[4])
+            + "</w:tr>"
+        )
+
+    tbl_grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in col_widths)
+    body_parts.append(
+        "<w:tbl><w:tblPr>"
+        f'<w:tblW w:w="{total_w}" w:type="dxa"/>'
+        '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
+        '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/></w:tblBorders></w:tblPr>'
+        f"<w:tblGrid>{tbl_grid}</w:tblGrid>{''.join(rows_xml)}</w:tbl>"
+    )
+
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:body>{"".join(body_parts)}'
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850"/></w:sectPr>'
+        "</w:body></w:document>"
+    )
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        "</Types>"
+    )
+    root_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types.encode("utf-8"))
+        zf.writestr("_rels/.rels", root_rels.encode("utf-8"))
+        zf.writestr("word/document.xml", document_xml.encode("utf-8"))
+    return buf.getvalue()
+
+
+def build_anc_pdf_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> bytes:
+    anc_list = _anc_events(events)
+    logo_bytes = _read_logo_bytes()
+    logo_b64 = base64.b64encode(logo_bytes).decode("ascii") if logo_bytes else ""
+    entity = html.escape(str(meta.get("entityName") or "Città di Salò"))
+    updated_str = dt.datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    rows: list[str] = []
+    for ev in anc_list:
+        d0 = _parse_iso_date(ev["startDate"])
+        d1 = _parse_iso_date(ev["endDate"])
+        date_txt = d0.strftime("%d/%m/%Y") + (f"<br/>→ {d1.strftime('%d/%m/%Y')}" if d1 != d0 else "")
+        wd_txt = WEEKDAYS_FULL_IT[d0.weekday()]
+        time_txt = html.escape(_format_event_time_label(ev))
+        if ev.get("openingTime"):
+            time_txt = (time_txt + "<br/>" if time_txt else "") + html.escape(ev["openingTime"])
+        bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0"))
+        fg = _contrast_text_color(bg)
+        sp_html = (
+            f'<span class="sp" style="background-color:{bg};color:{fg};">{html.escape(ev["space"])}</span>'
+            if ev.get("space") else "—"
+        )
+        if ev.get("backupSpace"):
+            sp_html += f'<div class="sub">Pioggia: {html.escape(ev["backupSpace"])}</div>'
+        note_txt = html.escape(ev.get("ancNotes") or ev.get("serviceNote") or "Richiesto servizio ANC")
+        cls = "draft" if ev.get("status") == "da_confermare" else ""
+        rows.append(
+            f'<tr class="{cls}">'
+            f'<td><b>{date_txt}</b><div class="sub">{wd_txt}</div></td>'
+            f'<td>{time_txt or "—"}</td>'
+            f'<td><b>{html.escape(ev["title"])}</b>'
+            + (f'<div class="sub">{html.escape(ev["organizer"])}</div>' if ev.get("organizer") else "")
+            + ('<div class="sub-draft">Da confermare</div>' if ev.get("status") == "da_confermare" else "")
+            + "</td>"
+            f"<td>{sp_html}</td>"
+            f'<td class="note">{note_txt}</td>'
+            "</tr>"
+        )
+    if not rows:
+        rows.append('<tr><td colspan="5" style="text-align:center;color:#64748b;padding:18pt;">Nessuna richiesta ANC attualmente presente.</td></tr>')
+
+    doc_html = f"""<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"/><style>
+  body {{ font-family: sans-serif; font-size: 9pt; color: #111827; margin: 0; }}
+  .head {{ display: flex; align-items: center; margin-bottom: 12pt; border-bottom: 1.5pt solid #1e3a8a; padding-bottom: 8pt; }}
+  .logo {{ width: 42pt; height: auto; margin-right: 10pt; }}
+  .entity {{ font-size: 10pt; font-weight: bold; color: #374151; }}
+  .title {{ font-size: 16pt; font-weight: bold; color: #1e3a8a; }}
+  .meta {{ font-size: 8.5pt; color: #4b5563; margin-top: 2pt; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 8pt; }}
+  th {{ background-color: #1e3a8a; color: #ffffff; text-align: left; padding: 5pt 6pt; font-size: 9pt; border: 0.6pt solid #cbd5e1; }}
+  td {{ border: 0.6pt solid #cbd5e1; padding: 5pt 6pt; vertical-align: top; }}
+  tr.draft td {{ color: #b91c1c; background-color: #fff5f5; }}
+  .sub {{ font-size: 8pt; color: #4b5563; margin-top: 2pt; }}
+  .sub-draft {{ font-size: 8pt; font-weight: bold; color: #b91c1c; margin-top: 2pt; }}
+  .sp {{ font-weight: bold; padding: 1pt 4pt; font-size: 8.5pt; }}
+  .note {{ font-weight: bold; color: #1e3a8a; }}
+</style></head><body>
+  <div class="head">
+    {f'<img class="logo" src="data:image/png;base64,{logo_b64}"/>' if logo_b64 else ''}
+    <div>
+      <div class="entity">{entity}</div>
+      <div class="title">CALENDARIO RICHIESTE ANC</div>
+      <div class="meta">Aggiornato al {updated_str} · Totale richieste: {len(anc_list)}</div>
+    </div>
+  </div>
+  <table>
+    <thead><tr><th style="width:15%">Data</th><th style="width:16%">Orario / Apertura</th><th style="width:29%">Evento</th><th style="width:19%">Spazio / Sala</th><th style="width:21%">Note per ANC</th></tr></thead>
+    <tbody>{"".join(rows)}</tbody>
+  </table>
+</body></html>"""
+
+    story = fitz.Story(html=doc_html)
+    mediabox = fitz.paper_rect("a4")
+    where = mediabox + (32, 32, -32, -36)
+    writer = fitz.DocumentWriter(out_buf := io.BytesIO())
+    more = True
+    while more:
+        dev = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+    writer.close()
+    out_buf.seek(0)
+    with fitz.open(stream=out_buf.getvalue(), filetype="pdf") as pdf_doc:
+        return pdf_doc.tobytes(garbage=3, deflate=True)
+
+
 def publish_exports(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     c = cfg or get_calendar_config()
     if not check_folder_writable(root):
@@ -1456,11 +2355,15 @@ def publish_exports(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, 
     meta = load_meta(root, c)
     paths = _export_file_paths(root, c["filePrefix"])
 
-    payloads = {
+    payloads: dict[str, bytes] = {
         "docx": build_docx_bytes(events, spaces, meta, public_mode=False),
         "xlsx": build_xlsx_bytes(events, spaces, meta),
         "pdf": build_pdf_bytes(events, spaces, meta, public_mode=False),
     }
+    if _anc_events(events):
+        safe_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(c["filePrefix"] or "Calendario_Eventi").strip()).strip(" .") or "Calendario_Eventi"
+        paths["anc_pdf"] = root / f"{safe_prefix}_ANC.pdf"
+        payloads["anc_pdf"] = build_anc_pdf_bytes(events, meta)
 
     written: list[str] = []
     locked: list[dict[str, str]] = []
@@ -1502,9 +2405,16 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"sala\s+consigli(?:o|are)", re.I), "Sala Consiglio"),
     (re.compile(r"saletta\s+vantini", re.I), "Saletta Vantini"),
     (re.compile(r"sala\s+appalti", re.I), "Sala Appalti"),
-    (re.compile(r"\bbiblioteca\b", re.I), "Biblioteca"),
+    (re.compile(r"biblioteca[^\n]*spazio\s+bimbi|spazio\s+bimbi", re.I), "Biblioteca Spazio Bimbi"),
+    (re.compile(r"biblioteca[^\n]*salotto\s+cultura|salotto\s+cultura", re.I), "Biblioteca Salotto Cultura"),
+    (re.compile(r"biblioteca[^\n]*auditorium|\bbiblioteca\b", re.I), "Biblioteca Auditorium"),
     (re.compile(r"auditorium[^\n]*ceccato|\bal\s+ceccato\b|\bceccato\b", re.I), "Auditorium P. Ceccato"),
-    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale"),
+    (re.compile(r"centro\s+sociale[^\n]*saletta\s+di\s+ritrovo", re.I), "Centro Sociale Saletta di ritrovo"),
+    (re.compile(r"centro\s+sociale[^\n]*saletta\s+bar", re.I), "Centro Sociale Saletta Bar"),
+    (re.compile(r"centro\s+sociale[^\n]*palestra", re.I), "Centro Sociale Palestra"),
+    (re.compile(r"centro\s+sociale[^\n]*locale\s+adiacente", re.I), "Centro Sociale Locale adiacente alla segreteria"),
+    (re.compile(r"centro\s+sociale[^\n]*segreteria", re.I), "Centro Sociale Segreteria"),
+    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala CONFERENZE"),
     (re.compile(r"piazza\s+vittoria", re.I), "Piazza Vittoria"),
     (re.compile(r"piazza\s+v\.?\s*emanuele", re.I), "Piazza V. Emanuele II"),
     (re.compile(r"piazza\s+serenissima", re.I), "Piazza Serenissima"),
@@ -2035,17 +2945,16 @@ def import_events_from_bytes(
         raise ValueError("Formato non supportato: carica un file .pdf oppure .docx del calendario.")
 
     existing = load_events(root, spaces) if (root and root.is_dir()) else []
-    existing_fps = {_event_fingerprint(e) for e in existing}
 
     to_add: list[dict[str, Any]] = []
     skipped_duplicates = 0
-    seen_batch: set[str] = set()
     for ev in parsed:
-        fp = _event_fingerprint(ev)
-        if fp in existing_fps or fp in seen_batch:
+        is_dup = any(_are_duplicate_events(ev, ex) for ex in existing) or any(
+            _are_duplicate_events(ev, prev) for prev in to_add
+        )
+        if is_dup:
             skipped_duplicates += 1
             continue
-        seen_batch.add(fp)
         to_add.append(ev)
 
     imported_count = 0

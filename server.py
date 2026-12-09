@@ -241,13 +241,18 @@ class Handler(SimpleHTTPRequestHandler):
                 fmt = (qs.get("format", ["pdf"])[0] or "pdf").strip().lower()
                 mode = (qs.get("mode", ["internal"])[0] or "internal").strip().lower()
                 public_mode = mode == "public"
+                anc_mode = mode == "anc"
                 state = calendar_tools.get_calendar_state()
                 if not state.get("configured") or not state.get("exists"):
                     raise ValueError("Configura prima una cartella SharePoint valida per il calendario.")
                 prefix = state["config"]["filePrefix"]
-                suffix = "_pubblico" if public_mode else ""
+                suffix = "_ANC" if anc_mode else ("_pubblico" if public_mode else "")
                 if fmt == "docx":
-                    data_bytes = calendar_tools.build_docx_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                    data_bytes = (
+                        calendar_tools.build_anc_docx_bytes(state["events"], state["meta"])
+                        if anc_mode
+                        else calendar_tools.build_docx_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                    )
                     self.respond(
                         200,
                         data_bytes,
@@ -255,15 +260,23 @@ class Handler(SimpleHTTPRequestHandler):
                         f"{prefix}{suffix}.docx",
                     )
                 elif fmt == "xlsx":
-                    data_bytes = calendar_tools.build_xlsx_bytes(state["events"], state["spaces"], state["meta"])
+                    data_bytes = (
+                        calendar_tools.build_anc_xlsx_bytes(state["events"], state["meta"])
+                        if anc_mode
+                        else calendar_tools.build_xlsx_bytes(state["events"], state["spaces"], state["meta"])
+                    )
                     self.respond(
                         200,
                         data_bytes,
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        f"{prefix}.xlsx",
+                        f"{prefix}{suffix}.xlsx",
                     )
                 elif fmt == "pdf":
-                    data_bytes = calendar_tools.build_pdf_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                    data_bytes = (
+                        calendar_tools.build_anc_pdf_bytes(state["events"], state["meta"])
+                        if anc_mode
+                        else calendar_tools.build_pdf_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                    )
                     self.respond(200, data_bytes, "application/pdf", f"{prefix}{suffix}.pdf")
                 else:
                     raise ValueError("Formato non valido (usa docx, xlsx oppure pdf).")
@@ -589,13 +602,65 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 repeat_weeks = int(data.get("repeatWeeks") or 1)
-                event_payload = data.get("event") if isinstance(data.get("event"), dict) else data
+                event_payload = dict(data.get("event") if isinstance(data.get("event"), dict) else data)
+                custom_sp = data.get("newSpace")
+                if isinstance(custom_sp, dict) and str(custom_sp.get("name") or "").strip():
+                    added = calendar_tools.add_custom_space(
+                        root,
+                        str(custom_sp.get("name") or ""),
+                        color=str(custom_sp.get("color") or "#94a3b8"),
+                        domain=str(custom_sp.get("domain") or "spazi"),
+                    )
+                    if custom_sp.get("target") == "backupSpace":
+                        event_payload["backupSpace"] = added["name"]
+                    else:
+                        event_payload["space"] = added["name"]
+                        event_payload["spaceColor"] = added["color"]
                 saved = calendar_tools.save_event(root, event_payload, repeat_weeks=repeat_weeks)
                 export_res = None
                 if cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"saved": saved, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/cleanup-duplicates":
+                self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                cleanup_res = calendar_tools.cleanup_duplicates(root)
+                export_res = None
+                if cleanup_res.get("removedCount", 0) > 0 and cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg)
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"cleanupResult": cleanup_res, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/clear":
+                self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                removed_count = calendar_tools.clear_all_events(root)
+                export_res = None
+                if cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg)
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"removedCount": removed_count, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/normalize-texts":
+                self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                updated_count = calendar_tools.normalize_all_event_texts(root)
+                export_res = None
+                if updated_count > 0 and cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg)
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"updatedCount": updated_count, "exportResult": export_res, "state": state}))
                 return
             if path == "/api/calendar/events/move":
                 data = self.request_json()

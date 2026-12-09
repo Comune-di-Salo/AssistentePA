@@ -12,7 +12,11 @@ afterEach(() => {
 
 const SAMPLE_SPACES = [
   {id: "sala_provveditori", name: "Sala Provveditori", color: "#00e600", textColor: "#0b2e13", domain: "spazi", checkConflicts: true},
-  {id: "biblioteca", name: "Biblioteca", color: "#e81cff", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  {id: "biblioteca_auditorium", name: "Biblioteca Auditorium", color: "#e81cff", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  {id: "biblioteca_spazio_bimbi", name: "Biblioteca Spazio Bimbi", color: "#d946ef", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  {id: "biblioteca_salotto_cultura", name: "Biblioteca Salotto Cultura", color: "#c026d3", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  {id: "centro_sociale_sala_conferenze", name: "Centro Sociale Sala CONFERENZE", color: "#00d4ff", textColor: "#083344", domain: "spazi", checkConflicts: true},
+  {id: "centro_sociale_palestra", name: "Centro Sociale Palestra", color: "#06b6d4", textColor: "#ffffff", domain: "palestre", checkConflicts: true},
 ];
 
 describe("strumento Calendario condiviso SharePoint", () => {
@@ -180,24 +184,145 @@ describe("strumento Calendario condiviso SharePoint", () => {
     }));
 
     render(<CalendarTool onBack={() => {}}/>);
-    await waitFor(() => expect(screen.getByText("Corso Tema Cinema")).not.toBeNull());
+    // Di default si apre sulla tabella "Prossimi 30 giorni"
+    await waitFor(() => expect(screen.getByRole("tab", {name: "Prossimi 30 giorni", selected: true})).not.toBeNull());
     expect(screen.getByText(/1 sovrapposizione sala rilevata/i)).not.toBeNull();
+    expect(screen.getByRole("button", {name: /↓ PDF uso interno/i})).not.toBeNull();
 
-    // Passa alla vista Tabella mese e verifica colonna ANC
+    // Verifica ordine schede: Prossimi 30 giorni -> Tabella mese -> Elenco -> Calendario
+    const tabs = screen.getAllByRole("tab").map(el => el.textContent?.trim() || "");
+    expect(tabs[0]).toBe("Prossimi 30 giorni");
+    expect(tabs[1]).toBe("Tabella mese");
+    expect(tabs[2]).toContain("Elenco");
+    expect(tabs[3]).toBe("Calendario");
+
+    // Passa alla vista Tabella mese e verifica evento di febbraio 2027 e colonna ANC
     fireEvent.click(screen.getByRole("tab", {name: "Tabella mese"}));
+    await waitFor(() => expect(screen.getByText("Corso Tema Cinema")).not.toBeNull());
     expect(screen.getByText("ANC / Servizi")).not.toBeNull();
     expect(screen.getByText("ANC")).not.toBeNull();
 
-    // Crea un nuovo evento
+    // Crea un nuovo evento testando il campo spazio con ricerca live + opzione Altro + avviso doppione
     fireEvent.click(screen.getByRole("button", {name: "+ Nuovo evento"}));
     fireEvent.change(screen.getByPlaceholderText(/Concerto di Natale/i), {
       target: {value: "Matrimonio Civile"},
     });
+
+    const spaceInput = screen.getByLabelText("Spazio o sala evento");
+    fireEvent.focus(spaceInput);
+    fireEvent.change(spaceInput, {target: {value: "Biblioteca"}});
+    expect(screen.getByRole("option", {name: /Biblioteca Auditorium/i})).not.toBeNull();
+    expect(screen.getByRole("option", {name: /Biblioteca Spazio Bimbi/i})).not.toBeNull();
+    expect(screen.getByRole("option", {name: /Biblioteca Salotto Cultura/i})).not.toBeNull();
+    expect(screen.queryByRole("option", {name: /Centro Sociale Palestra/i})).toBeNull();
+
+    // Scegli "Altro", inserisci un doppione -> deve avvisare che esiste già
+    fireEvent.mouseDown(screen.getByRole("button", {name: /\+ Altro/i}));
+    const otherInput = screen.getByLabelText("Specifica nuovo spazio Altro");
+    fireEvent.change(otherInput, {target: {value: "sala dei provveditori"}});
+    expect(screen.getByText(/esiste già nell'elenco come/i)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Usa «Sala Provveditori»/i}));
+
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByText(/aggiunto al calendario/i)).not.toBeNull());
 
     // Forza aggiornamento 3 file SharePoint
     fireEvent.click(screen.getByRole("button", {name: /Aggiorna DOCX \/ Excel \/ PDF/i}));
     await waitFor(() => expect(screen.getByText(/Aggiornati in SharePoint: Calendario_Eventi\.docx/i)).not.toBeNull());
+  });
+
+  it("gestisce gli eventi prolungati con fascia dedicata e orari Lun-Ven / Sabato / Domenica e festivi", async () => {
+    const today = new Date();
+    const startIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const endDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 20);
+    const endIso = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
+
+    let capturedPayload: any = null;
+    const extEvent = {
+      id: "evt_ext_1",
+      title: "Mercatini di Natale",
+      description: "",
+      startDate: startIso,
+      endDate: endIso,
+      startTime: "",
+      endTime: "",
+      openingTime: "",
+      extended: true,
+      schedule: {
+        weekday: {start: "15:00", end: "19:00"},
+        saturday: {start: "10:00", end: "20:00"},
+        holiday: {start: "10:00", end: "19:00"},
+        exceptions: "25 dic chiuso",
+      },
+      space: "Piazza Vittoria",
+      spaceColor: "#e2e8f0",
+      backupSpace: "",
+      category: "manifestazione",
+      domain: "manifestazioni",
+      status: "confermato",
+      organizer: "",
+      serviceNote: "",
+      internalNotes: "",
+      updatedAt: "2026-12-09T16:00:00",
+    };
+
+    const makeState = () => ({
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {
+        rootDir: "C:\\SharePoint\\Calendario",
+        filePrefix: "Calendario_Eventi",
+        autoExport: true,
+        docTitle: "CALENDARIO EVENTI",
+        docSubtitle: "2026 - 2027",
+        docBanner: "BOZZA INTERNA UFFICIO – non divulgare",
+        entityName: "Città di Salò",
+      },
+      dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+      events: [extEvent],
+      spaces: SAMPLE_SPACES,
+      meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "2026 - 2027", banner: "", lastUpdated: "", lastExported: ""},
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/events" && opts?.method === "POST") {
+        capturedPayload = JSON.parse(String(opts.body || "{}"));
+        return {ok: true, json: async () => ({saved: [extEvent], exportResult: null, state: makeState()})};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByLabelText("Eventi prolungati attivi nel periodo")).not.toBeNull());
+    expect(screen.getAllByText(/Lun–Ven 15:00–19:00 \| Sab 10:00–20:00 \| Dom e festivi 10:00–19:00/i).length).toBeGreaterThan(0);
+
+    // Verifica editor 3 fasce orarie nel modale Nuovo evento
+    fireEvent.click(screen.getByRole("button", {name: "+ Nuovo evento"}));
+    fireEvent.change(screen.getByPlaceholderText(/Concerto di Natale/i), {target: {value: "Pista di pattinaggio"}});
+    const dateInputs = document.querySelectorAll('input[type="date"]');
+    fireEvent.change(dateInputs[0], {target: {value: startIso}});
+    fireEvent.change(dateInputs[1], {target: {value: endIso}});
+    fireEvent.click(screen.getByLabelText(/Evento prolungato \/ continuativo/i));
+    fireEvent.change(screen.getByLabelText("Orario inizio Lun-Ven"), {target: {value: "15:00"}});
+    fireEvent.change(screen.getByLabelText("Orario fine Lun-Ven"), {target: {value: "19:00"}});
+    fireEvent.change(screen.getByLabelText("Orario inizio Sabato"), {target: {value: "10:00"}});
+    fireEvent.change(screen.getByLabelText("Orario fine Sabato"), {target: {value: "20:00"}});
+    // Spunta Richiesta ANC -> compare campo Note per ANC
+    fireEvent.click(screen.getByLabelText(/Richiesta ANC/i));
+    fireEvent.change(screen.getByLabelText("Note per ANC"), {target: {value: "Apertura pista ore 14:30"}});
+    fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
+
+    await waitFor(() => expect(capturedPayload).not.toBeNull());
+    expect(capturedPayload.event.extended).toBe(true);
+    expect(capturedPayload.event.schedule.weekday).toEqual({start: "15:00", end: "19:00"});
+    expect(capturedPayload.event.schedule.saturday).toEqual({start: "10:00", end: "20:00"});
+    expect(capturedPayload.event.ancRequested).toBe(true);
+    expect(capturedPayload.event.ancNotes).toBe("Apertura pista ore 14:30");
+    expect(screen.getByRole("button", {name: /↓ File ANC \(PDF\)/i})).not.toBeNull();
   });
 });
