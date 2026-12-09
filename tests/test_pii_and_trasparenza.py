@@ -205,6 +205,155 @@ class PiiAndTrasparenzaTests(unittest.TestCase):
             self.assertIn("Procedimento", analysis["analysis"])
             self.assertEqual(mocked_ai.call_count, 2)
 
+    def test_model_download_phases_and_repo_urls(self):
+        import time
+
+        def reset_dl():
+            with pii_engine._DL_LOCK:
+                pii_engine._DL_STATE["ner"] = pii_engine._empty_dl_state()
+                pii_engine._DL_STATE["ocr"] = pii_engine._empty_dl_state()
+
+        reset_dl()
+        self.addCleanup(reset_dl)
+
+        status0 = pii_engine.get_status()
+        self.assertEqual(status0["nerRepoUrl"], "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B")
+        self.assertEqual(status0["ocrRepoUrl"], "https://huggingface.co/rizzoaiacademy/rizzo-ocr")
+
+        def fake_download(url, dest, on_bytes=None):
+            dest = Path(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if on_bytes:
+                on_bytes(512 * 1024, 1024 * 1024)
+                on_bytes(1024 * 1024, 1024 * 1024)
+            dest.write_bytes(b"ok-model-data")
+
+        with mock.patch.object(pii_engine, "_download_file", side_effect=fake_download), \
+             mock.patch.object(pii_engine, "_ner_runtime_ok", return_value=True), \
+             mock.patch.object(pii_engine.pii_ocr, "_runtime_ok", return_value=True), \
+             mock.patch.object(pii_engine, "_candidate_ner_dirs", return_value=[pii_engine._managed_ner_dir()]), \
+             mock.patch.object(pii_engine.pii_ocr, "_candidate_dirs", return_value=[pii_engine._managed_ocr_dir()]):
+            started_ner = pii_engine.start_ner_download()
+            self.assertEqual(started_ner["status"], "downloading")
+            self.assertGreaterEqual(len(started_ner["steps"]), 5)
+
+            started_ocr = pii_engine.start_ocr_download()
+            self.assertEqual(started_ocr["status"], "downloading")
+            self.assertGreaterEqual(len(started_ocr["steps"]), 6)
+
+            deadline = time.monotonic() + 10.0
+            final = None
+            while time.monotonic() < deadline:
+                final = pii_engine.get_status()
+                if (
+                    final["downloads"]["ner"]["status"] != "downloading"
+                    and final["downloads"]["ocr"]["status"] != "downloading"
+                ):
+                    break
+                time.sleep(0.05)
+
+            assert final is not None
+            self.assertEqual(final["downloads"]["ner"]["status"], "completed")
+            self.assertEqual(final["downloads"]["ner"]["progress"], 100)
+            self.assertTrue(final["downloads"]["ner"]["message"].startswith("OK"))
+            self.assertTrue(all(s["status"] == "done" for s in final["downloads"]["ner"]["steps"]))
+            self.assertTrue(final["nerAvailable"])
+            self.assertTrue(final["nerCanUninstall"])
+
+            self.assertEqual(final["downloads"]["ocr"]["status"], "completed")
+            self.assertEqual(final["downloads"]["ocr"]["progress"], 100)
+            self.assertTrue(final["downloads"]["ocr"]["message"].startswith("OK"))
+            self.assertTrue(all(s["status"] == "done" for s in final["downloads"]["ocr"]["steps"]))
+            self.assertTrue(final["ocrAvailable"])
+            self.assertTrue(final["ocrCanUninstall"])
+
+            # Disinstallazione di entrambi i modelli scaricati
+            un_ner = pii_engine.uninstall_ner_model()
+            self.assertTrue(un_ner["removed"])
+            self.assertFalse(un_ner["status"]["nerAvailable"])
+            self.assertFalse(un_ner["status"]["nerCanUninstall"])
+            self.assertEqual(un_ner["status"]["downloads"]["ner"]["status"], "idle")
+
+            un_ocr = pii_engine.uninstall_ocr_model()
+            self.assertTrue(un_ocr["removed"])
+            self.assertFalse(un_ocr["status"]["ocrAvailable"])
+            self.assertFalse(un_ocr["status"]["ocrCanUninstall"])
+            self.assertEqual(un_ocr["status"]["downloads"]["ocr"]["status"], "idle")
+
+    def test_multi_provider_api_keys_detection_fallback_and_discursive_errors(self):
+        # 1. Rilevamento automatico provider dalla chiave (inclusa chiave Google AQ.)
+        self.assertEqual(config_store.detect_provider_from_key("AQ.Ab8RN6xyz_fQQ"), ("gemini", "Google Gemini"))
+        self.assertEqual(config_store.detect_provider_from_key("AIzaSyTestKey123456"), ("gemini", "Google Gemini"))
+        self.assertEqual(config_store.detect_provider_from_key("sk-ant-api03-1234567890"), ("anthropic", "Anthropic Claude"))
+        self.assertEqual(config_store.detect_provider_from_key("sk-proj-1234567890"), ("openai", "OpenAI"))
+        self.assertEqual(config_store.detect_provider_from_key("sk-or-v1-1234567890"), ("openrouter", "OpenRouter"))
+        self.assertEqual(config_store.detect_provider_from_key("gsk_1234567890"), ("groq", "Groq"))
+
+        # 2. Inserimento multi-chiave: ordine fallback automatico dal primo inserito al secondo
+        config_store.save_config({"add_api_key": "AQ.Ab8RN6xyz_fQQ"})
+        pub1 = config_store.get_public_config()
+        self.assertEqual(len(pub1["apiKeys"]), 1)
+        self.assertEqual(pub1["apiKeys"][0]["providerLabel"], "Google Gemini")
+        self.assertEqual(pub1["apiKeys"][0]["masked"], "AQ.A…_fQQ")
+        self.assertEqual(pub1["aiModels"], list(config_store.DEFAULT_GEMINI_MODELS))
+
+        config_store.save_config({"add_api_key": "sk-ant-api03-999988887777"})
+        pub2 = config_store.get_public_config()
+        self.assertEqual(len(pub2["apiKeys"]), 2)
+        self.assertEqual(pub2["apiKeys"][1]["providerLabel"], "Anthropic Claude")
+        self.assertTrue(pub2["aiModels"][0].startswith("gemini"))
+        self.assertTrue(any(m.startswith("claude") for m in pub2["aiModels"]))
+        first_claude_idx = next(i for i, m in enumerate(pub2["aiModels"]) if m.startswith("claude"))
+        last_gemini_idx = max(i for i, m in enumerate(pub2["aiModels"]) if m.startswith("gemini"))
+        self.assertLess(last_gemini_idx, first_claude_idx)
+
+        # 3. Modifica manuale ordine di fallback e ripristino automatico
+        config_store.save_config({"ai_models": "claude-sonnet-4-5, gemini-4-hydrogen"})
+        pub3 = config_store.get_public_config()
+        self.assertTrue(pub3["aiModelsCustomized"])
+        self.assertEqual(pub3["aiModels"], ["claude-sonnet-4-5", "gemini-4-hydrogen"])
+
+        # 4. Fallback reale multi-provider: primo modello fallisce per quota, secondo risponde
+        calls = []
+
+        def fake_invoke(provider, api_key, model, messages, system_instruction, thinking_level):
+            calls.append((provider, model))
+            if provider == "anthropic":
+                raise RuntimeError("HTTP 429: rate_limit exceeded")
+            return "Risposta OK dal secondo provider"
+
+        with mock.patch.object(trasparenza_assistant, "_invoke_provider_once", side_effect=fake_invoke), \
+             mock.patch.object(trasparenza_assistant.time, "sleep", return_value=None):
+            text, model_used, provider_used = trasparenza_assistant.generate_ai_response(
+                [{"role": "user", "parts": [{"text": "Ciao"}]}],
+                system_instruction="Test",
+            )
+            self.assertEqual(text, "Risposta OK dal secondo provider")
+            self.assertEqual(model_used, "gemini-4-hydrogen")
+            self.assertEqual(provider_used, "Google Gemini")
+            self.assertIn(("anthropic", "claude-sonnet-4-5"), calls)
+            self.assertIn(("gemini", "gemini-4-hydrogen"), calls)
+
+        # 5. Quando TUTTI i fallback falliscono, messaggio discorsivo chiaro con il perché per ciascuno
+        def fake_all_fail(provider, api_key, model, messages, system_instruction, thinking_level):
+            if provider == "anthropic":
+                raise RuntimeError("HTTP 401: invalid x-api-key authentication_error")
+            raise RuntimeError("HTTP 429: RESOURCE_EXHAUSTED daily quota exceeded")
+
+        with mock.patch.object(trasparenza_assistant, "_invoke_provider_once", side_effect=fake_all_fail), \
+             mock.patch.object(trasparenza_assistant.time, "sleep", return_value=None):
+            with self.assertRaises(RuntimeError) as ctx:
+                trasparenza_assistant.generate_ai_response(
+                    [{"role": "user", "parts": [{"text": "Domanda"}]}],
+                    system_instruction="Test",
+                )
+            msg = str(ctx.exception)
+            self.assertIn("Anthropic Claude", msg)
+            self.assertIn("Google Gemini", msg)
+            self.assertIn("chiave API è stata rifiutata", msg)
+            self.assertIn("limite temporaneo o giornaliero", msg)
+            self.assertIn("Cosa puoi fare", msg)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

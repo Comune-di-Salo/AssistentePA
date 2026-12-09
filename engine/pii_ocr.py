@@ -118,6 +118,16 @@ def normalize_mode(mode) -> str:
     return m if m in MODES else DEFAULT_MODE
 
 
+def unload_pipelines() -> None:
+    """Rilascia tutte le sessioni ONNX OCR caricate in memoria (necessario su Windows prima di rimuovere i file)."""
+    import gc
+    with _lock:
+        with _cache_lock:
+            _pipelines.clear()
+            _cache.clear()
+    gc.collect()
+
+
 def status() -> dict:
     avail = available_presets()
     return {

@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.0-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.0-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con nuova icona arancione con stretta di mano e badge BETA; sostituisce automaticamente l'eventuale precedente `PDF Suite Beta` migrando configurazione e modelli)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.1-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.1-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include gestione avanzata modelli AI/OCR, chiavi API multi-provider con fallback automatico, stato AI live e blocchi offline)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,15 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità Beta v0.14.1-beta.1 — Download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
+
+Disponibile sul canale **Beta (`dev`)**:
+
+- **Gestione completa modelli Rizzo PII & OCR**: pulsante `Downloading X%` durante lo scaricamento con barra, fasi dettagliate e conferma finale **OK**; una volta installati, entrambi i modelli restano visibili in **Impostazioni** con badge **Installato**, link **Vedi repo** e pulsante **Disinstalla**.
+- **Chiavi API multi-provider con fallback automatico**: supporto a più chiavi API anche di provider differenti con riconoscimento automatico del provider dalla chiave (`Chiave API <Provider> (configurata: ...)`), ordine di fallback automatico dal primo inserito ai successivi e modifica manuale.
+- **Stato AI trasparente ed errori discorsivi**: nei ruoli viene mostrato quale AI, quale modello e quale fase è in esecuzione; se tutti i fallback falliscono, la chat spiega in modo chiaro e discorsivo il perché.
+- **Modalità offline sicura**: in assenza di connessione internet, le funzioni online (chat/analisi AI, download modelli, aggiornamenti) vengono bloccate con alert dedicati, lasciando pienamente operativi tutti gli strumenti locali.
 
 ## Novità Beta v0.14.0-beta.1 — Nuovo nome «Assistente PA», nuove icone e migrazione automatica
 

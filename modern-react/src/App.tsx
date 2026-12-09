@@ -8,7 +8,7 @@ import type {PDFTool} from "./PDFTools";
 import {TrasparenzaWorkspace} from "./TrasparenzaWorkspace";
 import {AffidamentiWorkspace} from "./AffidamentiWorkspace";
 import {QRCodeTool} from "./QRCodeTool";
-import type {AiConfig, OfficeRole, PiiStatus, PiiSuggestResponse, TrasparenzaSession, UploadMeta} from "./types";
+import type {AiConfig, DownloadProgress, OfficeRole, PiiStatus, PiiSuggestResponse, TrasparenzaSession, UploadMeta} from "./types";
 import pkg from "../package.json";
 
 type Group = {
@@ -70,6 +70,7 @@ const glyphs: Record<string, string> = {
   calendar: "M4 6h16v14H4z M8 3v4 M16 3v4 M4 10h16 M9 15h6",
   qrcode: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M6 6h1v1H6z M17 6h1v1h-1z M6 17h1v1H6z M14 14h3v3h-3z M18 18h3v3h-3z M14 20h2 M20 14h1v2",
   handshake: "M2 8.5c2.2.8 5 .9 8 .5 M2 14.5l2.5.4 M22 8.5c-2.2.8-3.6.7-5 0-2-1.2-4.2-.8-6.2.8L7.5 11.8c-.7.7-.4 1.9.6 2 1 .1 2.2-.6 3.4-1.6l4 3.5c.8.7-.2 2-1.2 1.3l-1-.8c.7.9-.3 2.2-1.3 1.4l-.8-.7c.7.9-.3 2.2-1.4 1.3 M22 14.5l-4.5.7 M6.5 14.5l4.2 4",
+  external: "M14 4h6v6 M10 14L20 4 M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5",
 };
 function Icon({name, size = 18}: {name: string; size?: number}) {
   return (
@@ -125,10 +126,25 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.14.0-beta.1";
+const FALLBACK_VERSION = pkg.version || "0.14.1-beta.1";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
+const NER_REPO_URL = "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B";
+const OCR_REPO_URL = "https://huggingface.co/rizzoaiacademy/rizzo-ocr";
+const EMPTY_DOWNLOAD: DownloadProgress = {status: "idle", phase: "idle", progress: 0, message: "", error: "", steps: []};
+
+function detectProviderLabelFromKey(raw: string): string {
+  const k = raw.trim();
+  if (!k) return "";
+  if (k.startsWith("sk-ant-")) return "Anthropic Claude";
+  if (k.startsWith("sk-or-")) return "OpenRouter";
+  if (k.startsWith("gsk_")) return "Groq";
+  if (k.startsWith("xai-")) return "xAI Grok";
+  if (k.startsWith("AIza") || k.startsWith("AQ.")) return "Google Gemini";
+  if (k.startsWith("sk-")) return "OpenAI";
+  return "Provider AI";
+}
 
 const defaultDesktopInfo = {
   version: FALLBACK_VERSION,
@@ -193,20 +209,62 @@ const seedState = {
   updateDismissed: false,
   aiConfig: null as AiConfig | null,
   piiStatus: null as PiiStatus | null,
+  uninstallingModel: null as "ner" | "ocr" | null,
   settingsApiKey: "",
   settingsModels: "",
+  isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
 };
 
 export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   fileInput: any;
   unsubscribeUpdates: any;
+  piiPollTimer: number | null;
+  networkPollTimer: number | null;
   constructor(props: any) {
     super(props);
-    this.state = {...seedState};
+    this.state = {
+      ...seedState,
+      isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+    };
     this.fileInput = {current: null};
     this.unsubscribeUpdates = null;
+    this.piiPollTimer = null;
+    this.networkPollTimer = null;
   }
+  handleBrowserOnline = () => {
+    this.setState({isOnline: true});
+    this.checkNetworkStatus(true);
+  };
+  handleBrowserOffline = () => {
+    this.setState({isOnline: false});
+  };
+  checkNetworkStatus = async (force = false) => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      this.setState({isOnline: false});
+      return false;
+    }
+    try {
+      const resp = await fetch(force ? "/api/network/status?force=1" : "/api/network/status");
+      if (resp && resp.ok) {
+        const data = await resp.json();
+        if (typeof data?.online === "boolean") {
+          this.setState({isOnline: data.online});
+          return data.online;
+        }
+      }
+    } catch {
+      // ignora in test offline senza mock endpoint /api/network/status
+    }
+    return this.state.isOnline;
+  };
   componentDidMount() {
+    window.addEventListener("online", this.handleBrowserOnline);
+    window.addEventListener("offline", this.handleBrowserOffline);
+    this.checkNetworkStatus(false);
+    this.networkPollTimer = window.setInterval(() => {
+      this.checkNetworkStatus(false);
+    }, 20000);
+
     const bridge = (window as any).pdfSuiteDesktop;
     if (!bridge) return;
     bridge.getAppInfo?.().then((info: any) => {
@@ -227,8 +285,66 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     }
   }
   componentWillUnmount() {
+    window.removeEventListener("online", this.handleBrowserOnline);
+    window.removeEventListener("offline", this.handleBrowserOffline);
+    if (this.networkPollTimer !== null) {
+      window.clearInterval(this.networkPollTimer);
+      this.networkPollTimer = null;
+    }
     if (typeof this.unsubscribeUpdates === "function") this.unsubscribeUpdates();
+    this.stopPiiPolling();
   }
+
+  stopPiiPolling = () => {
+    if (this.piiPollTimer !== null) {
+      window.clearInterval(this.piiPollTimer);
+      this.piiPollTimer = null;
+    }
+  };
+
+  syncPiiPolling = (status: PiiStatus | null) => {
+    const active =
+      status?.downloads?.ner?.status === "downloading" ||
+      status?.downloads?.ocr?.status === "downloading";
+    if (active) {
+      if (this.piiPollTimer === null) {
+        this.piiPollTimer = window.setInterval(() => {
+          this.refreshPiiStatus();
+        }, 700);
+      }
+    } else {
+      this.stopPiiPolling();
+    }
+  };
+
+  refreshPiiStatus = async () => {
+    try {
+      const piiRes = await fetch("/api/pii/status");
+      if (!piiRes.ok) return null;
+      const next = (await piiRes.json()) as PiiStatus;
+      this.setState(prev => {
+        const prevNer = prev.piiStatus?.downloads?.ner?.status;
+        const prevOcr = prev.piiStatus?.downloads?.ocr?.status;
+        let notice = prev.notice;
+        let error = prev.error;
+        if (prevNer === "downloading" && next.downloads?.ner?.status === "completed") {
+          notice = next.downloads.ner.message || "OK — Modello AI Rizzo PII installato e pronto all'uso.";
+          error = "";
+        } else if (prevOcr === "downloading" && next.downloads?.ocr?.status === "completed") {
+          notice = next.downloads.ocr.message || "OK — Modelli OCR locali installati e pronti all'uso.";
+          error = "";
+        } else if (prevNer === "downloading" && next.downloads?.ner?.status === "error") {
+          error = next.downloads.ner.error || next.downloads.ner.message || "Download modello AI non riuscito.";
+        } else if (prevOcr === "downloading" && next.downloads?.ocr?.status === "error") {
+          error = next.downloads.ocr.error || next.downloads.ocr.message || "Download modelli OCR non riuscito.";
+        }
+        return {piiStatus: next, notice, error};
+      }, () => this.syncPiiPolling(next));
+      return next;
+    } catch {
+      return null;
+    }
+  };
 
   loadSettingsPanels = async () => {
     try {
@@ -241,10 +357,89 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       this.setState({
         aiConfig,
         piiStatus,
-        settingsModels: aiConfig?.geminiModels?.join(", ") || "",
-      });
+        settingsModels: (aiConfig?.aiModels || aiConfig?.geminiModels || []).join(", "),
+      }, () => this.syncPiiPolling(piiStatus));
     } catch {
       // ignora in test senza mock backend
+    }
+  };
+
+  addAiKey = async () => {
+    const rawKey = this.state.settingsApiKey.trim();
+    if (!rawKey) return;
+    try {
+      const updated = await jsonFetch("/api/config/ai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({addApiKey: rawKey}),
+      });
+      const modelsList = updated.aiModels || updated.geminiModels || [];
+      this.setState({
+        aiConfig: updated,
+        settingsApiKey: "",
+        settingsModels: modelsList.join(", "),
+        notice: "Chiave API aggiunta sul PC e ordine di fallback aggiornato automaticamente.",
+        error: "",
+      });
+    } catch (err: any) {
+      this.setState({error: err?.message || String(err)});
+    }
+  };
+
+  removeAiKeyById = async (keyId: string) => {
+    try {
+      const updated = await jsonFetch("/api/config/ai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({removeApiKeyId: keyId}),
+      });
+      const modelsList = updated.aiModels || updated.geminiModels || [];
+      this.setState({
+        aiConfig: updated,
+        settingsModels: modelsList.join(", "),
+        notice: "Chiave API rimossa dalla configurazione locale.",
+        error: "",
+      });
+    } catch (err: any) {
+      this.setState({error: err?.message || String(err)});
+    }
+  };
+
+  moveAiKey = async (keyId: string, direction: "up" | "down") => {
+    try {
+      const updated = await jsonFetch("/api/config/ai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({moveApiKey: {id: keyId, direction}}),
+      });
+      const modelsList = updated.aiModels || updated.geminiModels || [];
+      this.setState({
+        aiConfig: updated,
+        settingsModels: modelsList.join(", "),
+        notice: "Priorità delle chiavi API aggiornata.",
+        error: "",
+      });
+    } catch (err: any) {
+      this.setState({error: err?.message || String(err)});
+    }
+  };
+
+  resetAiModelsOrder = async () => {
+    try {
+      const updated = await jsonFetch("/api/config/ai", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({resetAiModels: true}),
+      });
+      const modelsList = updated.aiModels || updated.geminiModels || [];
+      this.setState({
+        aiConfig: updated,
+        settingsModels: modelsList.join(", "),
+        notice: "Ordine di fallback ripristinato automaticamente in base alle chiavi inserite.",
+        error: "",
+      });
+    } catch (err: any) {
+      this.setState({error: err?.message || String(err)});
     }
   };
 
@@ -252,17 +447,21 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     e.preventDefault();
     try {
       const payload: any = {};
-      if (this.state.settingsApiKey.trim()) payload.geminiApiKey = this.state.settingsApiKey.trim();
-      if (this.state.settingsModels.trim()) payload.geminiModels = this.state.settingsModels.trim();
+      if (this.state.settingsApiKey.trim()) payload.addApiKey = this.state.settingsApiKey.trim();
+      const prevModels = (this.state.aiConfig?.aiModels || this.state.aiConfig?.geminiModels || []).join(", ");
+      if (this.state.settingsModels.trim() !== prevModels.trim() || !payload.addApiKey) {
+        payload.aiModels = this.state.settingsModels.trim();
+      }
       const updated = await jsonFetch("/api/config/ai", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload),
       });
+      const modelsList = updated.aiModels || updated.geminiModels || [];
       this.setState({
         aiConfig: updated,
         settingsApiKey: "",
-        settingsModels: updated.geminiModels?.join(", ") || "",
+        settingsModels: modelsList.join(", "),
         notice: "Configurazione Assistente AI salvata sul PC.",
         error: "",
       });
@@ -271,35 +470,90 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     }
   };
 
-  clearAiKey = async () => {
+  downloadPiiResource = async (kind: "ner" | "ocr") => {
+    if (!this.state.isOnline) {
+      this.setState({error: "Download modelli disabilitato perché non c'è connessione a internet."});
+      return;
+    }
+    if (this.state.piiStatus?.downloads?.[kind]?.status === "downloading") return;
     try {
-      const updated = await jsonFetch("/api/config/ai", {
+      const url = kind === "ner" ? "/api/pii/download-model" : "/api/pii/download-ocr";
+      const dlState = (await jsonFetch(url, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({geminiApiKey: ""}),
+        body: JSON.stringify({}),
+      })) as DownloadProgress;
+      this.setState(prev => {
+        const baseStatus: PiiStatus = prev.piiStatus || {
+          regexAvailable: true,
+          nerRuntimeOk: true,
+          nerAvailable: false,
+          nerLoaded: false,
+          nerModelDir: "",
+          nerModelName: "rizzo-pii-0.3B-v1.5.0",
+          nerRepoUrl: NER_REPO_URL,
+          ocrAvailable: false,
+          ocrRuntimeOk: true,
+          ocrPresets: [],
+          ocrModelsDir: "",
+          ocrRepoUrl: OCR_REPO_URL,
+          downloads: {ner: {...EMPTY_DOWNLOAD}, ocr: {...EMPTY_DOWNLOAD}},
+          tags: [],
+        };
+        const nextStatus: PiiStatus = {
+          ...baseStatus,
+          downloads: {
+            ...baseStatus.downloads,
+            [kind]: {
+              ...EMPTY_DOWNLOAD,
+              ...dlState,
+              status: dlState?.status || "downloading",
+              progress: typeof dlState?.progress === "number" ? dlState.progress : 1,
+            },
+          },
+        };
+        return {
+          piiStatus: nextStatus,
+          error: "",
+          notice: kind === "ner"
+            ? "Download modello AI Rizzo PII avviato (~1,2 GB). Puoi seguire le fasi qui sotto."
+            : "Download modelli OCR locali avviato (~65 MB). Puoi seguire le fasi qui sotto.",
+        };
+      }, () => {
+        this.syncPiiPolling(this.state.piiStatus);
+        this.refreshPiiStatus();
       });
-      this.setState({aiConfig: updated, notice: "Chiave API rimossa dalla configurazione locale.", error: ""});
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
   };
 
-  downloadPiiResource = async (kind: "ner" | "ocr") => {
+  uninstallPiiResource = async (kind: "ner" | "ocr") => {
+    if (this.state.uninstallingModel || this.state.piiStatus?.downloads?.[kind]?.status === "downloading") return;
+    const confirmMsg = kind === "ner"
+      ? "Vuoi disinstallare il modello neurale Rizzo PII (~1,2 GB) dal tuo computer? Potrai scaricarlo di nuovo in qualsiasi momento dalle Impostazioni."
+      : "Vuoi disinstallare i modelli OCR locali (~65 MB) dal tuo computer? Potrai scaricarli di nuovo in qualsiasi momento dalle Impostazioni.";
+    if (!window.confirm(confirmMsg)) return;
+    this.setState({uninstallingModel: kind, error: ""});
     try {
-      const url = kind === "ner" ? "/api/pii/download-model" : "/api/pii/download-ocr";
-      await jsonFetch(url, {
+      const url = kind === "ner" ? "/api/pii/uninstall-model" : "/api/pii/uninstall-ocr";
+      const res = await jsonFetch(url, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({}),
       });
-      this.setState({
-        notice: kind === "ner"
-          ? "Download modello AI Rizzo PII avviato in background (~1,2 GB)."
-          : "Download modelli OCR locali avviato in background (~65 MB).",
+      this.setState(prev => ({
+        piiStatus: res?.status || prev.piiStatus,
+        uninstallingModel: null,
+        error: "",
+        notice: res?.message || (kind === "ner"
+          ? "Modello AI Rizzo PII disinstallato dal computer."
+          : "Modelli OCR locali disinstallati dal computer."),
+      }), () => {
+        if (!res?.status) this.refreshPiiStatus();
       });
-      this.loadSettingsPanels();
     } catch (err: any) {
-      this.setState({error: err?.message || String(err)});
+      this.setState({uninstallingModel: null, error: err?.message || String(err)});
     }
   };
 
@@ -377,6 +631,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     appInfo: prev.appInfo,
     updateState: prev.updateState,
     updateDismissed: prev.updateDismissed,
+    piiStatus: prev.piiStatus,
+    isOnline: prev.isOnline,
     mode,
     screen: "upload",
     version: prev.version + 1,
@@ -390,6 +646,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       appInfo: prev.appInfo,
       updateState: prev.updateState,
       updateDismissed: prev.updateDismissed,
+      piiStatus: prev.piiStatus,
+      isOnline: prev.isOnline,
       tool,
       toolInstanceKey: prev.toolInstanceKey + 1,
       redactHandoffFile: tool === "redact" ? handoffFile : null,
@@ -406,6 +664,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       appInfo: prev.appInfo,
       updateState: prev.updateState,
       updateDismissed: prev.updateDismissed,
+      piiStatus: prev.piiStatus,
+      isOnline: prev.isOnline,
       screen: "qr",
       version: prev.version + 1,
     }));
@@ -933,15 +1193,179 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     );
   }
 
+  renderModelCard(kind: "ner" | "ocr") {
+    const {piiStatus} = this.state;
+    const isNer = kind === "ner";
+    const title = isNer
+      ? "Modello neurale Rizzo PII 0.3B (ONNX CPU)"
+      : "Motore OCR scansioni (PaddleOCR PP-OCRv6 ONNX)";
+    const idleHint = isNer
+      ? "Opzionale (~1,2 GB da Hugging Face) · riconosce nomi, indirizzi e società"
+      : "Opzionale (~65 MB da Hugging Face) · legge scansioni senza testo selezionabile";
+    const downloadLabel = isNer ? "Scarica modello AI" : "Scarica OCR locale";
+    const repoUrl = isNer
+      ? (piiStatus?.nerRepoUrl || NER_REPO_URL)
+      : (piiStatus?.ocrRepoUrl || OCR_REPO_URL);
+    const repoLabel = repoUrl.replace(/^https?:\/\//, "");
+    const modelDir = isNer ? piiStatus?.nerModelDir : piiStatus?.ocrModelsDir;
+    const dl = piiStatus?.downloads?.[kind] || EMPTY_DOWNLOAD;
+    const isDownloading = dl.status === "downloading";
+    const isCompleted = dl.status === "completed";
+    const isError = dl.status === "error";
+    const isInstalled = Boolean(isNer ? piiStatus?.nerAvailable : piiStatus?.ocrAvailable);
+    const canUninstall = isInstalled && (isNer ? piiStatus?.nerCanUninstall !== false : piiStatus?.ocrCanUninstall !== false);
+    const isUninstalling = this.state.uninstallingModel === kind;
+    const pct = Math.max(0, Math.min(100, Math.round(dl.progress || 0)));
+    const steps = dl.steps || [];
+    const showDetails = isDownloading || isCompleted || isError;
+
+    return (
+      <div
+        key={kind}
+        className={[
+          "modelRow",
+          "modelCard",
+          isDownloading ? "downloading" : isInstalled ? "installed" : isError ? "error" : "",
+        ].filter(Boolean).join(" ")}
+      >
+        <div className="modelRowHead">
+          <div className="modelRowMeta">
+            <div className="modelRowTitle">
+              <strong>{title}</strong>
+              {isDownloading ? (
+                <span className="modelStatusPill downloading">Downloading {pct}%</span>
+              ) : isInstalled ? (
+                <span className="modelStatusPill installed">✓ {isCompleted ? "OK · Installato" : "Installato"}</span>
+              ) : isError ? (
+                <span className="modelStatusPill error">Errore download</span>
+              ) : (
+                <span className="modelStatusPill muted">Non installato</span>
+              )}
+            </div>
+            <span className="modelRowDesc">
+              {isDownloading
+                ? (dl.message || `Download in corso (${pct}%)…`)
+                : isInstalled
+                  ? `Modello installato in locale${modelDir ? ` (${modelDir})` : ""}`
+                  : isError
+                    ? (dl.error || dl.message || "Download non riuscito.")
+                    : idleHint}
+            </span>
+          </div>
+          <div className="modelRowActions">
+            {isDownloading ? (
+              <button
+                type="button"
+                className="btn small modelDlBtn downloading"
+                disabled
+                aria-busy="true"
+              >
+                <Icon name="refresh" size={14}/> Downloading {pct}%
+              </button>
+            ) : isInstalled ? (
+              <>
+                <span className="modelInstalledTag">
+                  <Icon name="check" size={14}/> {isCompleted ? "OK · Installato" : "Installato"}
+                </span>
+                <button
+                  type="button"
+                  className="btn danger small modelUninstallBtn"
+                  disabled={!canUninstall || isUninstalling}
+                  title={canUninstall
+                    ? `Disinstalla ${title} dal computer`
+                    : "Modello caricato da una cartella esterna non gestita dall'applicazione"}
+                  onClick={() => this.uninstallPiiResource(kind)}
+                >
+                  <Icon name="trash" size={14}/> {isUninstalling ? "Disinstallazione…" : "Disinstalla"}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn light small modelDlBtn"
+                disabled={!this.state.isOnline}
+                title={!this.state.isOnline ? "Download disabilitato: nessuna connessione a internet" : downloadLabel}
+                onClick={() => this.downloadPiiResource(kind)}
+              >
+                <Icon name="down" size={14}/> {isError ? "Riprova download" : downloadLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn plain small modelRepoBtn"
+              onClick={() => this.openRepoUrl(repoUrl)}
+              title={`Apri repository su Hugging Face: ${repoUrl}`}
+            >
+              Vedi repo <Icon name="external" size={13}/>
+            </button>
+          </div>
+        </div>
+
+        {showDetails && (
+          <div className="modelProgressPanel">
+            {isDownloading && (
+              <div className="modelProgressBarRow">
+                <progress className="modelProgressBar" max={100} value={pct}/>
+                <span className="modelProgressPct">{pct}%</span>
+              </div>
+            )}
+            {steps.length > 0 && (
+              <ul className="modelStepList" aria-label={`Fasi installazione ${title}`}>
+                {steps.map(step => (
+                  <li key={step.id} className={`modelStep ${step.status}`}>
+                    <span className="modelStepIcon" aria-hidden="true">
+                      {step.status === "done" ? "✓" : step.status === "active" ? "↻" : step.status === "error" ? "!" : "○"}
+                    </span>
+                    <span className="modelStepLabel">{step.label}</span>
+                    {step.detail && <span className="modelStepDetail">{step.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {isCompleted && (
+              <div className="modelOkBanner" role="status">
+                <Icon name="check" size={15}/>
+                <span><strong>OK</strong> — {dl.message || "Tutto a posto: modello installato e pronto all'uso."}</span>
+              </div>
+            )}
+            {isError && (
+              <div className="modelErrBanner" role="alert">
+                <Icon name="warn" size={15}/>
+                <span>{dl.error || dl.message || "Si è verificato un errore durante il download."}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="modelRepoFoot">
+          <span>Repository: <code>{repoLabel}</code></span>
+        </div>
+      </div>
+    );
+  }
+
   renderSettings() {
-    const {appInfo, updateState, aiConfig, piiStatus} = this.state;
+    const {appInfo, updateState, aiConfig, isOnline} = this.state;
     const isBeta = appInfo.channel === "beta";
     const isBusyUpdate = updateState.status === "checking" || updateState.status === "downloading" || updateState.status === "installing";
     const hasDesktopBridge = Boolean((window as any).pdfSuiteDesktop);
+    const configuredKeys = aiConfig?.apiKeys || [];
+    const savedKeysCount = configuredKeys.filter(k => k.source === "config").length;
+    const detectedNewProvider = detectProviderLabelFromKey(this.state.settingsApiKey);
     return (
       <div className="secondaryPage">
         <div className="eyebrow">PERSONALIZZAZIONE, AI E AGGIORNAMENTI</div>
         <h1>Impostazioni e informazioni</h1>
+
+        {!isOnline && (
+          <div className="offlineAlert" role="alert">
+            <Icon name="warn" size={16}/>
+            <span>
+              <strong>Nessuna connessione a internet rilevata.</strong> Le funzioni che richiedono internet (aggiornamenti online,
+              download di nuovi modelli AI/OCR e chiamate AI nei ruoli) sono temporaneamente disabilitate. Tutti gli strumenti locali restano attivi.
+            </span>
+          </div>
+        )}
 
         <div className="secondaryCard">
           <div className="versionCardHead">
@@ -969,10 +1393,16 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
               }</strong>
               <span>{updateState.message || (hasDesktopBridge ? "All'avvio l'app verifica automaticamente nuove release compatibili col tuo canale." : "In modalità sviluppo web il controllo automatico è disattivo; usa la versione installata su Windows.")}</span>
             </div>
+            {!isOnline && (
+              <div className="offlineAlert" role="alert">
+                <Icon name="warn" size={15}/>
+                <span>Controllo e download aggiornamenti disabilitati perché non c'è connessione a internet.</span>
+              </div>
+            )}
             {updateState.status === "downloading" && <progress className="updateProgress" max={100} value={updateState.progress ?? 0}/>}
             <div className="updateActions">
-              {updateState.status === "available" && <button type="button" className="btn primary small" disabled={isBusyUpdate} onClick={this.installUpdate}><Icon name="down" size={15}/> Aggiorna ora a v{updateState.remoteVersion}</button>}
-              <button type="button" className="btn light small" disabled={isBusyUpdate} onClick={this.checkUpdates}><Icon name="refresh" size={15}/> {updateState.status === "checking" ? "Controllo…" : "Controlla aggiornamenti"}</button>
+              {updateState.status === "available" && <button type="button" className="btn primary small" disabled={isBusyUpdate || !isOnline} onClick={this.installUpdate}><Icon name="down" size={15}/> Aggiorna ora a v{updateState.remoteVersion}</button>}
+              <button type="button" className="btn light small" disabled={isBusyUpdate || !isOnline} onClick={this.checkUpdates}><Icon name="refresh" size={15}/> {updateState.status === "checking" ? "Controllo…" : "Controlla aggiornamenti"}</button>
               <button type="button" className="btn plain small" onClick={() => this.openRepoUrl(updateState.releaseUrl || appInfo.releasesUrl)}>Apri GitHub Releases</button>
             </div>
           </div>
@@ -980,33 +1410,99 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         </div>
 
         <div className="secondaryCard">
-          <h2>Assistente Trasparenza PA (Gemini API)</h2>
+          <h2>Assistente AI (Chiavi API)</h2>
           <p>
-            La chiave API viene salvata solo sul tuo PC (mai nella repository) e abilita l'analisi normativa e la chat
-            guidata basata su <code>normativa_trasparenza_pa.md</code>.
+            Le chiavi API vengono salvate solo sul tuo PC (mai nella repository) e abilitano le funzioni AI dei ruoli d'ufficio
+            (come l'analisi normativa e la chat basata su <code>normativa_trasparenza_pa.md</code>). Puoi inserire anche più chiavi
+            di provider diversi: l'app riconosce automaticamente il provider dalla chiave e imposta l'ordine di fallback dalla prima inserita.
           </p>
           <form className="settingsFormGrid" onSubmit={this.saveAiSettings}>
+            {configuredKeys.length > 0 && (
+              <div className="apiKeyList" aria-label="Chiavi API configurate">
+                {configuredKeys.map((entry, idx) => (
+                  <div key={entry.id} className="apiKeyRow">
+                    <div className="apiKeyRowInfo">
+                      <span className="apiKeyIndex">{idx + 1}</span>
+                      <strong>Chiave API {entry.providerLabel} (configurata: {entry.masked})</strong>
+                      {entry.source === "env" && <span className="apiKeyEnvBadge">Variabile di ambiente</span>}
+                    </div>
+                    {entry.source === "config" && (
+                      <div className="apiKeyRowActions">
+                        {savedKeysCount > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn plain small"
+                              disabled={idx === 0 || configuredKeys[idx - 1]?.source !== "config"}
+                              title="Sposta prima nell'ordine di priorità"
+                              onClick={() => this.moveAiKey(entry.id, "up")}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="btn plain small"
+                              disabled={idx === configuredKeys.length - 1}
+                              title="Sposta dopo nell'ordine di priorità"
+                              onClick={() => this.moveAiKey(entry.id, "down")}
+                            >
+                              ↓
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="btn danger small"
+                          onClick={() => this.removeAiKeyById(entry.id)}
+                        >
+                          Rimuovi
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             <label className="settingsField">
-              Chiave API Gemini {aiConfig?.hasApiKey ? `(configurata: ${aiConfig.apiKeyMasked})` : "(non configurata)"}
-              <input
-                type="password"
-                value={this.state.settingsApiKey}
-                onChange={e => this.setState({settingsApiKey: e.target.value})}
-                placeholder={aiConfig?.hasApiKey ? "Inserisci nuova chiave per sostituirla…" : "Incolla chiave API Gemini…"}
-              />
+              {configuredKeys.length > 0 ? "Aggiungi un'altra chiave API (anche di un provider diverso)" : "Chiave API (non configurata)"}
+              <div className="apiKeyAddRow">
+                <input
+                  type="password"
+                  value={this.state.settingsApiKey}
+                  onChange={e => this.setState({settingsApiKey: e.target.value})}
+                  placeholder="Incolla una chiave API…"
+                  aria-label="Nuova chiave API"
+                />
+                <button
+                  type="button"
+                  className="btn light small"
+                  disabled={!this.state.settingsApiKey.trim()}
+                  onClick={this.addAiKey}
+                >
+                  <Icon name="plus" size={14}/> Aggiungi chiave
+                </button>
+              </div>
+              {detectedNewProvider && (
+                <span className="apiKeyDetectHint">Provider rilevato automaticamente: {detectedNewProvider}</span>
+              )}
             </label>
+
             <label className="settingsField">
-              Ordine di fallback modelli Gemini (separati da virgola)
+              Ordine di fallback modelli AI (separati da virgola — automatico dal primo inserito, modificabile manualmente)
               <input
                 value={this.state.settingsModels}
                 onChange={e => this.setState({settingsModels: e.target.value})}
-                placeholder="gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash"
+                placeholder="Compilato automaticamente all'inserimento delle chiavi (modelli separati da virgola)"
+                aria-label="Ordine di fallback modelli AI"
               />
             </label>
             <div className="updateActions">
               <button type="submit" className="btn primary small">Salva configurazione AI</button>
-              {aiConfig?.hasApiKey && aiConfig.apiKeySource === "config" && (
-                <button type="button" className="btn light small" onClick={this.clearAiKey}>Rimuovi chiave salvata</button>
+              {aiConfig?.aiModelsCustomized && configuredKeys.length > 0 && (
+                <button type="button" className="btn light small" onClick={this.resetAiModelsOrder}>
+                  Ripristina ordine automatico
+                </button>
               )}
             </div>
           </form>
@@ -1019,36 +1515,22 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             Puoi scaricare opzionalmente il modello neurale <strong>Rizzo PII ONNX</strong> (per nomi di persona, indirizzi e società)
             e i modelli <strong>OCR locali</strong> (per scansioni senza testo selezionabile).
           </p>
+          {!isOnline && (
+            <div className="offlineAlert" role="alert">
+              <Icon name="warn" size={15}/>
+              <span>Download dei modelli AI/OCR disabilitato perché non c'è connessione a internet. I modelli già installati restano pienamente utilizzabili offline.</span>
+            </div>
+          )}
           <div className="settingsFormGrid">
-            <div className="modelRow">
-              <div>
-                <strong>Modello neurale Rizzo PII 0.3B (ONNX CPU)</strong>
-                <span>{piiStatus?.nerAvailable ? `✓ Pronto (${piiStatus.nerModelDir})` : piiStatus?.downloads?.ner?.message || "Opzionale (~1,2 GB da Hugging Face)"}</span>
-              </div>
-              {!piiStatus?.nerAvailable && (
-                <button type="button" className="btn light small" onClick={() => this.downloadPiiResource("ner")}>
-                  Scarica modello AI
-                </button>
-              )}
-            </div>
-            <div className="modelRow">
-              <div>
-                <strong>Motore OCR scansioni (PaddleOCR PP-OCRv6 ONNX)</strong>
-                <span>{piiStatus?.ocrAvailable ? `✓ Pronto (${piiStatus.ocrModelsDir})` : piiStatus?.downloads?.ocr?.message || "Opzionale (~65 MB da Hugging Face)"}</span>
-              </div>
-              {!piiStatus?.ocrAvailable && (
-                <button type="button" className="btn light small" onClick={() => this.downloadPiiResource("ocr")}>
-                  Scarica OCR locale
-                </button>
-              )}
-            </div>
+            {this.renderModelCard("ner")}
+            {this.renderModelCard("ocr")}
           </div>
         </div>
 
         <div className="secondaryCard">
           <h2>Esportazione locale</h2>
           <label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e => this.setState({csv: e.target.checked})}/> Includi indice CSV nell'archivio ZIP</label>
-          <p>I PDF e gli oscuramenti Rizzo PII restano sul tuo PC. L'invio verso Gemini avviene solo quando avvii volontariamente l'analisi o la chat nella funzione Trasparenza.</p>
+          <p>I PDF e gli oscuramenti Rizzo PII restano sul tuo PC. L'invio verso il provider AI configurato avviene solo quando avvii volontariamente l'analisi o la chat nella funzione Trasparenza.</p>
           <button className="btn light" onClick={this.returnToRoleOrHome}>Indietro</button>
         </div>
       </div>
@@ -1064,7 +1546,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <h2>Ruoli dell'ufficio</h2>
           <p>Dalla schermata iniziale o dalla sezione <strong>RUOLI</strong> a sinistra puoi aprire la funzione attiva <strong>Trasparenza</strong>. I ruoli <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong>, <strong>Gestione palestre</strong> e <strong>Manifestazioni</strong> sono attualmente in sviluppo e bloccati; gli strumenti PDF generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
           <h2>Assistente Trasparenza PA</h2>
-          <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con la chiave API Gemini configurata in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
+          <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con una o più chiavi API configurate in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
           <p>Apri «Oscura dati» (o clicca «Apri in Oscura dati» direttamente da Trasparenza). Premi «✨ Suggerisci oscuramenti» per far rilevare a Rizzo PII codici fiscali, IBAN, nomi, email, telefoni e dati sensibili (anche su scansioni se hai scaricato l'OCR locale). Puoi filtrare interi tag con i pulsanti in alto, cliccare su «×»/«+» direttamente sull'anteprima per togliere o riattivare singoli oscuramenti, oppure disegnare e ridimensionare nuovi riquadri a mano.</p>
           <h2>Converti PDF/A, Divisione PDF e QR Code Generator</h2>
@@ -1087,6 +1569,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           onOpenRedactWithSuggestions={(file, pii) => this.openTool("redact", file, pii)}
           onOpenPdfaTool={() => this.openTool("pdfa")}
           onBackHome={this.goHome}
+          isOnline={this.state.isOnline}
         />
       );
     }
@@ -1108,6 +1591,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           backLabel={backLabel}
           initialFile={this.state.redactHandoffFile}
           initialPii={this.state.redactHandoffPii}
+          isOnline={this.state.isOnline}
         />
       );
     }
@@ -1139,6 +1623,16 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             </span>
           </button>
           <div className="headerRight">
+            {!this.state.isOnline && (
+              <button
+                type="button"
+                className="offlineHeaderPill"
+                onClick={() => this.checkNetworkStatus(true)}
+                title="Clicca per ricontrollare la connessione a internet"
+              >
+                <Icon name="warn" size={14}/> Offline · Funzioni online disabilitate
+              </button>
+            )}
             {updateState.status === "available" && (
               <button type="button" className="updateHeaderPill" onClick={() => this.route("settings")} title="Nuovo aggiornamento disponibile">
                 <Icon name="down" size={14}/> Aggiornamento v{updateState.remoteVersion}

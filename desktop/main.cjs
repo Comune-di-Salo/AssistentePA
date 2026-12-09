@@ -328,12 +328,18 @@ function registerIpc() {
   ipcMain.handle('pdfsuite:open-external', async (_event, targetUrl) => {
     try {
       const parsed = new URL(String(targetUrl || ''));
-    if (
-      parsed.protocol === 'https:' &&
-      parsed.hostname === 'github.com' &&
-      (parsed.pathname.startsWith('/Comune-di-Salo/AssistentePA') ||
-        parsed.pathname.startsWith('/Comune-di-Salo/PDF-Suite-Desktop'))
-    ) {
+      const allowedGithub =
+        parsed.hostname === 'github.com' &&
+        (parsed.pathname.startsWith('/Comune-di-Salo/AssistentePA') ||
+          parsed.pathname.startsWith('/Comune-di-Salo/PDF-Suite-Desktop'));
+      const allowedHuggingFace =
+        parsed.hostname === 'huggingface.co' &&
+        (parsed.pathname.startsWith('/rizzoaiacademy/rizzo-pii-0.3B') ||
+          parsed.pathname.startsWith('/rizzoaiacademy/rizzo-ocr') ||
+          parsed.pathname.startsWith('/PaddlePaddle/PP-OCRv6_small_det_onnx') ||
+          parsed.pathname.startsWith('/PaddlePaddle/PP-OCRv6_small_rec_onnx') ||
+          parsed.pathname.startsWith('/PaddlePaddle/SLANet_plus_onnx'));
+      if (parsed.protocol === 'https:' && (allowedGithub || allowedHuggingFace)) {
         await shell.openExternal(parsed.toString());
         return true;
       }

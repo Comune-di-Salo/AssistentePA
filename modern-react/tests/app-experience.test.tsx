@@ -23,6 +23,7 @@ describe("esperienza utente semplificata", () => {
   it("analizza automaticamente un file e usa schede di revisione compatte", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
       calls.push(url);
       if (url === "/api/upload") return {ok: true, json: async () => ({filename: "Documento.pdf", pages: 2, signatureFlag: 0})};
       if (url === "/api/analyze") return {ok: true, json: async () => ({segments: [

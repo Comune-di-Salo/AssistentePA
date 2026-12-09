@@ -1,11 +1,37 @@
 import * as React from "react";
 import {MarkdownView} from "./MarkdownView";
 import type {
+  AiActivity,
   AiConfig,
   PiiSuggestResponse,
   TrasparenzaSession,
   UploadMeta,
 } from "./types";
+
+function detectProviderLabelFromKey(raw: string): string {
+  const k = raw.trim();
+  if (!k) return "";
+  if (k.startsWith("sk-ant-")) return "Anthropic Claude";
+  if (k.startsWith("sk-or-")) return "OpenRouter";
+  if (k.startsWith("gsk_")) return "Groq";
+  if (k.startsWith("xai-")) return "xAI Grok";
+  if (k.startsWith("AIza") || k.startsWith("AQ.")) return "Google Gemini";
+  if (k.startsWith("sk-")) return "OpenAI";
+  return "Provider AI";
+}
+
+function detectProviderLabelFromModel(modelName: string, fallback = "AI"): string {
+  const raw = (modelName || "").trim();
+  if (!raw) return fallback;
+  const low = raw.toLowerCase();
+  if (low.startsWith("gemini")) return "Google Gemini";
+  if (low.startsWith("claude")) return "Anthropic Claude";
+  if (raw.includes("/")) return "OpenRouter";
+  if (low.startsWith("grok")) return "xAI Grok";
+  if (low.startsWith("gpt-") || low.startsWith("chatgpt-") || low.startsWith("o1") || low.startsWith("o3") || low.startsWith("o4")) return "OpenAI";
+  if (low.startsWith("llama") || low.startsWith("mixtral") || low.startsWith("qwen") || low.startsWith("deepseek")) return "Groq";
+  return fallback;
+}
 
 const QUICK_PROMPTS = [
   "Quali dati personali devo oscurare prima della pubblicazione?",
@@ -35,12 +61,14 @@ export function TrasparenzaWorkspace({
   onOpenRedactWithSuggestions,
   onOpenPdfaTool,
   onBackHome,
+  isOnline = true,
 }: {
   session: TrasparenzaSession;
   onSessionChange: (next: TrasparenzaSession | ((prev: TrasparenzaSession) => TrasparenzaSession)) => void;
   onOpenRedactWithSuggestions: (file: UploadMeta, pii: PiiSuggestResponse | null) => void;
   onOpenPdfaTool: () => void;
   onBackHome: () => void;
+  isOnline?: boolean;
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const chatEndRef = React.useRef<HTMLDivElement>(null);
@@ -53,6 +81,8 @@ export function TrasparenzaWorkspace({
   const [busyAi, setBusyAi] = React.useState(false);
   const [busyChat, setBusyChat] = React.useState(false);
   const [busyPdfa, setBusyPdfa] = React.useState(false);
+  const [aiActivity, setAiActivity] = React.useState<AiActivity | null>(null);
+  const [analysisError, setAnalysisError] = React.useState("");
 
   const [question, setQuestion] = React.useState("");
   const [error, setError] = React.useState("");
@@ -101,10 +131,56 @@ export function TrasparenzaWorkspace({
     }
   }, [session.chat.length]);
 
+  React.useEffect(() => {
+    if (!busyAi && !busyChat) {
+      setAiActivity(null);
+      return;
+    }
+    let cancelled = false;
+    const pollActivity = async () => {
+      try {
+        const resp = await fetch("/api/ai/activity");
+        if (resp && resp.ok && !cancelled) {
+          const data = (await resp.json()) as AiActivity;
+          if (data?.active || data?.phase) setAiActivity(data);
+        }
+      } catch {
+        // ignora in test senza mock /api/ai/activity
+      }
+    };
+    pollActivity();
+    const timer = window.setInterval(pollActivity, 500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [busyAi, busyChat]);
+
+  const primaryKeyEntry = aiConfig?.apiKeys?.[0] || null;
+  const configuredModels = aiConfig?.aiModels?.length ? aiConfig.aiModels : (aiConfig?.geminiModels || []);
+  const primaryModel = configuredModels[0] || "";
+  const primaryProviderLabel = primaryKeyEntry?.providerLabel || detectProviderLabelFromModel(primaryModel, "AI configurata");
+
   async function runAiAnalysis(current: TrasparenzaSession) {
     if (!current.file) return;
+    if (!isOnline) {
+      setError("Analisi AI disabilitata perché non c'è connessione a internet.");
+      return;
+    }
     setBusyAi(true);
     setError("");
+    setAnalysisError("");
+    setAiActivity({
+      active: true,
+      role: "trasparenza",
+      action: "Analisi normativa D.Lgs. 33/2013",
+      provider: primaryProviderLabel,
+      model: primaryModel,
+      phase: `Preparazione documento e invio richiesta a ${primaryProviderLabel}${primaryModel ? ` (${primaryModel})` : ""}…`,
+      attempt: 1,
+      totalPlanned: configuredModels.length || 1,
+      steps: ["Lettura documento e base normativa (.md)"],
+    });
     try {
       const resp = await fetch("/api/trasparenza/analyze", {
         method: "POST",
@@ -114,18 +190,23 @@ export function TrasparenzaWorkspace({
           piiSummary: current.pii?.summary || null,
         }),
       });
-      const body = await resp.json().catch(() => ({error: "Risposta non valida"}));
+      const body = await resp.json().catch(() => ({error: "Risposta non valida dal server locale."}));
       if (!resp.ok) throw new Error(body.error || "Analisi AI non riuscita");
+      const usedModel = body.model || "";
+      const usedProvider = body.provider || detectProviderLabelFromModel(usedModel, primaryProviderLabel);
       onSessionChange(prev => ({
         ...prev,
         analysis: body.analysis || "",
-        modelUsed: body.model || "",
+        modelUsed: usedModel,
+        providerUsed: usedProvider,
         warnings: body.warnings || [],
         truncated: Boolean(body.truncated),
         multimodal: body.multimodal || [],
       }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setAnalysisError(msg);
+      setError(msg);
     } finally {
       setBusyAi(false);
     }
@@ -170,11 +251,13 @@ export function TrasparenzaWorkspace({
         pii: insp.pii || null,
         analysis: "",
         modelUsed: "",
+        providerUsed: "",
         warnings: [],
         truncated: false,
         multimodal: [],
         chat: [],
       };
+      setAnalysisError("");
       onSessionChange(nextSession);
       setNotice("Controlli locali PDF/A e privacy completati. Avvia l'analisi AI o scrivi in chat solo se ti serve.");
     } catch (err) {
@@ -195,13 +278,13 @@ export function TrasparenzaWorkspace({
       const resp = await fetch("/api/config/ai", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({geminiApiKey: apiKeyInput.trim()}),
+        body: JSON.stringify({addApiKey: apiKeyInput.trim()}),
       });
       const body = await resp.json();
       if (!resp.ok) throw new Error(body.error || "Salvataggio non riuscito");
       setAiConfig(body);
       setApiKeyInput("");
-      setNotice("Chiave API salvata sul PC. Ora puoi avviare manualmente l'analisi AI o scrivere in chat quando serve.");
+      setNotice("Chiave API salvata sul PC e ordine di fallback impostato automaticamente. Ora puoi avviare manualmente l'analisi AI o scrivere in chat quando serve.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -212,11 +295,26 @@ export function TrasparenzaWorkspace({
   async function sendQuestion(rawText?: string) {
     const q = (rawText !== undefined ? rawText : question).trim();
     if (!q || !session.file || busyChat || busyAi) return;
+    if (!isOnline) {
+      setError("Chat AI disabilitata perché non c'è connessione a internet.");
+      return;
+    }
     setQuestion("");
     setError("");
     const nextChat = [...session.chat, {role: "user" as const, text: q}];
     onSessionChange(prev => ({...prev, chat: nextChat}));
     setBusyChat(true);
+    setAiActivity({
+      active: true,
+      role: "trasparenza",
+      action: "Risposta nella chat Trasparenza",
+      provider: primaryProviderLabel,
+      model: primaryModel,
+      phase: `Invio domanda a ${primaryProviderLabel}${primaryModel ? ` (${primaryModel})` : ""}…`,
+      attempt: 1,
+      totalPlanned: configuredModels.length || 1,
+      steps: ["Preparazione contesto documento e domanda"],
+    });
     try {
       const resp = await fetch("/api/trasparenza/chat", {
         method: "POST",
@@ -228,12 +326,15 @@ export function TrasparenzaWorkspace({
           piiSummary: session.pii?.summary || null,
         }),
       });
-      const body = await resp.json().catch(() => ({error: "Risposta non valida"}));
-      if (!resp.ok) throw new Error(body.error || "Errore nella risposta AI");
+      const body = await resp.json().catch(() => ({error: "Risposta non valida dal server locale."}));
+      if (!resp.ok) throw new Error(body.error || "Non è stato possibile ottenere una risposta dall'AI.");
+      const usedModel = body.model || "";
+      const usedProvider = body.provider || detectProviderLabelFromModel(usedModel, primaryProviderLabel);
       onSessionChange(prev => ({
         ...prev,
-        modelUsed: body.model || prev.modelUsed,
-        chat: [...prev.chat, {role: "ai", text: body.reply || ""}],
+        modelUsed: usedModel || prev.modelUsed,
+        providerUsed: usedProvider || prev.providerUsed,
+        chat: [...prev.chat, {role: "ai", text: body.reply || "", provider: usedProvider, model: usedModel}],
       }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -386,7 +487,7 @@ export function TrasparenzaWorkspace({
               <strong title={session.file.filename}>{session.file.filename}</strong>
               <span>
                 {session.file.pages} {session.file.pages === 1 ? "pagina" : "pagine"}
-                {session.modelUsed ? ` · Modello AI: ${session.modelUsed}` : ""}
+                {session.modelUsed ? ` · AI: ${session.providerUsed || detectProviderLabelFromModel(session.modelUsed)} (${session.modelUsed})` : ""}
                 {piiSummary ? ` · Motore privacy: ${piiSummary.engineLabel}` : ""}
               </span>
             </div>
@@ -479,8 +580,8 @@ export function TrasparenzaWorkspace({
               <div>
                 <strong>Attiva l'Assistente Normativo AI e la Chat Trasparenza</strong>
                 <p>
-                  Inserisci la tua chiave API Gemini: viene salvata solo in locale sul tuo PC e usata per analizzare
-                  l'atto secondo <code>normativa_trasparenza_pa.md</code>.
+                  Inserisci una chiave API: viene salvata solo in locale sul tuo PC (il provider viene rilevato automaticamente)
+                  e usata per analizzare l'atto secondo <code>normativa_trasparenza_pa.md</code>. Puoi aggiungere più chiavi in Impostazioni.
                 </p>
               </div>
               <div className="aiKeyRow">
@@ -488,14 +589,39 @@ export function TrasparenzaWorkspace({
                   type="password"
                   value={apiKeyInput}
                   onChange={e => setApiKeyInput(e.target.value)}
-                  placeholder="Incolla chiave API Gemini…"
-                  aria-label="Chiave API Gemini"
+                  placeholder="Incolla una chiave API…"
+                  aria-label="Chiave API AI"
                 />
                 <button type="submit" className="btn primary small" disabled={savingKey || !apiKeyInput.trim()}>
                   {savingKey ? "Salvataggio…" : "Salva chiave"}
                 </button>
               </div>
+              {apiKeyInput.trim() && (
+                <span className="apiKeyDetectHint">
+                  Provider rilevato automaticamente: {detectProviderLabelFromKey(apiKeyInput)}
+                </span>
+              )}
             </form>
+          )}
+
+          {aiConfig?.hasApiKey && (
+            <div className="aiActiveSummary" aria-label="Stato motore AI configurato">
+              <span>
+                <strong>AI attiva:</strong>{" "}
+                {busyAi || busyChat
+                  ? `${aiActivity?.provider || primaryProviderLabel}`
+                  : (session.providerUsed || primaryProviderLabel)}
+              </span>
+              {(busyAi || busyChat ? (aiActivity?.model || primaryModel) : (session.modelUsed || primaryModel)) && (
+                <span>
+                  · <strong>Modello:</strong>{" "}
+                  <code>{busyAi || busyChat ? (aiActivity?.model || primaryModel) : (session.modelUsed || primaryModel)}</code>
+                </span>
+              )}
+              {configuredModels.length > 1 && (
+                <span>· {configuredModels.length} modelli in fallback</span>
+              )}
+            </div>
           )}
 
           <div className="traspGrid">
@@ -508,13 +634,21 @@ export function TrasparenzaWorkspace({
                 <button
                   type="button"
                   className="btn small light"
-                  disabled={busyAi || !aiConfig?.hasApiKey}
+                  disabled={busyAi || !aiConfig?.hasApiKey || !isOnline}
                   onClick={() => runAiAnalysis(session)}
                 >
                   {busyAi ? "Analisi AI in corso…" : session.analysis ? "↻ Ripeti analisi" : "Avvia analisi AI"}
                 </button>
               </div>
               <div className="traspCardBody">
+                {!isOnline && (
+                  <div className="offlineAlert" role="alert">
+                    <span>
+                      <strong>Analisi AI disabilitata:</strong> il PC non è connesso a internet. Riconnettiti per usare
+                      l'analisi normativa AI; i controlli locali PDF/A e Rizzo PII restano utilizzabili.
+                    </span>
+                  </div>
+                )}
                 {session.warnings.map((w, idx) => (
                   <div key={idx} className="tool-warning">{w}</div>
                 ))}
@@ -527,14 +661,36 @@ export function TrasparenzaWorkspace({
                   </div>
                 )}
                 {busyAi ? (
-                  <div className="traspLoading">Analisi normativa dell'atto in corso secondo D.Lgs. 33/2013…</div>
+                  <div className="aiLiveBox" role="status" aria-live="polite">
+                    <div className="aiLiveHead">
+                      <span className="aiLiveDot" aria-hidden="true"/>
+                      <strong>AI in esecuzione</strong>
+                      <span className="aiLivePill">AI: {aiActivity?.provider || primaryProviderLabel}</span>
+                      {(aiActivity?.model || primaryModel) && (
+                        <span className="aiLivePill">Modello: {aiActivity?.model || primaryModel}</span>
+                      )}
+                    </div>
+                    <div className="aiLivePhase">
+                      {aiActivity?.phase || "Analisi normativa dell'atto in corso secondo D.Lgs. 33/2013…"}
+                    </div>
+                    {aiActivity?.steps && aiActivity.steps.length > 0 && (
+                      <ul className="aiLiveSteps">
+                        {aiActivity.steps.map((s, i) => <li key={i}>{s}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                ) : analysisError && !session.analysis ? (
+                  <div className="chatBubble error" role="alert">
+                    <span className="chatRole">Risposta AI non pervenuta</span>
+                    <MarkdownView content={analysisError}/>
+                  </div>
                 ) : session.analysis ? (
                   <MarkdownView content={session.analysis}/>
                 ) : (
                   <div className="traspPlaceholder">
                     {aiConfig?.hasApiKey
                       ? "L'analisi normativa non parte in automatico per evitare chiamate inutili. Premi «Avvia analisi AI» qui sopra se desideri il report completo, oppure fai direttamente una domanda nella chat a destra."
-                      : "Configura la chiave API qui sopra (o in Impostazioni): potrai poi avviare l'analisi o usare la chat solo quando ti serve."}
+                      : "Configura una chiave API qui sopra (o in Impostazioni): potrai poi avviare l'analisi o usare la chat solo quando ti serve."}
                   </div>
                 )}
               </div>
@@ -556,6 +712,14 @@ export function TrasparenzaWorkspace({
                 </button>
               </div>
               <div className="traspChatMessages" aria-live="polite">
+                {!isOnline && (
+                  <div className="offlineAlert" role="alert">
+                    <span>
+                      <strong>Chat AI disabilitata:</strong> non c'è connessione a internet. Riconnetti il PC per inviare
+                      domande all'assistente.
+                    </span>
+                  </div>
+                )}
                 {session.chat.length === 0 ? (
                   <div className="traspChatEmpty">
                     <p>
@@ -567,7 +731,7 @@ export function TrasparenzaWorkspace({
                           key={prompt}
                           type="button"
                           className="quickPromptChip"
-                          disabled={busyChat || !aiConfig?.hasApiKey}
+                          disabled={busyChat || !aiConfig?.hasApiKey || !isOnline}
                           onClick={() => sendQuestion(prompt)}
                         >
                           {prompt}
@@ -579,13 +743,36 @@ export function TrasparenzaWorkspace({
                   session.chat.map((msg, idx) => (
                     <div key={idx} className={`chatBubble ${msg.role}`}>
                       <span className="chatRole">
-                        {msg.role === "user" ? "Tu" : msg.role === "error" ? "Errore" : "Assistente Trasparenza"}
+                        {msg.role === "user"
+                          ? "Tu"
+                          : msg.role === "error"
+                            ? "Risposta AI non pervenuta"
+                            : `Assistente Trasparenza${msg.provider || msg.model ? ` · ${[msg.provider, msg.model].filter(Boolean).join(" · ")}` : ""}`}
                       </span>
-                      {msg.role === "ai" ? <MarkdownView content={msg.text}/> : <p>{msg.text}</p>}
+                      {msg.role === "user" ? <p>{msg.text}</p> : <MarkdownView content={msg.text}/>}
                     </div>
                   ))
                 )}
-                {busyChat && <div className="traspLoading">Elaborazione risposta in corso…</div>}
+                {busyChat && (
+                  <div className="aiLiveBox" role="status" aria-live="polite">
+                    <div className="aiLiveHead">
+                      <span className="aiLiveDot" aria-hidden="true"/>
+                      <strong>AI in esecuzione</strong>
+                      <span className="aiLivePill">AI: {aiActivity?.provider || primaryProviderLabel}</span>
+                      {(aiActivity?.model || primaryModel) && (
+                        <span className="aiLivePill">Modello: {aiActivity?.model || primaryModel}</span>
+                      )}
+                    </div>
+                    <div className="aiLivePhase">
+                      {aiActivity?.phase || "Elaborazione risposta in corso…"}
+                    </div>
+                    {aiActivity?.steps && aiActivity.steps.length > 0 && (
+                      <ul className="aiLiveSteps">
+                        {aiActivity.steps.map((s, i) => <li key={i}>{s}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 <div ref={chatEndRef}/>
               </div>
               <form
@@ -598,14 +785,14 @@ export function TrasparenzaWorkspace({
                 <input
                   value={question}
                   onChange={e => setQuestion(e.target.value)}
-                  placeholder="Chiedi chiarimenti su procedura, soglia 1.000 €, aggancio o privacy…"
+                  placeholder={!isOnline ? "Chat disabilitata: nessuna connessione a internet" : "Chiedi chiarimenti su procedura, soglia 1.000 €, aggancio o privacy…"}
                   aria-label="Domanda per l'assistente Trasparenza"
-                  disabled={busyChat || !aiConfig?.hasApiKey}
+                  disabled={busyChat || !aiConfig?.hasApiKey || !isOnline}
                 />
                 <button
                   type="submit"
                   className="btn primary small"
-                  disabled={busyChat || !question.trim() || !aiConfig?.hasApiKey}
+                  disabled={busyChat || !question.trim() || !aiConfig?.hasApiKey || !isOnline}
                 >
                   Invia
                 </button>
