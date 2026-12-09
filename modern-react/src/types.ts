@@ -74,11 +74,20 @@ export type PiiSuggestResponse = {
   tags: PiiTagMeta[];
 };
 
+export type DownloadStep = {
+  id: string;
+  label: string;
+  status: "pending" | "active" | "done" | "error";
+  detail?: string;
+};
+
 export type DownloadProgress = {
   status: "idle" | "downloading" | "completed" | "error";
+  phase?: "idle" | "preparing" | "downloading" | "verifying" | "completed" | "error";
   progress: number;
   message: string;
   error: string;
+  steps?: DownloadStep[];
 };
 
 export type PiiStatus = {
@@ -88,10 +97,14 @@ export type PiiStatus = {
   nerLoaded: boolean;
   nerModelDir: string;
   nerModelName: string;
+  nerRepoUrl?: string;
+  nerCanUninstall?: boolean;
   ocrAvailable: boolean;
   ocrRuntimeOk: boolean;
   ocrPresets: string[];
   ocrModelsDir: string;
+  ocrRepoUrl?: string;
+  ocrCanUninstall?: boolean;
   downloads: {
     ner: DownloadProgress;
     ocr: DownloadProgress;
@@ -99,10 +112,21 @@ export type PiiStatus = {
   tags: PiiTagMeta[];
 };
 
+export type ApiKeyEntry = {
+  id: string;
+  provider: string;
+  providerLabel: string;
+  masked: string;
+  source: "env" | "config";
+};
+
 export type AiConfig = {
   hasApiKey: boolean;
   apiKeySource: "env" | "config" | "none";
   apiKeyMasked: string;
+  apiKeys?: ApiKeyEntry[];
+  aiModels?: string[];
+  aiModelsCustomized?: boolean;
   geminiModels: string[];
   ocrMode: "auto" | "force" | "off";
   ocrPreset: "fast" | "balanced" | "accurate";
@@ -110,9 +134,23 @@ export type AiConfig = {
   piiExcludedTags: string[];
 };
 
+export type AiActivity = {
+  active: boolean;
+  role: string;
+  action: string;
+  provider: string;
+  model: string;
+  phase: string;
+  attempt: number;
+  totalPlanned: number;
+  steps: string[];
+};
+
 export type TrasparenzaChatMessage = {
   role: "user" | "ai" | "error";
   text: string;
+  provider?: string;
+  model?: string;
 };
 
 export type TrasparenzaSession = {
@@ -121,6 +159,7 @@ export type TrasparenzaSession = {
   pii: PiiSuggestResponse | null;
   analysis: string;
   modelUsed: string;
+  providerUsed?: string;
   warnings: string[];
   truncated: boolean;
   multimodal: string[];

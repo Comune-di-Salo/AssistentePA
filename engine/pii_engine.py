@@ -31,6 +31,8 @@ from pii_onnx import OnnxTokenClassifier, find_onnx
 MODEL_REPO = "rizzoaiacademy/rizzo-pii-0.3B"
 MODEL_REV = "v1.5.0"
 MODEL_FOLDER_NAME = "rizzo-pii-0.3B-v1.5.0"
+MODEL_REPO_URL = f"https://huggingface.co/{MODEL_REPO}"
+OCR_REPO_URL = "https://huggingface.co/rizzoaiacademy/rizzo-ocr"
 
 NER_FILES = [
     ("config.json", "config.json"),
@@ -42,10 +44,10 @@ NER_FILES = [
 ]
 
 OCR_DOWNLOAD_SPECS = [
-    ("PP-OCRv6_small_det", "PaddlePaddle/PP-OCRv6_small_det_onnx", None),
-    ("PP-OCRv6_small_rec", "PaddlePaddle/PP-OCRv6_small_rec_onnx", None),
-    ("PP-DocLayout-M", "rizzoaiacademy/rizzo-ocr", "PP-DocLayout-M"),
-    ("SLANet_plus", "PaddlePaddle/SLANet_plus_onnx", None),
+    ("PP-OCRv6_small_det", "PaddlePaddle/PP-OCRv6_small_det_onnx", None, "det", "Scaricamento rilevamento testo (PP-OCRv6_small_det)"),
+    ("PP-OCRv6_small_rec", "PaddlePaddle/PP-OCRv6_small_rec_onnx", None, "rec", "Scaricamento riconoscimento testo (PP-OCRv6_small_rec)"),
+    ("PP-DocLayout-M", "rizzoaiacademy/rizzo-ocr", "PP-DocLayout-M", "layout", "Scaricamento analisi layout e timbri (PP-DocLayout-M)"),
+    ("SLANet_plus", "PaddlePaddle/SLANet_plus_onnx", None, "table", "Scaricamento struttura tabelle (SLANet_plus)"),
 ]
 
 MAX_WORDS = 120
@@ -90,9 +92,48 @@ _NER_MODEL: OnnxTokenClassifier | None = None
 _NER_MODEL_DIR: str | None = None
 
 _DL_LOCK = threading.Lock()
+
+
+def _empty_dl_state() -> dict:
+    return {
+        "status": "idle",
+        "phase": "idle",
+        "progress": 0,
+        "message": "",
+        "error": "",
+        "steps": [],
+    }
+
+
+def _copy_dl_state(state: dict) -> dict:
+    copied = dict(state)
+    copied["steps"] = [dict(step) for step in state.get("steps") or ()]
+    return copied
+
+
+def _ner_initial_steps() -> list[dict]:
+    return [
+        {"id": "prepare", "label": "Preparazione cartella locale e connessione a Hugging Face", "status": "active", "detail": ""},
+        {"id": "config", "label": "Scaricamento configurazione e tokenizer", "status": "pending", "detail": ""},
+        {"id": "graph", "label": "Scaricamento architettura modello ONNX", "status": "pending", "detail": ""},
+        {"id": "weights", "label": "Scaricamento pesi neurali (~1,2 GB)", "status": "pending", "detail": ""},
+        {"id": "verify", "label": "Verifica integrità file e attivazione runtime ONNX", "status": "pending", "detail": ""},
+    ]
+
+
+def _ocr_initial_steps() -> list[dict]:
+    steps = [
+        {"id": "prepare", "label": "Preparazione cartella OCR locale e connessione a Hugging Face", "status": "active", "detail": ""},
+    ]
+    for _model_name, _repo, _subfolder, step_id, label in OCR_DOWNLOAD_SPECS:
+        steps.append({"id": step_id, "label": label, "status": "pending", "detail": ""})
+    steps.append({"id": "verify", "label": "Verifica modelli scaricati e attivazione motore OCR", "status": "pending", "detail": ""})
+    return steps
+
+
 _DL_STATE: dict[str, dict] = {
-    "ner": {"status": "idle", "progress": 0, "message": "", "error": ""},
-    "ocr": {"status": "idle", "progress": 0, "message": "", "error": ""},
+    "ner": _empty_dl_state(),
+    "ocr": _empty_dl_state(),
 }
 
 
@@ -143,23 +184,48 @@ def get_ner_model() -> OnnxTokenClassifier | None:
         return _NER_MODEL
 
 
+def _managed_ner_dir() -> Path:
+    return config_store.get_models_dir() / MODEL_FOLDER_NAME
+
+
+def _managed_ocr_dir() -> Path:
+    return config_store.get_models_dir() / "ocr"
+
+
+def _is_same_path(a: Path | None, b: Path | None) -> bool:
+    if a is None or b is None:
+        return False
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return str(a) == str(b)
+
+
 def get_status() -> dict:
     ner_dir = resolve_ner_model_dir()
     ner_rt = _ner_runtime_ok()
     ocr_st = pii_ocr.status()
+    managed_ner = _managed_ner_dir()
+    managed_ocr = _managed_ocr_dir()
+    ner_can_uninstall = bool(ner_dir and _is_same_path(ner_dir, managed_ner) and managed_ner.is_dir())
+    ocr_can_uninstall = bool(ocr_st["available"] and _is_same_path(Path(ocr_st["modelsDir"]), managed_ocr) and managed_ocr.is_dir())
     with _DL_LOCK:
-        dl = {k: dict(v) for k, v in _DL_STATE.items()}
+        dl = {k: _copy_dl_state(v) for k, v in _DL_STATE.items()}
     return {
         "regexAvailable": True,
         "nerRuntimeOk": ner_rt,
         "nerAvailable": bool(ner_dir and ner_rt),
         "nerLoaded": _NER_MODEL is not None,
-        "nerModelDir": str(ner_dir) if ner_dir else str(config_store.get_models_dir() / MODEL_FOLDER_NAME),
+        "nerModelDir": str(ner_dir) if ner_dir else str(managed_ner),
         "nerModelName": MODEL_FOLDER_NAME,
+        "nerRepoUrl": MODEL_REPO_URL,
+        "nerCanUninstall": ner_can_uninstall,
         "ocrAvailable": ocr_st["available"],
         "ocrRuntimeOk": ocr_st["runtimeOk"],
         "ocrPresets": ocr_st["presets"],
         "ocrModelsDir": ocr_st["modelsDir"],
+        "ocrRepoUrl": OCR_REPO_URL,
+        "ocrCanUninstall": ocr_can_uninstall,
         "downloads": dl,
         "tags": TAGS,
     }
@@ -168,20 +234,27 @@ def get_status() -> dict:
 def _download_file(url: str, dest: Path, on_bytes=None):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "PDF-Suite-Desktop/0.12"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        total = int(resp.headers.get("Content-Length") or 0)
-        done = 0
-        with open(tmp, "wb") as out:
-            while True:
-                chunk = resp.read(256 * 1024)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                if on_bytes:
-                    on_bytes(done, total)
-    shutil.move(str(tmp), str(dest))
+    req = urllib.request.Request(url, headers={"User-Agent": "Assistente-PA/0.14"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(tmp, "wb") as out:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if on_bytes:
+                        on_bytes(done, total)
+        shutil.move(str(tmp), str(dest))
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _set_dl(kind: str, **patch):
@@ -189,83 +262,393 @@ def _set_dl(kind: str, **patch):
         _DL_STATE[kind].update(patch)
 
 
+def _update_dl_step(kind: str, step_id: str, step_status: str, detail: str | None = None, **patch):
+    with _DL_LOCK:
+        state = _DL_STATE[kind]
+        if patch:
+            state.update(patch)
+        for step in state.get("steps") or ():
+            if step["id"] == step_id:
+                step["status"] = step_status
+                if detail is not None:
+                    step["detail"] = detail
+                break
+
+
+def _fail_dl(kind: str, message: str, exc: Exception):
+    err_text = str(exc) or exc.__class__.__name__
+    with _DL_LOCK:
+        state = _DL_STATE[kind]
+        for step in state.get("steps") or ():
+            if step["status"] == "active":
+                step["status"] = "error"
+                step["detail"] = err_text
+                break
+        state.update({
+            "status": "error",
+            "phase": "error",
+            "progress": 0,
+            "message": message,
+            "error": err_text,
+        })
+
+
+def _fmt_mb(num_bytes: int) -> str:
+    return f"{num_bytes / (1024 * 1024):.1f}".replace(".", ",")
+
+
 def start_ner_download() -> dict:
     with _DL_LOCK:
         if _DL_STATE["ner"]["status"] == "downloading":
-            return dict(_DL_STATE["ner"])
+            return _copy_dl_state(_DL_STATE["ner"])
         _DL_STATE["ner"] = {
             "status": "downloading",
+            "phase": "preparing",
             "progress": 1,
-            "message": "Avvio download modello Rizzo PII ONNX (~1,2 GB)…",
+            "message": "Preparazione cartella locale e connessione a Hugging Face…",
             "error": "",
+            "steps": _ner_initial_steps(),
         }
+        initial_snapshot = _copy_dl_state(_DL_STATE["ner"])
 
     def worker():
         dest_root = config_store.get_models_dir() / MODEL_FOLDER_NAME
         try:
-            n_files = len(NER_FILES)
-            for idx, (remote_rel, local_rel) in enumerate(NER_FILES):
-                target = dest_root / local_rel
-                if target.is_file() and target.stat().st_size > 0:
-                    continue
-                url = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{remote_rel}"
+            dest_root.mkdir(parents=True, exist_ok=True)
+            _update_dl_step(
+                "ner",
+                "prepare",
+                "done",
+                "Cartella locale pronta",
+                phase="downloading",
+                progress=3,
+                message="Scaricamento file di configurazione e tokenizer…",
+            )
 
-                def report(done, total, _idx=idx, _name=remote_rel):
-                    if _name.endswith("model.onnx_data") and total > 0:
-                        pct = min(98, 10 + int((done / total) * 88))
-                        mb_done = done / (1024 * 1024)
-                        mb_tot = total / (1024 * 1024)
-                        _set_dl(
+            config_files = NER_FILES[:4]
+            _update_dl_step("ner", "config", "active", f"0/{len(config_files)} file")
+            for idx, (remote_rel, local_rel) in enumerate(config_files, 1):
+                target = dest_root / local_rel
+                pct = 3 + int((idx / len(config_files)) * 7)
+                if not (target.is_file() and target.stat().st_size > 0):
+                    url = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{remote_rel}"
+                    _update_dl_step(
+                        "ner",
+                        "config",
+                        "active",
+                        f"{remote_rel} ({idx}/{len(config_files)})",
+                        progress=max(4, pct - 1),
+                        message=f"Scaricamento {remote_rel} ({idx}/{len(config_files)})…",
+                    )
+                    _download_file(url, target)
+                _update_dl_step(
+                    "ner",
+                    "config",
+                    "active",
+                    f"{idx}/{len(config_files)} file completati",
+                    progress=pct,
+                )
+            _update_dl_step("ner", "config", "done", f"{len(config_files)}/{len(config_files)} file scaricati")
+
+            # Grafo ONNX (onnx/model.onnx)
+            graph_remote, graph_local = NER_FILES[4]
+            graph_target = dest_root / graph_local
+            _update_dl_step(
+                "ner",
+                "graph",
+                "active",
+                graph_remote,
+                progress=11,
+                message="Scaricamento architettura modello ONNX (model.onnx)…",
+            )
+            if not (graph_target.is_file() and graph_target.stat().st_size > 0):
+                url = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{graph_remote}"
+
+                def report_graph(done, total):
+                    if total > 0:
+                        pct = min(15, 11 + int((done / total) * 4))
+                        detail = f"{_fmt_mb(done)} / {_fmt_mb(total)} MB"
+                        _update_dl_step(
                             "ner",
+                            "graph",
+                            "active",
+                            detail,
                             progress=pct,
-                            message=f"Download pesi Rizzo PII: {mb_done:.0f} / {mb_tot:.0f} MB ({pct}%)",
+                            message=f"Scaricamento model.onnx: {detail} ({pct}%)",
+                        )
+
+                _download_file(url, graph_target, on_bytes=report_graph)
+            _update_dl_step("ner", "graph", "done", "model.onnx pronto", progress=15)
+
+            # Pesi neurali (onnx/model.onnx_data)
+            weights_remote, weights_local = NER_FILES[5]
+            weights_target = dest_root / weights_local
+            _update_dl_step(
+                "ner",
+                "weights",
+                "active",
+                "Avvio trasferimento…",
+                progress=16,
+                message="Scaricamento pesi neurali Rizzo PII (~1,2 GB)…",
+            )
+            if not (weights_target.is_file() and weights_target.stat().st_size > 0):
+                url = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{weights_remote}"
+
+                def report_weights(done, total):
+                    if total > 0:
+                        pct = min(95, 16 + int((done / total) * 79))
+                        detail = f"{done / (1024 * 1024):.0f} / {total / (1024 * 1024):.0f} MB"
+                        _update_dl_step(
+                            "ner",
+                            "weights",
+                            "active",
+                            detail,
+                            progress=pct,
+                            message=f"Scaricamento pesi Rizzo PII: {detail} ({pct}%)",
                         )
                     else:
-                        pct = min(95, int(((_idx + 1) / n_files) * 15))
-                        _set_dl("ner", progress=max(2, pct), message=f"Download {_name}…")
+                        detail = f"{done / (1024 * 1024):.0f} MB scaricati"
+                        _update_dl_step(
+                            "ner",
+                            "weights",
+                            "active",
+                            detail,
+                            message=f"Scaricamento pesi Rizzo PII: {detail}…",
+                        )
 
-                _download_file(url, target, on_bytes=report)
-            _set_dl("ner", status="completed", progress=100, message="Modello AI Rizzo PII pronto in locale.", error="")
+                _download_file(url, weights_target, on_bytes=report_weights)
+            _update_dl_step("ner", "weights", "done", "Pesi neurali scaricati", progress=96)
+
+            # Verifica finale
+            _update_dl_step(
+                "ner",
+                "verify",
+                "active",
+                "Controllo file e runtime ONNX…",
+                phase="verifying",
+                progress=98,
+                message="Verifica integrità file e attivazione modello Rizzo PII…",
+            )
+            missing = [
+                local_rel
+                for _remote_rel, local_rel in NER_FILES
+                if not ((dest_root / local_rel).is_file() and (dest_root / local_rel).stat().st_size > 0)
+            ]
+            if missing:
+                raise FileNotFoundError(f"File modello mancanti dopo il download: {', '.join(missing)}")
+            if not _ner_runtime_ok():
+                raise RuntimeError("File scaricati ma il runtime ONNX/tokenizers non è disponibile.")
+            resolved = resolve_ner_model_dir()
+            if not resolved:
+                raise RuntimeError("Cartella modello scaricata non riconosciuta dal motore locale.")
+
+            _update_dl_step(
+                "ner",
+                "verify",
+                "done",
+                "Modello verificato e pronto",
+                status="completed",
+                phase="completed",
+                progress=100,
+                message="OK — Modello AI Rizzo PII installato e pronto all'uso.",
+                error="",
+            )
         except Exception as exc:
-            _set_dl("ner", status="error", progress=0, message="Download non riuscito.", error=str(exc))
+            _fail_dl("ner", "Download modello AI non riuscito.", exc)
 
     threading.Thread(target=worker, daemon=True).start()
-    return dict(_DL_STATE["ner"])
+    return initial_snapshot
 
 
 def start_ocr_download() -> dict:
     with _DL_LOCK:
         if _DL_STATE["ocr"]["status"] == "downloading":
-            return dict(_DL_STATE["ocr"])
+            return _copy_dl_state(_DL_STATE["ocr"])
         _DL_STATE["ocr"] = {
             "status": "downloading",
+            "phase": "preparing",
             "progress": 2,
-            "message": "Avvio download modelli OCR locali (~65 MB)…",
+            "message": "Preparazione cartella OCR locale e connessione a Hugging Face…",
             "error": "",
+            "steps": _ocr_initial_steps(),
         }
+        initial_snapshot = _copy_dl_state(_DL_STATE["ocr"])
 
     def worker():
         dest_root = config_store.get_models_dir() / "ocr"
         try:
-            total_steps = len(OCR_DOWNLOAD_SPECS) * 2
-            step = 0
-            for model_name, repo, subfolder in OCR_DOWNLOAD_SPECS:
-                for fname in ("inference.onnx", "inference.yml"):
+            dest_root.mkdir(parents=True, exist_ok=True)
+            _update_dl_step(
+                "ocr",
+                "prepare",
+                "done",
+                "Cartella OCR locale pronta",
+                phase="downloading",
+                progress=5,
+                message="Avvio scaricamento modelli OCR PaddleOCR ONNX…",
+            )
+
+            n_models = len(OCR_DOWNLOAD_SPECS)
+            band = 90.0 / max(1, n_models)  # 5% -> 95%
+            for m_idx, (model_name, repo, subfolder, step_id, step_label) in enumerate(OCR_DOWNLOAD_SPECS):
+                band_start = 5.0 + m_idx * band
+                band_end = band_start + band
+                _update_dl_step(
+                    "ocr",
+                    step_id,
+                    "active",
+                    f"{model_name} (avvio…)",
+                    progress=int(band_start),
+                    message=f"{step_label}…",
+                )
+                for f_idx, fname in enumerate(("inference.onnx", "inference.yml")):
                     target = dest_root / model_name / fname
-                    step += 1
+                    f_start = band_start + (0.0 if f_idx == 0 else band * 0.9)
+                    f_span = band * (0.9 if f_idx == 0 else 0.1)
                     if target.is_file() and target.stat().st_size > 0:
+                        _update_dl_step(
+                            "ocr",
+                            step_id,
+                            "active",
+                            f"{fname} già presente",
+                            progress=min(95, int(f_start + f_span)),
+                        )
                         continue
                     rel = f"{subfolder}/{fname}" if subfolder else fname
                     url = f"https://huggingface.co/{repo}/resolve/main/{rel}"
-                    pct = min(96, int((step / total_steps) * 95))
-                    _set_dl("ocr", progress=max(5, pct), message=f"Download OCR {model_name} ({fname})…")
-                    _download_file(url, target)
-            _set_dl("ocr", status="completed", progress=100, message="Modelli OCR pronti in locale.", error="")
+
+                    def report_ocr(done, total, _sid=step_id, _mname=model_name, _fname=fname, _fs=f_start, _fsp=f_span):
+                        if total > 0:
+                            pct = min(95, max(int(_fs), int(_fs + (done / total) * _fsp)))
+                            detail = f"{_fname}: {_fmt_mb(done)} / {_fmt_mb(total)} MB"
+                            _update_dl_step(
+                                "ocr",
+                                _sid,
+                                "active",
+                                detail,
+                                progress=pct,
+                                message=f"Scaricamento {_mname} ({detail}) — {pct}%",
+                            )
+                        else:
+                            detail = f"{_fname}: {_fmt_mb(done)} MB"
+                            _update_dl_step(
+                                "ocr",
+                                _sid,
+                                "active",
+                                detail,
+                                message=f"Scaricamento {_mname} ({detail})…",
+                            )
+
+                    _update_dl_step(
+                        "ocr",
+                        step_id,
+                        "active",
+                        f"Download {fname}…",
+                        progress=min(95, int(f_start)),
+                        message=f"Scaricamento {model_name} ({fname})…",
+                    )
+                    _download_file(url, target, on_bytes=report_ocr)
+                _update_dl_step(
+                    "ocr",
+                    step_id,
+                    "done",
+                    f"{model_name} pronto",
+                    progress=min(95, int(band_end)),
+                )
+
+            # Verifica finale OCR
+            _update_dl_step(
+                "ocr",
+                "verify",
+                "active",
+                "Controllo modelli e preset OCR…",
+                phase="verifying",
+                progress=98,
+                message="Verifica modelli OCR scaricati e attivazione motore…",
+            )
+            missing = []
+            for model_name, _repo, _subfolder, _step_id, _label in OCR_DOWNLOAD_SPECS:
+                for fname in ("inference.onnx", "inference.yml"):
+                    t = dest_root / model_name / fname
+                    if not (t.is_file() and t.stat().st_size > 0):
+                        missing.append(f"{model_name}/{fname}")
+            if missing:
+                raise FileNotFoundError(f"File OCR mancanti dopo il download: {', '.join(missing)}")
+            if not pii_ocr._runtime_ok():
+                raise RuntimeError("Modelli OCR scaricati ma il runtime OpenCV/ONNX non è disponibile.")
+            presets = pii_ocr.available_presets()
+            if not presets:
+                raise RuntimeError("Nessun preset OCR attivo dopo il download.")
+
+            _update_dl_step(
+                "ocr",
+                "verify",
+                "done",
+                f"Attivo ({', '.join(presets)})",
+                status="completed",
+                phase="completed",
+                progress=100,
+                message="OK — Modelli OCR installati e pronti all'uso.",
+                error="",
+            )
         except Exception as exc:
-            _set_dl("ocr", status="error", progress=0, message="Download OCR non riuscito.", error=str(exc))
+            _fail_dl("ocr", "Download modelli OCR non riuscito.", exc)
 
     threading.Thread(target=worker, daemon=True).start()
-    return dict(_DL_STATE["ocr"])
+    return initial_snapshot
+
+
+def _unload_ner_model() -> None:
+    global _NER_MODEL, _NER_MODEL_DIR
+    import gc
+    with _MODEL_LOCK:
+        _NER_MODEL = None
+        _NER_MODEL_DIR = None
+    gc.collect()
+
+
+def uninstall_ner_model() -> dict:
+    """Rimuove dal disco il modello neurale Rizzo PII scaricato nella cartella dati locale."""
+    with _DL_LOCK:
+        if _DL_STATE["ner"]["status"] == "downloading":
+            raise ValueError("Download modello AI in corso: attendi il completamento prima di disinstallare.")
+    target = _managed_ner_dir()
+    resolved = resolve_ner_model_dir()
+    if not target.is_dir():
+        if resolved and not _is_same_path(resolved, target):
+            raise ValueError("Il modello AI attivo proviene da una cartella esterna non gestita dall'applicazione.")
+        raise ValueError("Il modello AI Rizzo PII non risulta installato in locale.")
+    _unload_ner_model()
+    shutil.rmtree(target)
+    with _DL_LOCK:
+        _DL_STATE["ner"] = _empty_dl_state()
+    return {
+        "removed": True,
+        "message": "Modello AI Rizzo PII disinstallato dal computer.",
+        "status": get_status(),
+    }
+
+
+def uninstall_ocr_model() -> dict:
+    """Rimuove dal disco i modelli OCR scaricati nella cartella dati locale."""
+    with _DL_LOCK:
+        if _DL_STATE["ocr"]["status"] == "downloading":
+            raise ValueError("Download modelli OCR in corso: attendi il completamento prima di disinstallare.")
+    target = _managed_ocr_dir()
+    ocr_st = pii_ocr.status()
+    if not target.is_dir():
+        if ocr_st["available"] and not _is_same_path(Path(ocr_st["modelsDir"]), target):
+            raise ValueError("I modelli OCR attivi provengono da una cartella esterna non gestita dall'applicazione.")
+        raise ValueError("I modelli OCR locali non risultano installati.")
+    pii_ocr.unload_pipelines()
+    shutil.rmtree(target)
+    with _DL_LOCK:
+        _DL_STATE["ocr"] = _empty_dl_state()
+    return {
+        "removed": True,
+        "message": "Modelli OCR locali disinstallati dal computer.",
+        "status": get_status(),
+    }
 
 
 # --------------------------------------------------------------------------- #

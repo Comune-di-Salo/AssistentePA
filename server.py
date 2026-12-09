@@ -193,6 +193,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/config/ai":
             self.respond(200, as_json(config_store.get_public_config()))
             return
+        if path == "/api/ai/activity":
+            self.respond(200, as_json(trasparenza_assistant.get_ai_activity()))
+            return
+        if path == "/api/network/status":
+            force = parse_qs(parsed.query).get("force", [""])[0] == "1"
+            self.respond(200, as_json(trasparenza_assistant.check_internet_connection(force=force)))
+            return
         if path == "/api/trasparenza/instructions":
             try:
                 self.respond(200, as_json(trasparenza_assistant.load_normativa_md()))
@@ -363,6 +370,16 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/config/ai":
                 data = json.loads(self.request_body())
                 patch = {}
+                if "addApiKey" in data:
+                    patch["add_api_key"] = data.get("addApiKey")
+                if "removeApiKeyId" in data:
+                    patch["remove_api_key_id"] = data.get("removeApiKeyId")
+                if "moveApiKey" in data:
+                    patch["move_api_key"] = data.get("moveApiKey")
+                if "aiModels" in data:
+                    patch["ai_models"] = data.get("aiModels")
+                if "resetAiModels" in data:
+                    patch["reset_ai_models"] = bool(data.get("resetAiModels"))
                 if "geminiApiKey" in data:
                     patch["gemini_api_key"] = data.get("geminiApiKey")
                 if "geminiModels" in data:
@@ -420,6 +437,16 @@ class Handler(SimpleHTTPRequestHandler):
                 self.request_json()
                 state = pii_engine.start_ocr_download()
                 self.respond(200, as_json(state))
+                return
+            if path == "/api/pii/uninstall-model":
+                self.request_json()
+                res = pii_engine.uninstall_ner_model()
+                self.respond(200, as_json(res))
+                return
+            if path == "/api/pii/uninstall-ocr":
+                self.request_json()
+                res = pii_engine.uninstall_ocr_model()
+                self.respond(200, as_json(res))
                 return
             if path == "/api/trasparenza/inspect":
                 data = self.request_json()

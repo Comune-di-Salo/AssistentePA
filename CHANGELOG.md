@@ -5,6 +5,24 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.14.1] - 2026-12-09
+### Allineamento Stabile: download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
+- **Download modelli AI & OCR con stato live, fasi, OK e disinstallazione**: cliccando **Scarica modello AI** o **Scarica OCR locale**, il pulsante diventa `Downloading X%` con barra di avanzamento, elenco delle fasi in esecuzione (preparazione, scaricamento file/pesi, verifica integrità e runtime) e conferma finale **OK**. Una volta installati, entrambi i modelli restano sempre visibili in **Impostazioni** (e in **Oscura dati**) con badge **Installato**, link **Vedi repo** (Hugging Face) e pulsante **Disinstalla** con rilascio sicuro delle sessioni ONNX/OCR.
+- **Chiavi API agnostiche e multi-provider con fallback automatico**: in **Impostazioni** (e nel pannello Trasparenza) non ci sono più riferimenti rigidi a un singolo provider. È possibile aggiungere più chiavi API anche di provider diversi (Google Gemini incluse chiavi `AQ.` e `AIza`, Anthropic Claude, OpenAI, OpenRouter, Groq, xAI): il provider viene riconosciuto automaticamente dalla chiave (`Chiave API <Provider> (configurata: ...)`), l'ordine di fallback modelli viene impostato automaticamente dalla prima chiave inserita alle successive ed è sempre modificabile manualmente o riordinabile.
+- **Trasparenza sul motore AI in uso e spiegazioni discorsive sugli errori**: durante l'analisi normativa e la chat nei ruoli, l'interfaccia mostra in tempo reale quale AI/provider, quale modello e quale fase sta eseguendo (compresi eventuali passaggi al fallback successivo). Se nessun modello risponde dopo tutti i fallback, la chat e il pannello mostrano una spiegazione discorsiva chiara in italiano con il motivo per ciascun provider tentato.
+- **Rilevamento offline e blocco funzioni online con alert**: quando il PC non è connesso a internet, le funzioni che richiedono rete (Analisi AI, Chat AI, download modelli AI/OCR e controllo aggiornamenti) vengono automaticamente bloccate con alert espliciti, mentre tutti gli strumenti locali (PDF/A, Rizzo PII con modelli già installati, divisione PDF, QR Code) restano pienamente operativi.
+
+---
+
+## [0.14.1-beta.1] - 2026-12-09
+### Download modelli AI/OCR con fasi e disinstallazione, chiavi API multi-provider, stato AI live e modalità offline
+- **Download modelli AI & OCR con stato live, fasi, OK e disinstallazione**: cliccando **Scarica modello AI** o **Scarica OCR locale**, il pulsante diventa `Downloading X%` con barra di avanzamento, elenco delle fasi in esecuzione (preparazione, scaricamento file/pesi, verifica integrità e runtime) e conferma finale **OK**. Una volta installati, entrambi i modelli restano sempre visibili in **Impostazioni** (e in **Oscura dati**) con badge **Installato**, link **Vedi repo** (Hugging Face) e pulsante **Disinstalla** con rilascio sicuro delle sessioni ONNX/OCR.
+- **Chiavi API agnostiche e multi-provider con fallback automatico**: in **Impostazioni** (e nel pannello Trasparenza) non ci sono più riferimenti rigidi a un singolo provider. È possibile aggiungere più chiavi API anche di provider diversi (Google Gemini incluse chiavi `AQ.` e `AIza`, Anthropic Claude, OpenAI, OpenRouter, Groq, xAI): il provider viene riconosciuto automaticamente dalla chiave (`Chiave API <Provider> (configurata: ...)`), l'ordine di fallback modelli viene impostato automaticamente dalla prima chiave inserita alle successive ed è sempre modificabile manualmente o riordinabile.
+- **Trasparenza sul motore AI in uso e spiegazioni discorsive sugli errori**: durante l'analisi normativa e la chat nei ruoli, l'interfaccia mostra in tempo reale quale AI/provider, quale modello e quale fase sta eseguendo (compresi eventuali passaggi al fallback successivo). Se nessun modello risponde dopo tutti i fallback, la chat e il pannello mostrano una spiegazione discorsiva chiara in italiano con il motivo per ciascun provider tentato.
+- **Rilevamento offline e blocco funzioni online con alert**: quando il PC non è connesso a internet, le funzioni che richiedono rete (Analisi AI, Chat AI, download modelli AI/OCR e controllo aggiornamenti) vengono automaticamente bloccate con alert espliciti, mentre tutti gli strumenti locali (PDF/A, Rizzo PII con modelli già installati, divisione PDF, QR Code) restano pienamente operativi.
+
+---
+
 ## [0.14.0] - 2026-12-09
 ### Nuovo nome «Assistente PA», nuove icone stretta di mano e migrazione automatica da PDF Suite
 - **Nuovo nome applicazione e repository**: l'applicazione cambia nome in **Assistente PA** (`Assistente PA Beta` sul canale Beta), con repository GitHub `Comune-di-Salo/AssistentePA` e installer `assistente_pa_setup_v0.14.0.exe` / `assistente_pa_setup_beta_v<ver>.exe`.

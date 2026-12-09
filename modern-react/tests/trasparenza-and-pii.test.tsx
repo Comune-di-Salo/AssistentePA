@@ -402,3 +402,372 @@ describe("strumento QR Code Generator integrato", () => {
     fireEvent.click(saveBtn);
   });
 });
+
+describe("download modelli AI e OCR nelle Impostazioni", () => {
+  it("trasforma il bottone in Downloading %, mostra le fasi, conferma OK e mantiene entrambi i modelli visibili con link repo", async () => {
+    const openedUrls: string[] = [];
+    vi.stubGlobal("open", vi.fn((url: string) => {
+      openedUrls.push(url);
+      return null;
+    }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let uninstalledNer = false;
+
+    let statusCall = 0;
+    const baseStatus = {
+      regexAvailable: true,
+      nerRuntimeOk: true,
+      nerAvailable: false,
+      nerLoaded: false,
+      nerModelDir: "C:\\Users\\test\\AppData\\Roaming\\Assistente PA\\models\\rizzo-pii-0.3B-v1.5.0",
+      nerModelName: "rizzo-pii-0.3B-v1.5.0",
+      nerRepoUrl: "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B",
+      ocrAvailable: false,
+      ocrRuntimeOk: true,
+      ocrPresets: [],
+      ocrModelsDir: "C:\\Users\\test\\AppData\\Roaming\\Assistente PA\\models\\ocr",
+      ocrRepoUrl: "https://huggingface.co/rizzoaiacademy/rizzo-ocr",
+      downloads: {
+        ner: {status: "idle", phase: "idle", progress: 0, message: "", error: "", steps: []},
+        ocr: {status: "idle", phase: "idle", progress: 0, message: "", error: "", steps: []},
+      },
+      tags: [],
+    };
+
+    const nerDownloadingSteps = [
+      {id: "prepare", label: "Preparazione cartella locale e connessione a Hugging Face", status: "done", detail: "Cartella locale pronta"},
+      {id: "config", label: "Scaricamento configurazione e tokenizer", status: "done", detail: "4/4 file scaricati"},
+      {id: "graph", label: "Scaricamento architettura modello ONNX", status: "done", detail: "model.onnx pronto"},
+      {id: "weights", label: "Scaricamento pesi neurali (~1,2 GB)", status: "active", detail: "540 / 1210 MB"},
+      {id: "verify", label: "Verifica integrità file e attivazione runtime ONNX", status: "pending", detail: ""},
+    ];
+
+    const nerCompletedSteps = nerDownloadingSteps.map(s => ({...s, status: "done"}));
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/config/ai") {
+        return {
+          ok: true,
+          json: async () => ({
+            hasApiKey: false,
+            apiKeySource: "none",
+            apiKeyMasked: "",
+            geminiModels: ["gemini-4-hydrogen"],
+            ocrMode: "auto",
+            ocrPreset: "balanced",
+            ocrRedactSeals: false,
+            piiExcludedTags: [],
+          }),
+        };
+      }
+      if (url === "/api/pii/download-model") {
+        return {
+          ok: true,
+          json: async () => ({
+            status: "downloading",
+            phase: "downloading",
+            progress: 48,
+            message: "Scaricamento pesi Rizzo PII: 540 / 1210 MB (48%)",
+            error: "",
+            steps: nerDownloadingSteps,
+          }),
+        };
+      }
+      if (url === "/api/pii/uninstall-model") {
+        uninstalledNer = true;
+        return {
+          ok: true,
+          json: async () => ({
+            removed: true,
+            message: "Modello AI Rizzo PII disinstallato dal computer.",
+            status: {
+              ...baseStatus,
+              nerAvailable: false,
+              nerCanUninstall: false,
+              ocrAvailable: true,
+              ocrCanUninstall: true,
+              ocrPresets: ["balanced"],
+            },
+          }),
+        };
+      }
+      if (url === "/api/pii/status") {
+        statusCall += 1;
+        if (statusCall === 1) {
+          return {ok: true, json: async () => baseStatus};
+        }
+        if (statusCall === 2) {
+          return {
+            ok: true,
+            json: async () => ({
+              ...baseStatus,
+              downloads: {
+                ...baseStatus.downloads,
+                ner: {
+                  status: "downloading",
+                  phase: "downloading",
+                  progress: 48,
+                  message: "Scaricamento pesi Rizzo PII: 540 / 1210 MB (48%)",
+                  error: "",
+                  steps: nerDownloadingSteps,
+                },
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            ...baseStatus,
+            nerAvailable: true,
+            ocrAvailable: true,
+            ocrPresets: ["balanced"],
+            downloads: {
+              ner: {
+                status: "completed",
+                phase: "completed",
+                progress: 100,
+                message: "OK — Modello AI Rizzo PII installato e pronto all'uso.",
+                error: "",
+                steps: nerCompletedSteps,
+              },
+              ocr: {status: "idle", phase: "idle", progress: 0, message: "", error: "", steps: []},
+            },
+          }),
+        };
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+
+    render(<PDFSuiteApp/>);
+    fireEvent.click(screen.getByTitle("Impostazioni"));
+
+    const dlBtn = await screen.findByRole("button", {name: /Scarica modello AI/i});
+    fireEvent.click(dlBtn);
+
+    // Il pulsante diventa subito "Downloading 48%" disabilitato e mostra le fasi
+    const downloadingBtn = await screen.findByRole("button", {name: /Downloading 48%/i}) as HTMLButtonElement;
+    expect(downloadingBtn.disabled).toBe(true);
+    expect(screen.getByText(/Scaricamento pesi neurali \(~1,2 GB\)/i)).not.toBeNull();
+    expect(screen.getByText("540 / 1210 MB")).not.toBeNull();
+
+    // Al poll successivo completa: mostra OK e lascia entrambi i modelli visibili con stato Installato e link repo
+    await waitFor(
+      () => expect(screen.getAllByText(/Modello AI Rizzo PII installato e pronto all'uso\./i).length).toBeGreaterThanOrEqual(1),
+      {timeout: 3000}
+    );
+
+    expect(screen.getByText("Modello neurale Rizzo PII 0.3B (ONNX CPU)")).not.toBeNull();
+    expect(screen.getByText("Motore OCR scansioni (PaddleOCR PP-OCRv6 ONNX)")).not.toBeNull();
+    expect(screen.getAllByText(/Installato/i).length).toBeGreaterThanOrEqual(2);
+
+    const repoButtons = screen.getAllByRole("button", {name: /Vedi repo/i});
+    expect(repoButtons).toHaveLength(2);
+    fireEvent.click(repoButtons[0]);
+    fireEvent.click(repoButtons[1]);
+    expect(openedUrls).toEqual([
+      "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B",
+      "https://huggingface.co/rizzoaiacademy/rizzo-ocr",
+    ]);
+
+    // Pulsante Disinstalla presente per entrambi i modelli installati: disinstalla il modello AI
+    const uninstallButtons = screen.getAllByRole("button", {name: /^Disinstalla$/i});
+    expect(uninstallButtons).toHaveLength(2);
+    fireEvent.click(uninstallButtons[0]);
+
+    await waitFor(() => expect(uninstalledNer).toBe(true));
+    expect(await screen.findByRole("button", {name: /Scarica modello AI/i})).not.toBeNull();
+    expect(screen.getAllByRole("button", {name: /^Disinstalla$/i})).toHaveLength(1);
+    expect(screen.getByText(/Modello AI Rizzo PII disinstallato dal computer\./i)).not.toBeNull();
+  });
+});
+
+describe("chiavi API multi-provider, stato AI e blocco offline", () => {
+  it("permette di aggiungere più chiavi di provider diversi con nome rilevato dalla chiave e ordine fallback automatico/manuale", async () => {
+    let apiKeys: Array<{id: string; provider: string; providerLabel: string; masked: string; source: "config"}> = [];
+    let aiModels: string[] = [];
+    let customized = false;
+
+    const makePublicCfg = () => ({
+      hasApiKey: apiKeys.length > 0,
+      apiKeySource: apiKeys.length > 0 ? "config" : "none",
+      apiKeyMasked: apiKeys[0]?.masked || "",
+      apiKeys: [...apiKeys],
+      aiModels: [...aiModels],
+      aiModelsCustomized: customized,
+      geminiModels: [...aiModels],
+      ocrMode: "auto",
+      ocrPreset: "balanced",
+      ocrRedactSeals: false,
+      piiExcludedTags: [],
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: {method?: string; body?: string}) => {
+      if (url.startsWith("/api/network/status")) {
+        return {ok: true, json: async () => ({online: true})};
+      }
+      if (url === "/api/pii/status") {
+        return {
+          ok: true,
+          json: async () => ({
+            regexAvailable: true,
+            nerRuntimeOk: true,
+            nerAvailable: false,
+            nerLoaded: false,
+            nerModelDir: "",
+            nerModelName: "rizzo-pii-0.3B-v1.5.0",
+            ocrAvailable: false,
+            ocrRuntimeOk: true,
+            ocrPresets: [],
+            ocrModelsDir: "",
+            downloads: {
+              ner: {status: "idle", progress: 0, message: "", error: "", steps: []},
+              ocr: {status: "idle", progress: 0, message: "", error: "", steps: []},
+            },
+            tags: [],
+          }),
+        };
+      }
+      if (url === "/api/config/ai") {
+        if (init?.method === "POST") {
+          const body = JSON.parse(init.body || "{}");
+          if (body.addApiKey) {
+            const raw: string = body.addApiKey;
+            if (raw.startsWith("AQ.")) {
+              apiKeys.push({id: "k-gem", provider: "gemini", providerLabel: "Google Gemini", masked: "AQ.A…_fQQ", source: "config"});
+              if (!customized) aiModels = [...aiModels, "gemini-4-hydrogen", "gemini-3.8-flash"];
+            } else if (raw.startsWith("sk-ant-")) {
+              apiKeys.push({id: "k-ant", provider: "anthropic", providerLabel: "Anthropic Claude", masked: "sk-a…7777", source: "config"});
+              if (!customized) aiModels = [...aiModels, "claude-sonnet-4-5"];
+            }
+          }
+          if (typeof body.aiModels === "string") {
+            aiModels = body.aiModels.split(",").map((s: string) => s.trim()).filter(Boolean);
+            customized = true;
+          }
+        }
+        return {ok: true, json: async () => makePublicCfg()};
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+
+    render(<PDFSuiteApp/>);
+    fireEvent.click(screen.getByTitle("Impostazioni"));
+
+    // Nessun riferimento rigido a Gemini nel campo chiave
+    const keyInput = await screen.findByLabelText("Nuova chiave API");
+    expect((keyInput as HTMLInputElement).placeholder).toBe("Incolla una chiave API…");
+
+    // 1a chiave: Google Gemini (AQ.…)
+    fireEvent.change(keyInput, {target: {value: "AQ.Ab8RN6xyz_fQQ"}});
+    expect(screen.getByText(/Provider rilevato automaticamente: Google Gemini/i)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Aggiungi chiave/i}));
+    await waitFor(() => expect(screen.getByText("Chiave API Google Gemini (configurata: AQ.A…_fQQ)")).not.toBeNull());
+
+    // 2a chiave: Anthropic Claude (sk-ant-…)
+    fireEvent.change(screen.getByLabelText("Nuova chiave API"), {target: {value: "sk-ant-api03-999988887777"}});
+    expect(screen.getByText(/Provider rilevato automaticamente: Anthropic Claude/i)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Aggiungi chiave/i}));
+    await waitFor(() => expect(screen.getByText("Chiave API Anthropic Claude (configurata: sk-a…7777)")).not.toBeNull());
+
+    // Ordine di fallback compilato automaticamente partendo dal primo inserito
+    const fallbackInput = screen.getByLabelText("Ordine di fallback modelli AI") as HTMLInputElement;
+    expect(fallbackInput.value).toBe("gemini-4-hydrogen, gemini-3.8-flash, claude-sonnet-4-5");
+
+    // Modifica manuale dell'ordine di fallback
+    fireEvent.change(fallbackInput, {target: {value: "claude-sonnet-4-5, gemini-4-hydrogen"}});
+    fireEvent.click(screen.getByRole("button", {name: /Salva configurazione AI/i}));
+    await waitFor(() => expect((screen.getByLabelText("Ordine di fallback modelli AI") as HTMLInputElement).value).toBe("claude-sonnet-4-5, gemini-4-hydrogen"));
+  });
+
+  it("blocca le funzioni che richiedono internet e mostra alert espliciti quando il PC è offline", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/network/status")) {
+        return {ok: true, json: async () => ({online: false})};
+      }
+      if (url === "/api/config/ai") {
+        return {
+          ok: true,
+          json: async () => ({
+            hasApiKey: true,
+            apiKeySource: "config",
+            apiKeyMasked: "AQ.A…_fQQ",
+            apiKeys: [{id: "k1", provider: "gemini", providerLabel: "Google Gemini", masked: "AQ.A…_fQQ", source: "config"}],
+            aiModels: ["gemini-4-hydrogen"],
+            aiModelsCustomized: false,
+            geminiModels: ["gemini-4-hydrogen"],
+            ocrMode: "auto",
+            ocrPreset: "balanced",
+            ocrRedactSeals: false,
+            piiExcludedTags: [],
+          }),
+        };
+      }
+      if (url === "/api/pii/status") {
+        return {
+          ok: true,
+          json: async () => ({
+            regexAvailable: true,
+            nerRuntimeOk: true,
+            nerAvailable: false,
+            nerLoaded: false,
+            nerModelDir: "",
+            nerModelName: "rizzo-pii-0.3B-v1.5.0",
+            ocrAvailable: false,
+            ocrRuntimeOk: true,
+            ocrPresets: [],
+            ocrModelsDir: "",
+            downloads: {
+              ner: {status: "idle", progress: 0, message: "", error: "", steps: []},
+              ocr: {status: "idle", progress: 0, message: "", error: "", steps: []},
+            },
+            tags: [],
+          }),
+        };
+      }
+      if (url === "/api/trasparenza/instructions") {
+        return {ok: true, json: async () => ({content: "# Normativa", customized: false})};
+      }
+      if (url === "/api/upload") {
+        return {ok: true, json: async () => ({filename: "atto.pdf", pages: 1, signatureFlag: 0})};
+      }
+      if (url === "/api/trasparenza/inspect") {
+        return {
+          ok: true,
+          json: async () => ({
+            filename: "atto.pdf",
+            pages: 1,
+            signatureFlag: 0,
+            pdfa: {isPdfa: true, declaredPdfa: true, part: "2", conformance: "B", label: "PDF/A-2b", hasOutputIntent: true, hasSignatures: false, signatureFlag: 0, pages: 1, scannedPages: [], isScanned: false, needsConversion: false, summary: "OK"},
+            pii: {suggestions: [], summary: {total: 0, enabled: 0, highRiskCount: 0, needsAnonymization: false, byTag: {}, pages: 1, scannedPages: [], ocrUsedPages: [], ocrAvailable: false, ocrMissingForScanned: false, modelUsed: false, modelAvailable: false, engineLabel: "Regex"}, tags: []},
+          }),
+        };
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+
+    render(<PDFSuiteApp/>);
+
+    // Badge offline nell'header
+    await waitFor(() => expect(screen.getByText(/Offline · Funzioni online disabilitate/i)).not.toBeNull());
+
+    // In Impostazioni: alert offline e pulsanti download/aggiornamenti disabilitati
+    fireEvent.click(screen.getByTitle("Impostazioni"));
+    await waitFor(() => expect(screen.getByText(/Download dei modelli AI\/OCR disabilitato perché non c'è connessione a internet/i)).not.toBeNull());
+    expect((screen.getByRole("button", {name: /Scarica modello AI/i}) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", {name: /Scarica OCR locale/i}) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", {name: /Controlla aggiornamenti/i}) as HTMLButtonElement).disabled).toBe(true);
+
+    // In Trasparenza: caricamento e controlli locali funzionano, ma Analisi AI e Chat sono disabilitate con alert
+    fireEvent.click(screen.getByTitle("Trasparenza"));
+    const file = new File(["%PDF-1.7 atto"], "atto.pdf", {type: "application/pdf"});
+    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-1.7 atto").buffer});
+    fireEvent.change(screen.getByLabelText("Carica PDF atto per Trasparenza"), {target: {files: [file]}});
+
+    await waitFor(() => expect(screen.getByText(/Analisi AI disabilitata:/i)).not.toBeNull());
+    expect(screen.getByText(/Chat AI disabilitata:/i)).not.toBeNull();
+    expect((screen.getByRole("button", {name: /Avvia analisi AI/i}) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Domanda per l'assistente Trasparenza") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", {name: "Invia"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

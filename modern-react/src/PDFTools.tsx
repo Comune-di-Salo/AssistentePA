@@ -1,7 +1,7 @@
 import * as React from "react";
 import JSZip from "jszip";
 import "./tools.css";
-import type {PiiStatus, PiiSuggestResponse, PiiSuggestion, UploadMeta} from "./types";
+import type {DownloadProgress, PiiStatus, PiiSuggestResponse, PiiSuggestion, UploadMeta} from "./types";
 
 export type PDFTool = "redact" | "pdfa";
 type Upload = UploadMeta;
@@ -89,12 +89,14 @@ export function PDFTools({
   backLabel = "← Tutti gli strumenti",
   initialFile = null,
   initialPii = null,
+  isOnline = true,
 }: {
   tool: PDFTool;
   onBack: () => void;
   backLabel?: string;
   initialFile?: Upload | null;
   initialPii?: PiiSuggestResponse | null;
+  isOnline?: boolean;
 }) {
   const [file, setFile] = React.useState<Upload | null>(initialFile);
   const [page, setPage] = React.useState(1);
@@ -107,6 +109,7 @@ export function PDFTools({
   );
   const [piiStatus, setPiiStatus] = React.useState<PiiStatus | null>(null);
   const [piiPanelOpen, setPiiPanelOpen] = React.useState(false);
+  const [uninstallingModel, setUninstallingModel] = React.useState<"ner" | "ocr" | null>(null);
   const [ocrMode, setOcrMode] = React.useState<"auto" | "force" | "off">("auto");
   const [showDisabled, setShowDisabled] = React.useState(true);
   const [detecting, setDetecting] = React.useState(false);
@@ -169,11 +172,38 @@ export function PDFTools({
   const imageWidth = fitPage ? (fittedWidth ? `${fittedWidth}px` : "100%") : `${Math.round(zoom * 100)}%`;
   const zoomDisplay = fitPage ? "Pagina intera" : `${Math.round(zoom * 100)}%`;
 
+  const prevDlRef = React.useRef<{ner?: string; ocr?: string}>({});
+
+  const openExternalRepo = (url: string) => {
+    const bridge = (window as any).pdfSuiteDesktop;
+    if (bridge?.openExternal) {
+      bridge.openExternal(url);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   const refreshPiiStatus = React.useCallback(async () => {
     try {
       const r = await fetch("/api/pii/status");
       if (r.ok) {
         const data = (await r.json()) as PiiStatus;
+        const prev = prevDlRef.current;
+        if (prev.ner === "downloading" && data.downloads?.ner?.status === "completed") {
+          setNotice(data.downloads.ner.message || "OK — Modello AI Rizzo PII installato e pronto all'uso.");
+          setError("");
+        } else if (prev.ocr === "downloading" && data.downloads?.ocr?.status === "completed") {
+          setNotice(data.downloads.ocr.message || "OK — Modelli OCR locali installati e pronti all'uso.");
+          setError("");
+        } else if (prev.ner === "downloading" && data.downloads?.ner?.status === "error") {
+          setError(data.downloads.ner.error || data.downloads.ner.message || "Download modello AI non riuscito.");
+        } else if (prev.ocr === "downloading" && data.downloads?.ocr?.status === "error") {
+          setError(data.downloads.ocr.error || data.downloads.ocr.message || "Download modelli OCR non riuscito.");
+        }
+        prevDlRef.current = {
+          ner: data.downloads?.ner?.status,
+          ocr: data.downloads?.ocr?.status,
+        };
         setPiiStatus(data);
         return data;
       }
@@ -190,7 +220,7 @@ export function PDFTools({
     if (!downloading) return;
     const timer = window.setInterval(() => {
       refreshPiiStatus();
-    }, 1500);
+    }, 700);
     return () => window.clearInterval(timer);
   }, [piiStatus, refreshPiiStatus]);
 
@@ -226,6 +256,11 @@ export function PDFTools({
   }
 
   async function triggerModelDownload(kind: "ner" | "ocr") {
+    if (!isOnline) {
+      setError("Download modelli disabilitato perché non c'è connessione a internet.");
+      return;
+    }
+    if (piiStatus?.downloads?.[kind]?.status === "downloading") return;
     try {
       const url = kind === "ner" ? "/api/pii/download-model" : "/api/pii/download-ocr";
       const resp = await fetch(url, {
@@ -233,15 +268,85 @@ export function PDFTools({
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({}),
       });
-      if (!resp.ok) throw new Error("Impossibile avviare il download");
+      const dlState = (await resp.json().catch(() => null)) as DownloadProgress | null;
+      if (!resp.ok) throw new Error((dlState as any)?.error || "Impossibile avviare il download");
+      prevDlRef.current = {...prevDlRef.current, [kind]: "downloading"};
+      setPiiPanelOpen(true);
+      setPiiStatus(prev => {
+        const emptyDl: DownloadProgress = {status: "idle", phase: "idle", progress: 0, message: "", error: "", steps: []};
+        const base: PiiStatus = prev || {
+          regexAvailable: true,
+          nerRuntimeOk: true,
+          nerAvailable: false,
+          nerLoaded: false,
+          nerModelDir: "",
+          nerModelName: "rizzo-pii-0.3B-v1.5.0",
+          nerRepoUrl: "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B",
+          ocrAvailable: false,
+          ocrRuntimeOk: true,
+          ocrPresets: [],
+          ocrModelsDir: "",
+          ocrRepoUrl: "https://huggingface.co/rizzoaiacademy/rizzo-ocr",
+          downloads: {ner: {...emptyDl}, ocr: {...emptyDl}},
+          tags: [],
+        };
+        return {
+          ...base,
+          downloads: {
+            ...base.downloads,
+            [kind]: {
+              ...emptyDl,
+              ...(dlState || {}),
+              status: dlState?.status || "downloading",
+              progress: typeof dlState?.progress === "number" ? dlState.progress : 1,
+            },
+          },
+        };
+      });
+      setError("");
       setNotice(
         kind === "ner"
-          ? "Download modello AI Rizzo PII avviato in background (~1,2 GB)."
-          : "Download modelli OCR locali avviato in background (~65 MB)."
+          ? "Download modello AI Rizzo PII avviato (~1,2 GB)."
+          : "Download modelli OCR locali avviato (~65 MB)."
       );
       await refreshPiiStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function triggerModelUninstall(kind: "ner" | "ocr") {
+    if (uninstallingModel || piiStatus?.downloads?.[kind]?.status === "downloading") return;
+    const confirmMsg = kind === "ner"
+      ? "Vuoi disinstallare il modello neurale Rizzo PII (~1,2 GB) dal tuo computer? Potrai scaricarlo di nuovo in qualsiasi momento."
+      : "Vuoi disinstallare i modelli OCR locali (~65 MB) dal tuo computer? Potrai scaricarli di nuovo in qualsiasi momento.";
+    if (!window.confirm(confirmMsg)) return;
+    setUninstallingModel(kind);
+    setError("");
+    try {
+      const url = kind === "ner" ? "/api/pii/uninstall-model" : "/api/pii/uninstall-ocr";
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json().catch(() => ({error: "Impossibile disinstallare il modello"}));
+      if (!resp.ok) throw new Error(data.error || "Impossibile disinstallare il modello");
+      if (data.status) {
+        setPiiStatus(data.status as PiiStatus);
+      } else {
+        await refreshPiiStatus();
+      }
+      prevDlRef.current = {...prevDlRef.current, [kind]: "idle"};
+      setNotice(
+        data.message || (kind === "ner"
+          ? "Modello AI Rizzo PII disinstallato dal computer."
+          : "Modelli OCR locali disinstallati dal computer.")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUninstallingModel(null);
     }
   }
 
@@ -698,49 +803,123 @@ export function PDFTools({
           </div>
         </div>
 
-        {piiSummary?.ocrMissingForScanned && (
+        {piiSummary?.ocrMissingForScanned && !piiStatus?.ocrAvailable && (
           <div className="piiDlNote">
             <span>
-              Rilevate {piiSummary.scannedPages.length} pagine scansionate senza testo selezionabile. Scarica i modelli OCR locali (~65 MB) per rilevare dati anche sulle scansioni.
+              Rilevate {piiSummary.scannedPages.length} pagine scansionate senza testo selezionabile.
+              {isOnline
+                ? " Scarica i modelli OCR locali (~65 MB) per rilevare dati anche sulle scansioni."
+                : " Download OCR disabilitato perché non c'è connessione a internet."}
             </span>
-            <button type="button" className="btn small primary" onClick={() => triggerModelDownload("ocr")}>
-              Scarica OCR locale
-            </button>
+            {piiStatus?.downloads?.ocr?.status === "downloading" ? (
+              <button type="button" className="btn small modelDlBtn downloading" disabled aria-busy="true">
+                Downloading {Math.round(piiStatus.downloads.ocr.progress || 0)}%
+              </button>
+            ) : (
+              <button type="button" className="btn small primary" disabled={!isOnline} onClick={() => triggerModelDownload("ocr")}>
+                Scarica OCR locale
+              </button>
+            )}
           </div>
         )}
 
         {piiPanelOpen && (
-          <div className="piiDlNote">
-            <span>
-              <strong>Modello AI Rizzo PII (nomi, indirizzi, società):</strong>{" "}
-              {piiStatus?.nerAvailable ? "✓ Installato in locale" : "Non installato (attiva solo rete regex/checksum)"}
-            </span>
-            {piiStatus && !piiStatus.nerAvailable && piiStatus.downloads.ner.status !== "downloading" && (
-              <button type="button" className="btn small light" onClick={() => triggerModelDownload("ner")}>
-                Scarica modello AI (~1,2 GB)
-              </button>
+          <div className="piiDlPanel">
+            {!isOnline && (
+              <div className="offlineAlert" role="alert">
+                <span>
+                  <strong>Download modelli disabilitato:</strong> non c'è connessione a internet. I modelli già installati restano utilizzabili offline.
+                </span>
+              </div>
             )}
-            {piiStatus?.downloads.ner.status === "downloading" && (
-              <>
-                <progress max={100} value={piiStatus.downloads.ner.progress}/>
-                <span>{piiStatus.downloads.ner.message}</span>
-              </>
-            )}
-            <span>
-              <strong>OCR scansioni (PaddleOCR ONNX):</strong>{" "}
-              {piiStatus?.ocrAvailable ? "✓ Installato in locale" : "Non installato"}
-            </span>
-            {piiStatus && !piiStatus.ocrAvailable && piiStatus.downloads.ocr.status !== "downloading" && (
-              <button type="button" className="btn small light" onClick={() => triggerModelDownload("ocr")}>
-                Scarica OCR (~65 MB)
-              </button>
-            )}
-            {piiStatus?.downloads.ocr.status === "downloading" && (
-              <>
-                <progress max={100} value={piiStatus.downloads.ocr.progress}/>
-                <span>{piiStatus.downloads.ocr.message}</span>
-              </>
-            )}
+            {(["ner", "ocr"] as const).map(kind => {
+              const isNer = kind === "ner";
+              const title = isNer
+                ? "Modello AI Rizzo PII (nomi, indirizzi, società)"
+                : "OCR scansioni (PaddleOCR ONNX)";
+              const installed = Boolean(isNer ? piiStatus?.nerAvailable : piiStatus?.ocrAvailable);
+              const dl = piiStatus?.downloads?.[kind];
+              const isDownloading = dl?.status === "downloading";
+              const isCompleted = dl?.status === "completed";
+              const isError = dl?.status === "error";
+              const pct = Math.max(0, Math.min(100, Math.round(dl?.progress || 0)));
+              const repoUrl = isNer
+                ? (piiStatus?.nerRepoUrl || "https://huggingface.co/rizzoaiacademy/rizzo-pii-0.3B")
+                : (piiStatus?.ocrRepoUrl || "https://huggingface.co/rizzoaiacademy/rizzo-ocr");
+              return (
+                <div key={kind} className={`piiDlRow ${isDownloading ? "downloading" : installed ? "installed" : isError ? "error" : ""}`}>
+                  <div className="piiDlRowHead">
+                    <div>
+                      <strong>{title}</strong>{" "}
+                      <span>
+                        {isDownloading
+                          ? (dl?.message || `Download in corso (${pct}%)…`)
+                          : installed
+                            ? "✓ Installato in locale"
+                            : isError
+                              ? (dl?.error || dl?.message || "Download non riuscito")
+                              : (isNer ? "Non installato (attiva solo rete regex/checksum)" : "Non installato")}
+                      </span>
+                    </div>
+                    <div className="piiDlRowActions">
+                      {isDownloading ? (
+                        <button type="button" className="btn small modelDlBtn downloading" disabled aria-busy="true">
+                          Downloading {pct}%
+                        </button>
+                      ) : installed ? (
+                        <>
+                          <span className="modelInstalledTag">✓ {isCompleted ? "OK · Installato" : "Installato"}</span>
+                          <button
+                            type="button"
+                            className="btn small danger"
+                            disabled={(isNer ? piiStatus?.nerCanUninstall === false : piiStatus?.ocrCanUninstall === false) || uninstallingModel === kind}
+                            onClick={() => triggerModelUninstall(kind)}
+                          >
+                            {uninstallingModel === kind ? "Disinstallazione…" : "Disinstalla"}
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="btn small light" disabled={!isOnline} onClick={() => triggerModelDownload(kind)}>
+                          {isError ? "Riprova download" : isNer ? "Scarica modello AI (~1,2 GB)" : "Scarica OCR (~65 MB)"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn small plain modelRepoBtn"
+                        onClick={() => openExternalRepo(repoUrl)}
+                        title={`Apri repository: ${repoUrl}`}
+                      >
+                        Vedi repo ↗
+                      </button>
+                    </div>
+                  </div>
+                  {isDownloading && (
+                    <div className="modelProgressBarRow">
+                      <progress className="modelProgressBar" max={100} value={pct}/>
+                      <span className="modelProgressPct">{pct}%</span>
+                    </div>
+                  )}
+                  {(isDownloading || isCompleted || isError) && dl?.steps && dl.steps.length > 0 && (
+                    <ul className="modelStepList compact">
+                      {dl.steps.map(step => (
+                        <li key={step.id} className={`modelStep ${step.status}`}>
+                          <span className="modelStepIcon" aria-hidden="true">
+                            {step.status === "done" ? "✓" : step.status === "active" ? "↻" : step.status === "error" ? "!" : "○"}
+                          </span>
+                          <span className="modelStepLabel">{step.label}</span>
+                          {step.detail && <span className="modelStepDetail">{step.detail}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {isCompleted && (
+                    <div className="modelOkBanner" role="status">
+                      <span><strong>OK</strong> — {dl?.message || "Modello installato e pronto all'uso."}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
