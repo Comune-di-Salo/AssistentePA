@@ -4,7 +4,7 @@
 ; disinstallazione automatica della precedente versione "PDF Suite" dello stesso canale.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.14.2-beta.1"
+  #define MyAppVersion "0.15.0-beta.7"
 #endif
 
 #ifndef AppChannel
@@ -108,21 +108,22 @@ begin
   if (TargetDir = '') or (not DirExists(TargetDir)) then Exit;
   { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
     anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
-    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta)
-    e attendendo la loro effettiva terminazione. }
+    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta
+    e senza usare /T, che durante un aggiornamento in-app ucciderebbe l'albero
+    dello stesso installer lanciato come figlio dell'app Electron). }
   SafeDir := AddBackslash(TargetDir);
   StringChangeEx(SafeDir, '''', '''''', True);
   PsParams :=
     '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
     '$dir = ''' + SafeDir + '''; ' +
-    'for ($i = 0; $i -lt 6; $i++) { ' +
+    'for ($i = 0; $i -lt 10; $i++) { ' +
     '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
     '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
     '  }); ' +
     '  if ($procs.Count -eq 0) { break }; ' +
     '  foreach ($p in $procs) { ' +
     '    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; ' +
-    '    & taskkill /F /T /PID $p.ProcessId 2>$null | Out-Null ' +
+    '    & taskkill /F /PID $p.ProcessId 2>$null | Out-Null ' +
     '  }; ' +
     '  Start-Sleep -Milliseconds 600 ' +
     '}"';

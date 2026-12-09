@@ -271,8 +271,11 @@ async function installAvailableUpdate() {
       message: `Chiusura motore locale e avvio installazione v${target.version}…`,
     });
     await stopBackendAsync();
+    if (win && !win.isDestroyed()) {
+      win.hide();
+    }
     updater.launchSilentInstaller(installerPath);
-    setTimeout(() => app.exit(0), 400);
+    setTimeout(() => app.exit(0), 150);
     return updateState;
   } catch (err) {
     publishUpdateState({

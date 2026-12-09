@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.7] - 2026-12-09
+### Fix aggiornamento automatico Windows (auto-updater Beta/Stabile)
+- **Corretto il blocco dell'aggiornamento automatico in-app**: rimosso il flag `/T` da `taskkill` nella procedura `KillProcessesInDir` di `installer.iss`, che terminava l'intero albero di processi figli di `Assistente PA Beta.exe` includendo l'installer stesso durante gli aggiornamenti automatici.
+- **Chiusura app e download installer più affidabili**: nascosta subito la finestra prima dell'avvio dell'installer con chiusura rapida del processo Electron, aggiunto backpressure sullo stream di scrittura del setup e aumentato il timeout di download a 10 minuti.
+- **Test di regressione**: aggiunto controllo automatico su `installer.iss` nella suite `desktop/tests/updater.test.cjs` per impedire il reinserimento di `taskkill /T`.
+
+---
+
 ## [0.15.0-beta.6] - 2026-12-09
 ### Calendario: filtri rapidi predefiniti (Centro Sociale, Biblioteca, Sala Provveditori)
 - **Filtri rapidi per gruppo di spazi**: aggiunti nella barra del Calendario (attivi su *Prossimi 30 giorni*, *Tabella mese*, *Elenco* e *Calendario*) i pulsanti rapidi **Tutti gli spazi**, **Centro Sociale** *(filtra insieme tutte le 6 sale del Centro Sociale)*, **Biblioteca** *(filtra insieme Auditorium, Spazio Bimbi e Salotto Cultura)* e **Sala Provveditori** *(inclusi eventuali eventi con Sala Provveditori come piano B pioggia)*.

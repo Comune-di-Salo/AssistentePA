@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const updater = require('../updater.cjs');
 
 test('parseVersion e compareVersions gestiscono beta e stable correttamente', () => {
@@ -86,4 +88,14 @@ test('getInstallerArgs usa /SILENT con barra avanzamento, chiusura forzata e log
   assert.ok(args.includes('/CLOSEAPPLICATIONS'));
   assert.ok(args.includes('/FORCECLOSEAPPLICATIONS'));
   assert.ok(args.includes('/LOG=C:\\Temp\\assistente-pa-update.log'));
+});
+
+test('installer.iss non usa taskkill /T in KillProcessesInDir (evita auto-terminazione updater)', () => {
+  const issPath = path.resolve(__dirname, '..', '..', 'installer.iss');
+  const iss = fs.readFileSync(issPath, 'utf8');
+  const match = iss.match(/procedure KillProcessesInDir[\s\S]*?^end;/m);
+  assert.ok(match, 'Procedura KillProcessesInDir non trovata in installer.iss');
+  const body = match[0];
+  assert.ok(body.includes('taskkill /F /PID'), 'KillProcessesInDir deve chiudere solo i singoli PID');
+  assert.ok(!/taskkill[^\r\n]*\/T\b/i.test(body), 'KillProcessesInDir non deve mai usare /T');
 });

@@ -9,7 +9,7 @@ const GITHUB_REPO = 'Comune-di-Salo/AssistentePA';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 const GITHUB_RELEASES_PAGE_URL = `${GITHUB_REPO_URL}/releases`;
 const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
-const GITHUB_ALL_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=20`;
+const GITHUB_ALL_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`;
 
 const PRERELEASE_RANK = { alpha: 1, a: 1, beta: 2, b: 2, rc: 3 };
 
@@ -174,7 +174,7 @@ async function downloadInstaller(downloadUrl, assetName, currentVersion, onProgr
     const resp = await fetch(downloadUrl, {
       headers: { 'User-Agent': `AssistentePA/${currentVersion}` },
       redirect: 'follow',
-      signal: AbortSignal.timeout(180000),
+      signal: AbortSignal.timeout(600000),
     });
     if (!resp.ok || !resp.body) {
       throw new Error(`Download non riuscito (HTTP ${resp.status})`);
@@ -188,7 +188,20 @@ async function downloadInstaller(downloadUrl, assetName, currentVersion, onProgr
         const { done, value } = await reader.read();
         if (done) break;
         if (value && value.length) {
-          out.write(Buffer.from(value));
+          if (!out.write(Buffer.from(value))) {
+            await new Promise((resolve, reject) => {
+              const onDrain = () => {
+                out.off('error', onError);
+                resolve();
+              };
+              const onError = (err) => {
+                out.off('drain', onDrain);
+                reject(err);
+              };
+              out.once('drain', onDrain);
+              out.once('error', onError);
+            });
+          }
           downloaded += value.length;
           if (typeof onProgress === 'function') {
             const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
