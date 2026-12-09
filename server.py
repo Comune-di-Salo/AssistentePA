@@ -31,6 +31,7 @@ import config_store
 import motore_moduli
 import motore_pdf
 import pii_engine
+import qr_tools
 import trasparenza_assistant
 from document_tools import convert_pdfa, inspect_pdfa, redact_pdf
 
@@ -201,6 +202,22 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/pii/status":
             try:
                 self.respond(200, as_json(pii_engine.get_status()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/qr/status":
+            try:
+                self.respond(200, as_json(qr_tools.get_qr_status()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/qr/preloaded-logo":
+            try:
+                logo_bytes = qr_tools.read_preloaded_logo_bytes()
+                if not logo_bytes:
+                    self.fail("Logo precaricato non disponibile", 404)
+                    return
+                self.respond(200, logo_bytes, "image/png")
             except Exception as exc:
                 self.fail(exc)
             return
@@ -473,6 +490,23 @@ class Handler(SimpleHTTPRequestHandler):
                 finally:
                     tmp_copy.unlink(missing_ok=True)
                 self.respond(200, as_json(result))
+                return
+            if path == "/api/qr/generate":
+                data = self.request_json()
+                logo_source = str(data.get("logoSource") or "none").strip().lower()
+                custom_bytes = None
+                if logo_source == "upload":
+                    custom_bytes = qr_tools.decode_base64_image(data.get("customLogoBase64", ""))
+                qr_size = data.get("qrSize", qr_tools.DEFAULT_QR_SIZE)
+                logo_size = data.get("logoSize", qr_tools.DEFAULT_LOGO_SIZE)
+                png_bytes, _normalized_url = qr_tools.generate_qr_png(
+                    data.get("url", ""),
+                    qr_size=qr_size,
+                    logo_source=logo_source,
+                    logo_size=logo_size,
+                    custom_logo_bytes=custom_bytes,
+                )
+                self.respond(200, png_bytes, "image/png", f"QR_{int(qr_size)}px.png")
                 return
             self.fail("Funzione non disponibile", 404)
         except Exception as exc:

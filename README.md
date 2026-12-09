@@ -1,6 +1,6 @@
 # PDF Suite Desktop
 
-Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'ufficio: assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b** e divisione di moduli amministrativi e avvisi pagoPA.
+Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'ufficio: assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b**, divisione di moduli amministrativi/avvisi pagoPA e **QR Code Generator** (in Beta).
 
 ## Installazione (Windows)
 1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.12.0`)*.
@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'uff
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **PDF Suite** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.8`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.8) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione e badge BETA; allineata alla stabile `v0.12.0` con banner di blocco per i ruoli ancora in sviluppo)*.
+- **Ultima versione Beta (test):** [PDF Suite Beta `v0.13.0-beta.1`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.13.0-beta.1) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione e badge BETA; include il nuovo strumento integrato **QR Code Generator** nella sezione Strumenti)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,12 @@ Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'uff
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.12.0-beta.8`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.12.0-beta.8.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.12.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.12.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità Beta v0.13.0-beta.1 — Strumento QR Code Generator integrato
+
+Disponibile sul canale **Beta (`dev`)**:
+
+- **QR Code Generator nella sezione STRUMENTI** *(non associato a nessun ruolo)*: integrato direttamente in PDF Suite il generatore di QR Code locale ad alta correzione d'errore (**livello H**) con inserimento opzionale del **Logo del Comune di Salò** precaricato oppure di un logo `.png`/`.jpg` personalizzato ritagliato in forma circolare, regolazione delle dimensioni del QR (`300–1000 px`) e del logo (`30–250 px`), avviso di riaggiornamento anteprima al cambio parametri ed esportazione diretta in `.png`.
 
 ## Novità v0.12.0 (Stabile) e v0.12.0-beta.8 (Beta) — Ruoli d'ufficio, banner ruoli in sviluppo, barra a 2 sezioni, Trasparenza PA e Rizzo PII
 

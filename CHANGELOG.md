@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.13.0-beta.1] - 2026-12-09
+### Nuovo strumento integrato: QR Code Generator
+- **QR Code Generator nella sezione STRUMENTI**: integrato il generatore di QR Code (da `qr_generator`) come strumento autonomo nella barra laterale (**STRUMENTI**) e nella Home, non associato a nessun ruolo.
+- **Funzionalità complete in locale**: generazione di QR Code ad alta correzione d'errore (**livello H**) da qualsiasi URL (con prefisso `https://` automatico), scelta del logo circolare centrale (**Nessun logo**, **Logo del Comune di Salò** precaricato oppure **Carica altro logo** `.png`/`.jpg`), regolazione dimensione QR (`300–1000 px`) e dimensione logo (`30–250 px`), rilevamento modifiche (*Riaggiorna anteprima*) e salvataggio diretto in PNG (`QR_<px>px.png`).
+
+---
+
 ## [0.12.0-beta.8] - 2026-12-09
 ### Banner «In sviluppo · Bloccato» nei ruoli senza funzioni specifiche
 - **Ruoli in sviluppo bloccati**: nei ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** (tutti i ruoli tranne **Trasparenza**) è stata rimossa la griglia degli strumenti associati e sostituita con un banner esplicito **IN SVILUPPO · BLOCCATO** che informa che le funzioni specifiche del ruolo sono ancora in fase di realizzazione.

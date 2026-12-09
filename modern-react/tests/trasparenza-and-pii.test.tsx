@@ -33,6 +33,8 @@ describe("ruoli ufficio e barra laterale a 2 sezioni", () => {
     expect(toolsSection.textContent).toContain("Dividi moduli");
     expect(toolsSection.textContent).toContain("Separa pagoPA");
     expect(toolsSection.textContent).toContain("Dividi per pagine");
+    expect(toolsSection.textContent).toContain("QR Code Generator");
+    expect(rolesSection.textContent).not.toContain("QR Code Generator");
 
     // Entra nei ruoli in sviluppo (tutti tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
     fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*In sviluppo/i}));
@@ -331,5 +333,72 @@ describe("suggerimenti visivi Rizzo PII nell'editor di oscuramento", () => {
     await waitFor(() => expect(exported).not.toBeNull());
     expect(exported?.boxes).toHaveLength(1);
     expect(exported?.boxes[0].y0).toBeCloseTo(0.2);
+  });
+});
+
+describe("strumento QR Code Generator integrato", () => {
+  it("si apre dalla sezione Strumenti, genera un QR Code con logo del Comune, rileva modifiche e abilita il download PNG", async () => {
+    let lastPayload: any = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: {body?: string}) => {
+      if (url === "/api/qr/status") {
+        return {
+          ok: true,
+          json: async () => ({
+            preloadedLogoAvailable: true,
+            preloadedLogoName: "Logo del Comune di Salò",
+            minQrSize: 300,
+            maxQrSize: 1000,
+            defaultQrSize: 500,
+            minLogoSize: 30,
+            maxLogoSize: 250,
+            defaultLogoSize: 100,
+          }),
+        };
+      }
+      if (url === "/api/qr/generate") {
+        lastPayload = JSON.parse(init?.body || "{}");
+        return {
+          ok: true,
+          blob: async () => new Blob(["png-bytes"], {type: "image/png"}),
+        };
+      }
+      throw new Error(`Endpoint inatteso: ${url}`);
+    }));
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:qr-preview"),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<PDFSuiteApp/>);
+    fireEvent.click(screen.getByTitle("QR Code Generator"));
+    expect(screen.getByRole("heading", {level: 1, name: "QR Code Generator"})).not.toBeNull();
+
+    // Seleziona il logo precaricato del Comune di Salò e inserisce un URL
+    fireEvent.change(screen.getByLabelText("Inserisci il link"), {
+      target: {value: "www.comune.salo.bs.it"},
+    });
+    fireEvent.click(screen.getByLabelText("Logo del Comune di Salò"));
+    fireEvent.change(screen.getByLabelText("Dimensione QRCode"), {target: {value: "600"}});
+    fireEvent.click(screen.getByRole("button", {name: "Genera QR Code"}));
+
+    await waitFor(() => expect(screen.getByAltText("Anteprima QR Code generato")).not.toBeNull());
+    expect(lastPayload).toMatchObject({
+      url: "www.comune.salo.bs.it",
+      qrSize: 600,
+      logoSource: "preloaded",
+      logoSize: 100,
+    });
+    expect(screen.getByRole("button", {name: /QR Code generato/i})).not.toBeNull();
+
+    // Modifica un parametro dopo la generazione -> pulsante diventa "Riaggiorna anteprima"
+    fireEvent.change(screen.getByLabelText("Dimensione Logo"), {target: {value: "130"}});
+    expect(screen.getByRole("button", {name: "Riaggiorna anteprima"})).not.toBeNull();
+
+    // Download PNG abilitato
+    const saveBtn = screen.getByRole("button", {name: "Salva QRCode (.png)"}) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
   });
 });
