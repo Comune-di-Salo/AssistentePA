@@ -34,21 +34,32 @@ describe("ruoli ufficio e barra laterale a 2 sezioni", () => {
     expect(toolsSection.textContent).toContain("Separa pagoPA");
     expect(toolsSection.textContent).toContain("Dividi per pagine");
 
-    // Entra nei ruoli e verifica Funzione attiva senza pulsante "Tutti i ruoli"
-    fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*Apri funzione/i}));
+    // Entra nei ruoli in sviluppo (tutti tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
+    fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*In sviluppo/i}));
     expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Affidamenti diretti < 5k in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(screen.getByText(/Funzione in sviluppo — ruolo attualmente bloccato/i)).not.toBeNull();
+    expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
     expect(rail.textContent).toContain("FUNZIONE ATTIVA");
     expect(rail.textContent).not.toContain("Tutti i ruoli");
 
-    // Passaggio diretto ai nuovi ruoli dalla sezione RUOLI della barra laterale
+    // Passaggio diretto agli altri ruoli in sviluppo dalla sezione RUOLI della barra laterale
     fireEvent.click(screen.getByTitle("Gestione spazi"));
     expect(screen.getByRole("heading", {level: 1, name: "Gestione spazi"})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Gestione spazi in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
+
     fireEvent.click(screen.getByTitle("Gestione palestre"));
     expect(screen.getByRole("heading", {level: 1, name: "Gestione palestre"})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Gestione palestre in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
+
     fireEvent.click(screen.getByTitle("Manifestazioni"));
     expect(screen.getByRole("heading", {level: 1, name: "Manifestazioni"})).not.toBeNull();
+    expect(screen.getByRole("status", {name: /Manifestazioni in sviluppo e attualmente bloccato/i})).not.toBeNull();
+    expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
-    // Passaggio diretto a Trasparenza dalla barra laterale
+    // Passaggio diretto a Trasparenza dalla barra laterale (unico ruolo attivo)
     fireEvent.click(screen.getByTitle("Trasparenza"));
     expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
   });

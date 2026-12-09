@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.12.0-beta.8] - 2026-12-09
+### Banner «In sviluppo · Bloccato» nei ruoli senza funzioni specifiche
+- **Ruoli in sviluppo bloccati**: nei ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** (tutti i ruoli tranne **Trasparenza**) è stata rimossa la griglia degli strumenti associati e sostituita con un banner esplicito **IN SVILUPPO · BLOCCATO** che informa che le funzioni specifiche del ruolo sono ancora in fase di realizzazione.
+- **Coerenza in Home e barra laterale**: le schede dei ruoli in sviluppo in Home e le relative voci nella sezione **RUOLI** mostrano l'indicatore di blocco (`In sviluppo · Bloccato`), mentre gli strumenti PDF generali restano sempre accessibili dalla sezione **STRUMENTI** e dalla Home.
+
+---
+
 ## [0.12.0-beta.7] - 2026-12-08
 ### Barra laterale a 2 sezioni (Ruoli / Strumenti) e nuovi ruoli d'ufficio
 - **Barra laterale riorganizzata in 2 blocchi distinti**: rimosse le vecchie sotto-sezioni (*Converti e proteggi* / *Dividi documenti*) e il pulsante ridondante *Tutti i ruoli*. Ora la barra presenta esclusivamente il badge **Funzione attiva** (quando sei in un ruolo) e due riquadri ben separati graficamente: **RUOLI** e **STRUMENTI**.

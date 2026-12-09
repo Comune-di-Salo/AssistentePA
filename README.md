@@ -1,16 +1,16 @@
 # PDF Suite Desktop
 
-Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'ufficio: assistenti per ruolo (**Trasparenza PA**, **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre**, **Manifestazioni** in anteprima Beta), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b** e divisione di moduli amministrativi e avvisi pagoPA.
+Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'ufficio: assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b** e divisione di moduli amministrativi e avvisi pagoPA.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) *(link diretto all'ultima versione stabile pubblicata)*.
-2. Scarica l'installer Windows più recente (a partire dalla versione `v0.11.0`, es. `pdf_suite_setup_v0.11.0.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.12.0`)*.
+2. Scarica l'installer Windows più recente (es. `pdf_suite_setup_v0.12.0.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **PDF Suite** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.7`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.7) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione, badge BETA, 5 ruoli d'ufficio, barra a 2 sezioni Ruoli/Strumenti, Trasparenza PA su richiesta e Rizzo PII)*.
+- **Ultima versione Beta (test):** [PDF Suite Beta `v0.12.0-beta.8`](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.12.0-beta.8) *(si installa affiancata alla versione stabile come `PDF Suite Beta`, con icona arancione e badge BETA; allineata alla stabile `v0.12.0` con banner di blocco per i ruoli ancora in sviluppo)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases).
 
 ## Aggiornamenti Automatici
@@ -21,23 +21,23 @@ Applicazione desktop per il Comune di Salò dedicata ai flussi documentali d'uff
 
 ### Pubblicare una nuova versione e test Beta (Manutentori)
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
-- **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.12.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.12.0-beta.1.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
+- **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.12.0-beta.8`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `pdf_suite_setup_beta_v0.12.0-beta.8.exe` che installa **`PDF Suite Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.12.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`pdf_suite_setup_v0.12.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
 
-## Novità Beta v0.12.0-beta.7 — Ruoli d'ufficio, barra a 2 sezioni (Ruoli / Strumenti), Trasparenza PA e Rizzo PII
+## Novità v0.12.0 (Stabile) e v0.12.0-beta.8 (Beta) — Ruoli d'ufficio, banner ruoli in sviluppo, barra a 2 sezioni, Trasparenza PA e Rizzo PII
 
-Disponibile sul canale **Beta (`dev`)** *(include l'analisi AI Trasparenza solo su richiesta, la barra laterale compatta divisa in **RUOLI** e **STRUMENTI** e i 5 ruoli d'ufficio)*:
+La versione **Stabile (`main`, `v0.12.0`)** è ora completamente allineata all'ultima **Beta (`dev`, `v0.12.0-beta.8`)**:
 
-- **Nuova architettura per ruoli dell'ufficio**: la schermata iniziale e la sezione **RUOLI** della barra laterale offrono 5 aree dedicate: **Trasparenza**, **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni**, affiancate dalla sezione **STRUMENTI** (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).
+- **Nuova architettura per ruoli dell'ufficio e barra laterale a 2 sezioni**: la schermata iniziale e la sezione **RUOLI** della barra laterale offrono il ruolo attivo **Trasparenza** accanto ai ruoli predisposti **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni**. Per tutti i ruoli su cui le funzioni specifiche non sono ancora implementate (tutti tranne **Trasparenza**), al posto degli strumenti associati compare un **banner «IN SVILUPPO · BLOCCATO»**. Gli strumenti PDF generali (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`) restano sempre disponibili nella sezione **STRUMENTI** della barra laterale e nella Home.
 - **Assistente Trasparenza PA integrato (`trasparenza-pa`)**:
-  - Caricando un documento PDF, il sistema esegue subito in locale la **verifica del formato PDF/A** (con conversione rapida in PDF/A-2b in un clic) e la **verifica privacy/anonimizzazione con Rizzo PII** (con apertura diretta in **Oscura dati** dei riquadri suggeriti).
-  - Include la base normativa `engine/prompts/normativa_trasparenza_pa.md` (consultabile, modificabile e ripristinabile dall'interfaccia) e una **chat AI guidata** sull'atto caricato.
-  - Per abilitare l'analisi normativa AI e la chat basta inserire la propria chiave API Gemini in **Impostazioni** (o nel pannello Trasparenza): la chiave resta salvata solo in locale sul PC (`%APPDATA%\PDF Suite Beta\config.json`), mai nella repository.
-- **Area Affidamenti diretti < 5k**: spazio operativo dedicato agli affidamenti sotto i 5.000 € (art. 50, c. 1, lett. b, D.Lgs. 36/2023) con promemoria del flusso documentale e tutti gli strumenti PDF nella barra laterale.
+  - Caricando un documento PDF, il sistema esegue subito in locale la **verifica del formato PDF/A** (con conversione rapida in PDF/A-2b in un clic) e la **verifica privacy/anonimizzazione con Rizzo PII** (con apertura diretta in **Oscura dati** dei riquadri suggeriti), senza chiamate AI automatiche.
+  - Include la base normativa `engine/prompts/normativa_trasparenza_pa.md` (consultabile, modificabile e ripristinabile dall'interfaccia), l'**analisi normativa AI manuale su richiesta** (*Avvia analisi AI*) e una **chat AI guidata** subito utilizzabile sul documento caricato (con invio singolo del documento per sessione).
+  - Per abilitare l'analisi normativa AI e la chat basta inserire la propria chiave API Gemini in **Impostazioni** (o nel pannello Trasparenza): la chiave resta salvata solo in locale sul PC (`%APPDATA%\PDF Suite\config.json` per la stabile, `%APPDATA%\PDF Suite Beta\config.json` per la beta), mai nella repository.
 - **Suggerimenti automatici `rizzo-pii` + OCR locale + modifica visiva manuale in «Oscura dati»**:
   - Rete **regex + checksum** sempre attiva offline (CF anche omocodico, IBAN compatto/a gruppi, P.IVA, Email/PEC, Telefono, Carta di credito, Targhe, Catasto, Documenti d'identità, Protocolli/DOCID, Importi, Date, URL, IP).
   - Supporto opzionale al modello neurale **Rizzo PII 0.3B (ONNX CPU, senza PyTorch)** e al motore **OCR locale (PaddleOCR PP-OCRv6 + PP-DocLayout ONNX)** per PDF scansionati, scaricabili con un clic da **Oscura dati → Modelli AI / OCR** o da **Impostazioni**.
   - Revisione visiva interattiva sull'anteprima PDF: barra filtri per tag, preset **Solo privacy PA**, clic sui badge `×`/`+` o modalità **Clicca tag on/off** per escludere/riattivare singoli oscuramenti, oltre al disegno, spostamento e ridimensionamento manuale dei riquadri.
+- **Auto-update Windows affidabile**: chiusura pulita del backend e dei processi Electron 64-bit da Inno Setup (`Get-CimInstance Win32_Process`), pulizia automatica di `_internal\web` ed `engine` prima dell'installazione e avanzamento visibile `/SILENT` con lancio diretto dell'installer.
 
 ## Novità v0.11.0 — Installer unico Windows, aggiornamenti automatici e doppio canale Stabile / Beta
 

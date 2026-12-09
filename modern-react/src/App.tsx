@@ -519,12 +519,12 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   renderRail() {
     const {activeRole, screen, mode, tool} = this.state;
-    const roleItems: Array<{id: OfficeRole; label: string; title: string; icon: string}> = [
+    const roleItems: Array<{id: OfficeRole; label: string; title: string; icon: string; locked?: boolean}> = [
       {id: "trasparenza", label: "Trasparenza", title: "Trasparenza", icon: "scale"},
-      {id: "affidamenti5k", label: "Affidamenti < 5k", title: "Affidamenti diretti < 5k", icon: "briefcase"},
-      {id: "spazi", label: "Gestione spazi", title: "Gestione spazi", icon: "building"},
-      {id: "palestre", label: "Gestione palestre", title: "Gestione palestre", icon: "activity"},
-      {id: "manifestazioni", label: "Manifestazioni", title: "Manifestazioni", icon: "calendar"},
+      {id: "affidamenti5k", label: "Affidamenti < 5k", title: "Affidamenti diretti < 5k", icon: "briefcase", locked: true},
+      {id: "spazi", label: "Gestione spazi", title: "Gestione spazi", icon: "building", locked: true},
+      {id: "palestre", label: "Gestione palestre", title: "Gestione palestre", icon: "activity", locked: true},
+      {id: "manifestazioni", label: "Manifestazioni", title: "Manifestazioni", icon: "calendar", locked: true},
     ];
     const inRoleScreen = screen === "role-trasparenza" || screen === "role-area";
     return (
@@ -542,11 +542,16 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             <button
               key={item.id}
               type="button"
-              className={activeRole === item.id && inRoleScreen ? "active" : activeRole === item.id ? "roleCurrent" : ""}
+              className={[
+                activeRole === item.id && inRoleScreen ? "active" : activeRole === item.id ? "roleCurrent" : "",
+                item.locked ? "roleLocked" : "",
+              ].filter(Boolean).join(" ")}
               title={item.title}
               onClick={() => this.enterRole(item.id)}
             >
-              <Icon name={item.icon} size={17}/><span>{item.label}</span>
+              <Icon name={item.icon} size={17}/>
+              <span>{item.label}</span>
+              {item.locked && <i className="railLockIcon" aria-hidden="true"><Icon name="lock" size={12}/></i>}
             </button>
           ))}
         </div>
@@ -592,42 +597,47 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         features: ["Base normativa .md", "Chat guidata AI", "Controllo PDF/A", "Rizzo PII + Strumenti PDF"],
         cls: "",
         icon: "scale",
+        locked: false,
       },
       {
         id: "affidamenti5k" as OfficeRole,
-        badge: "D.LGS. 36/2023 · SOTTO 5.000 €",
+        badge: "IN SVILUPPO · BLOCCATO",
         name: "Affidamenti diretti < 5k",
-        desc: "Gestione operativa degli affidamenti diretti sotto i 5.000 €, con gli strumenti PDF pronti a sinistra.",
-        features: ["Dividi moduli", "Oscura dati Rizzo PII", "PDF/A"],
-        cls: "affidamenti",
+        desc: "Area dedicata agli affidamenti diretti sotto i 5.000 €. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        features: [],
+        cls: "affidamenti locked",
         icon: "briefcase",
+        locked: true,
       },
       {
         id: "spazi" as OfficeRole,
-        badge: "PATRIMONIO E SALE",
+        badge: "IN SVILUPPO · BLOCCATO",
         name: "Gestione spazi",
-        desc: "Area operativa per concessioni e gestione documentale di sale civiche e spazi comunali.",
-        features: ["Oscura dati", "Converti PDF/A", "Dividi moduli"],
-        cls: "spazi",
+        desc: "Area dedicata a sale civiche e concessioni di spazi comunali. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        features: [],
+        cls: "spazi locked",
         icon: "building",
+        locked: true,
       },
       {
         id: "palestre" as OfficeRole,
-        badge: "IMPIANTI SPORTIVI",
+        badge: "IN SVILUPPO · BLOCCATO",
         name: "Gestione palestre",
-        desc: "Area operativa per pratiche, concessioni e documentazione relativa a palestre e impianti sportivi.",
-        features: ["Oscura dati", "Converti PDF/A", "Dividi moduli"],
-        cls: "palestre",
+        desc: "Area dedicata a palestre e impianti sportivi. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        features: [],
+        cls: "palestre locked",
         icon: "activity",
+        locked: true,
       },
       {
         id: "manifestazioni" as OfficeRole,
-        badge: "EVENTI E CULTURA",
+        badge: "IN SVILUPPO · BLOCCATO",
         name: "Manifestazioni",
-        desc: "Area operativa per patrocini, autorizzazioni e fascicoli documentali di eventi e manifestazioni.",
-        features: ["Oscura dati", "Converti PDF/A", "Dividi per pagine"],
-        cls: "manifestazioni",
+        desc: "Area dedicata a patrocini, autorizzazioni ed eventi. Le funzioni specifiche di questo ruolo sono in sviluppo e attualmente bloccate.",
+        features: [],
+        cls: "manifestazioni locked",
         icon: "calendar",
+        locked: true,
       },
     ];
     const tools = [
@@ -689,10 +699,16 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
                 </div>
                 <strong>{role.name}</strong>
                 <p>{role.desc}</p>
-                <div className="roleFeatureList">
-                  {role.features.map(f => <span key={f}>{f}</span>)}
-                </div>
-                <span className="roleOpenCta">Apri funzione <Icon name="right" size={16}/></span>
+                {role.features.length > 0 && (
+                  <div className="roleFeatureList">
+                    {role.features.map(f => <span key={f}>{f}</span>)}
+                  </div>
+                )}
+                {role.locked ? (
+                  <span className="roleOpenCta locked"><Icon name="lock" size={14}/> In sviluppo · Bloccato</span>
+                ) : (
+                  <span className="roleOpenCta">Apri funzione <Icon name="right" size={16}/></span>
+                )}
               </button>
             ))}
           </div>
@@ -1027,7 +1043,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <h1>Guida rapida</h1>
         <div className="secondaryCard">
           <h2>Ruoli dell'ufficio</h2>
-          <p>Dalla schermata iniziale scegli la funzione del tuo ufficio: <strong>Trasparenza</strong> oppure <strong>Affidamenti diretti &lt; 5k</strong>. Una volta entrato, a sinistra trovi sempre la barra con tutti gli strumenti PDF.</p>
+          <p>Dalla schermata iniziale o dalla sezione <strong>RUOLI</strong> a sinistra puoi aprire la funzione attiva <strong>Trasparenza</strong>. I ruoli <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong>, <strong>Gestione palestre</strong> e <strong>Manifestazioni</strong> sono attualmente in sviluppo e bloccati; gli strumenti PDF generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
           <h2>Assistente Trasparenza PA</h2>
           <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con la chiave API Gemini configurata in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
@@ -1059,9 +1075,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       return (
         <AffidamentiWorkspace
           role={activeRole}
-          onOpenTool={tool => this.openTool(tool)}
-          onOpenSplit={mode => this.switchMode(mode)}
           onBackHome={this.goHome}
+          onOpenTrasparenza={() => this.enterRole("trasparenza")}
         />
       );
     }

@@ -194,6 +194,23 @@
 .roleCard.manifestazioni .roleCardIcon{background:#6d47b8}
 .roleCard.manifestazioni .roleBadge{background:#f1ebfd;color:#5a37a0}
 .roleCard.manifestazioni .roleOpenCta{color:#5a37a0}
+.roleCard.locked{background:linear-gradient(155deg,#ffffff 0%,#fbfaf7 100%);border-color:#e5ded0;border-style:dashed}
+.roleCard.locked:hover{border-color:#d4a259;box-shadow:0 10px 22px #7a541512}
+.roleCard.locked .roleBadge{background:#fef3c7;color:#92400e;border:1px solid #f5d08a}
+.roleCard.locked .roleCardIcon{opacity:.82}
+.roleOpenCta.locked{color:#9a5813;margin-top:auto;padding-top:12px}
+
+.rail button.roleLocked{color:#7c8d87}
+.railLockIcon{margin-left:auto;display:inline-flex;align-items:center;color:#b47625;flex-shrink:0}
+
+.roleLockedBanner{display:flex;align-items:flex-start;gap:20px;padding:28px 30px;border-radius:20px;background:linear-gradient(145deg,#fffdf7 0%,#fff6e3 100%);border:1.5px solid #f2cf84;box-shadow:0 8px 26px #8c5a1210;margin-top:6px}
+.roleLockedIcon{width:58px;height:58px;border-radius:16px;background:#fef0cc;border:1px solid #f2cc78;color:#a15c10;display:grid;place-items:center;flex-shrink:0}
+.roleLockedBody{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.roleLockedPill{display:inline-flex;align-items:center;font-size:10px;font-weight:900;letter-spacing:1.1px;padding:5px 11px;border-radius:99px;background:#fde68a;color:#854d0e;border:1px solid #f5be4f;text-transform:uppercase}
+.roleLockedBody h2{font-size:24px;color:#3d2808;letter-spacing:-.6px;margin:2px 0 0}
+.roleLockedBody p{font-size:13.5px;line-height:1.65;color:#6e4b17;max-width:760px}
+.roleLockedHint{font-size:12.5px !important;color:#7f5d2b !important;background:#ffffffc7;border:1px solid #f0dcad;border-radius:12px;padding:11px 14px}
+.roleLockedActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
 
 @media(max-height:700px){
   .rail{padding:6px 8px !important;gap:5px !important}
@@ -205,8 +222,9 @@
   .rail{width:70px !important;flex-basis:70px !important;padding:8px 5px !important;gap:6px !important}
   .railGroup{padding:4px 3px}
   .rail button{min-height:36px !important;padding:3px !important}
+  .railLockIcon{display:none}
   .railRoleHeader{display:none}
   .roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
 }
 @media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid{grid-template-columns:1fr}.roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
-@media(max-width:720px){.roleWorkspace{padding:16px 12px}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}
+@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}
