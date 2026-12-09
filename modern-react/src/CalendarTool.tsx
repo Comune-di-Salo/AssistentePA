@@ -122,10 +122,58 @@ type EventDraft = {
   organizer: string;
   ancRequested: boolean;
   ancNotes: string;
+  ancNotified: boolean;
+  ancNotifiedAt: string;
   serviceNote: string;
   internalNotes: string;
   repeatWeeks: number;
 };
+
+const ANC_QUICK_TAGS = [
+  "Solo apertura",
+  "Solo chiusura",
+  "Apertura e chiusura sala",
+  "Presidio evento",
+];
+
+type OrganizerChoice = "" | "Comune" | "Fondazione" | "Altro";
+
+function parseOrganizerChoice(org: string): {mode: OrganizerChoice; other: string} {
+  const clean = (org || "").trim();
+  if (!clean) return {mode: "", other: ""};
+  if (clean.toLowerCase() === "comune") return {mode: "Comune", other: ""};
+  if (clean.toLowerCase() === "fondazione") return {mode: "Fondazione", other: ""};
+  return {mode: "Altro", other: clean};
+}
+
+function computeEventMissingFields(ev: Pick<CalendarEvent, "title" | "startDate" | "endDate" | "startTime" | "endTime" | "extended" | "schedule" | "space" | "category" | "nature" | "visibility" | "organizer" | "status" | "internalNotes">): string[] {
+  if (ev.status === "annullato") return [];
+  const missing: string[] = [];
+  if (!ev.title?.trim()) missing.push("Titolo evento");
+  if (!ev.startDate?.trim()) missing.push("Data inizio");
+  if (!ev.endDate?.trim()) missing.push("Data fine");
+  if (!ev.space?.trim()) missing.push("Spazio / Sala");
+
+  if (ev.status === "da_confermare") {
+    if (!ev.internalNotes?.trim()) missing.push("Note interne ufficio");
+    return missing;
+  }
+
+  const isHoliday = ev.category === "festivita";
+  if (ev.extended) {
+    const s = ev.schedule;
+    const hasSlot = Boolean(s?.weekday?.start || s?.saturday?.start || s?.holiday?.start);
+    if (!hasSlot) missing.push("Orari evento prolungato");
+  } else if (!isHoliday) {
+    if (!ev.startTime?.trim()) missing.push("Ora inizio");
+    if (!ev.endTime?.trim()) missing.push("Ora fine");
+  }
+  if (!ev.category) missing.push("Tipologia");
+  if (!ev.nature) missing.push("Inquadramento amministrativo");
+  if (!ev.visibility) missing.push("Visibilità");
+  if (!ev.organizer?.trim()) missing.push("Organizzatore");
+  return missing;
+}
 
 function emptySchedule(): CalendarExtendedSchedule {
   return {
@@ -526,6 +574,8 @@ function makeEmptyDraft(dateStr: string, spaces: CalendarSpace[]): EventDraft {
     organizer: "",
     ancRequested: false,
     ancNotes: "",
+    ancNotified: false,
+    ancNotifiedAt: "",
     serviceNote: "",
     internalNotes: "",
     repeatWeeks: 1,
@@ -608,7 +658,9 @@ export function CalendarTool({
   const [filterVisibility, setFilterVisibility] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
+  const [onlyIncomplete, setOnlyIncomplete] = React.useState(false);
   const [conflictsOpen, setConflictsOpen] = React.useState(false);
+  const [alertPanel, setAlertPanel] = React.useState<"" | "drafts" | "anc" | "incomplete">("");
   const [tagInput, setTagInput] = React.useState("");
 
   // Setup / Impostazioni
@@ -635,6 +687,9 @@ export function CalendarTool({
   const [spaceOtherText, setSpaceOtherText] = React.useState("");
   const [spaceOtherColor, setSpaceOtherColor] = React.useState("#94a3b8");
   const [spaceOtherSave, setSpaceOtherSave] = React.useState(true);
+  const [organizerMode, setOrganizerMode] = React.useState<OrganizerChoice>("");
+  const [organizerOtherText, setOrganizerOtherText] = React.useState("");
+  const [formValidationError, setFormValidationError] = React.useState("");
   const [dragEventId, setDragEventId] = React.useState<string | null>(null);
   const [dragOverDate, setDragOverDate] = React.useState<string>("");
 
@@ -869,12 +924,16 @@ export function CalendarTool({
     setSpaceOtherText("");
     setSpaceOtherColor("#94a3b8");
     setSpaceOtherSave(true);
+    setOrganizerMode("");
+    setOrganizerOtherText("");
+    setFormValidationError("");
     setTagInput("");
     setEventModalOpen(true);
   };
 
   const openEditEvent = (ev: CalendarEvent) => {
     const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
+    const parsedOrg = parseOrganizerChoice(ev.organizer || "");
     setEventDraft({
       id: ev.id,
       title: ev.title,
@@ -903,6 +962,8 @@ export function CalendarTool({
       organizer: ev.organizer,
       ancRequested: Boolean(ev.ancRequested || (ev.serviceNote && ev.serviceNote.toLowerCase().includes("anc"))),
       ancNotes: ev.ancNotes || (ev.serviceNote && ev.serviceNote.toUpperCase() !== "ANC" ? ev.serviceNote : ""),
+      ancNotified: Boolean(ev.ancNotified),
+      ancNotifiedAt: ev.ancNotifiedAt || "",
       serviceNote: ev.serviceNote,
       internalNotes: ev.internalNotes,
       repeatWeeks: 1,
@@ -911,6 +972,9 @@ export function CalendarTool({
     setSpaceOtherText(!knownSpace ? ev.space : "");
     setSpaceOtherColor(ev.spaceColor || "#94a3b8");
     setSpaceOtherSave(false);
+    setOrganizerMode(parsedOrg.mode);
+    setOrganizerOtherText(parsedOrg.other);
+    setFormValidationError("");
     setEventModalOpen(true);
   };
 
@@ -935,12 +999,12 @@ export function CalendarTool({
     if (spaceOtherMode) {
       const cleanOther = spaceOtherText.trim();
       if (!cleanOther) {
-        setError("Hai scelto «Altro»: specifica il nome dello spazio.");
+        setFormValidationError("Hai scelto «Altro» per lo spazio: specifica il nome dello spazio.");
         return;
       }
       const dup = findDuplicateSpace(cleanOther, calState.spaces);
       if (dup) {
-        setError(`Lo spazio «${cleanOther}» esiste già nell'elenco come «${dup.name}». Seleziona quello esistente.`);
+        setFormValidationError(`Lo spazio «${cleanOther}» esiste già nell'elenco come «${dup.name}». Seleziona quello esistente.`);
         return;
       }
       finalSpace = cleanOther;
@@ -954,17 +1018,44 @@ export function CalendarTool({
       }
     }
 
+    const finalOrganizer =
+      organizerMode === "Comune"
+        ? "Comune"
+        : organizerMode === "Fondazione"
+          ? "Fondazione"
+          : organizerMode === "Altro"
+            ? organizerOtherText.trim()
+            : "";
+
+    if (organizerMode === "Altro" && !finalOrganizer && eventDraft.status === "confermato") {
+      setFormValidationError("Hai scelto «Altro» come organizzatore: specifica chi organizza l'evento.");
+      return;
+    }
+
+    const finalEndDate = eventDraft.endDate && eventDraft.endDate >= eventDraft.startDate ? eventDraft.endDate : eventDraft.startDate;
+    const candidateEvent = {
+      ...eventDraft,
+      space: finalSpace,
+      spaceColor: finalSpaceColor,
+      organizer: finalOrganizer,
+      endDate: finalEndDate,
+    };
+
+    const missing = computeEventMissingFields(candidateEvent);
+    if (missing.length > 0) {
+      const stLbl = (STATUS_LABELS[eventDraft.status] || eventDraft.status).toLowerCase();
+      setFormValidationError(`Compila i campi obbligatori per un evento ${stLbl}: ${missing.join(", ")}.`);
+      return;
+    }
+
+    setFormValidationError("");
     setBusy(true);
     setError("");
     try {
       const payload: any = {
-        event: {
-          ...eventDraft,
-          space: finalSpace,
-          spaceColor: finalSpaceColor,
-          endDate: eventDraft.endDate && eventDraft.endDate >= eventDraft.startDate ? eventDraft.endDate : eventDraft.startDate,
-        },
+        event: candidateEvent,
         repeatWeeks: eventDraft.id ? 1 : Math.max(1, Number(eventDraft.repeatWeeks) || 1),
+        validateRequired: true,
       };
       if (newSpacePayload) payload.newSpace = newSpacePayload;
       const res = await apiJson("/api/calendar/events", {
@@ -983,6 +1074,29 @@ export function CalendarTool({
             ? `Creati ${savedCount} eventi ricorrenti «${eventDraft.title}».`
             : `Evento «${eventDraft.title}» aggiunto al calendario.`)
         + summarizeExport(res.exportResult)
+      );
+    } catch (err: any) {
+      setFormValidationError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMarkAncNotified = async (eventId: string, label: string, notified = true) => {
+    if (!eventId || !calState?.writable) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/events/anc-notified", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: eventId, notified}),
+      });
+      setCalState(res.state);
+      setNotice(
+        notified
+          ? `Richiesta ANC per «${label}» segnata come notificata.`
+          : `Richiesta ANC per «${label}» rimessa tra quelle da notificare.`
       );
     } catch (err: any) {
       setError(err?.message || String(err));
@@ -1204,6 +1318,24 @@ export function CalendarTool({
     setCursorMonth(t.getMonth());
   };
 
+  const draftEvents = React.useMemo(() => {
+    return (calState?.events || []).filter(ev => ev.status === "da_confermare");
+  }, [calState?.events]);
+
+  const pendingAncEvents = React.useMemo(() => {
+    return (calState?.events || []).filter(ev => ev.status !== "annullato" && ev.ancRequested && !ev.ancNotified);
+  }, [calState?.events]);
+
+  const incompleteEvents = React.useMemo(() => {
+    return (calState?.events || [])
+      .filter(ev => ev.status !== "annullato")
+      .map(ev => ({
+        event: ev,
+        missing: Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev),
+      }))
+      .filter(item => item.missing.length > 0);
+  }, [calState?.events]);
+
   const filteredEvents = React.useMemo(() => {
     const all = calState?.events || [];
     const q = search.trim().toLocaleLowerCase("it");
@@ -1214,13 +1346,17 @@ export function CalendarTool({
       if (filterVisibility && (ev.visibility || "pubblico") !== filterVisibility) return false;
       if (filterStatus && ev.status !== filterStatus) return false;
       if (onlyAnc && !ev.ancRequested && !ev.serviceNote.trim()) return false;
+      if (onlyIncomplete) {
+        const miss = Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev);
+        if (miss.length === 0) return false;
+      }
       if (q) {
         const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.backupSpace} ${ev.organizer} ${ev.ancNotes || ""} ${ev.serviceNote} ${(ev.tags || []).join(" ")} ${ev.internalNotes}`.toLocaleLowerCase("it");
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [calState?.events, filterCategory, filterNature, filterSpace, filterStatus, filterVisibility, onlyAnc, search]);
+  }, [calState?.events, filterCategory, filterNature, filterSpace, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
@@ -1402,7 +1538,14 @@ export function CalendarTool({
           <td className="colAnc">
             {hasAnc && (
               <div className="calAncCell">
-                <span className="calAncTag">ANC</span>
+                <div className="calAncTopRow">
+                  <span className="calAncTag">ANC</span>
+                  {ev.ancRequested && (
+                    ev.ancNotified
+                      ? <span className="calAncNotifOk" title={ev.ancNotifiedAt ? `Notificato il ${formatDateTimeIt(ev.ancNotifiedAt)}` : "Notificato ad ANC"}>✓ Notificato</span>
+                      : <span className="calAncNotifWait">Da notificare</span>
+                  )}
+                </div>
                 {ancDetail && <div className="calTableAnc">{ancDetail}</div>}
               </div>
             )}
@@ -1410,6 +1553,14 @@ export function CalendarTool({
           <td className="colNotes">
             <div className="calNotesCell">
               {isDraft && <span className="calDraftBadge">DA CONFERMARE</span>}
+              {((Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev)).length > 0) && (
+                <span
+                  className="calIncompleteBadge"
+                  title={`Dati mancanti: ${(Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev)).join(", ")}`}
+                >
+                  ⚠ Dati mancanti
+                </span>
+              )}
               {extraNote && <div className="calNoteBody">{extraNote}</div>}
             </div>
           </td>
@@ -1619,6 +1770,117 @@ export function CalendarTool({
             </div>
           </section>
 
+          {(draftEvents.length > 0 || pendingAncEvents.length > 0 || incompleteEvents.length > 0) && (
+            <section className="calAlertsWrap" aria-label="Avvertimenti e promemoria calendario">
+              <div className="calAlertsRow">
+                {draftEvents.length > 0 && (
+                  <button
+                    type="button"
+                    className={`calAlertPill draft ${alertPanel === "drafts" ? "open" : ""}`}
+                    onClick={() => setAlertPanel(p => p === "drafts" ? "" : "drafts")}
+                  >
+                    <span>⏳ <strong>{draftEvents.length}</strong> {draftEvents.length === 1 ? "evento da confermare" : "eventi da confermare"}</span>
+                    <small>{alertPanel === "drafts" ? "▲" : "▼"}</small>
+                  </button>
+                )}
+                {pendingAncEvents.length > 0 && (
+                  <button
+                    type="button"
+                    className={`calAlertPill anc ${alertPanel === "anc" ? "open" : ""}`}
+                    onClick={() => setAlertPanel(p => p === "anc" ? "" : "anc")}
+                  >
+                    <span>📣 <strong>{pendingAncEvents.length}</strong> {pendingAncEvents.length === 1 ? "evento ANC da notificare" : "eventi ANC da notificare"}</span>
+                    <small>{alertPanel === "anc" ? "▲" : "▼"}</small>
+                  </button>
+                )}
+                {incompleteEvents.length > 0 && (
+                  <button
+                    type="button"
+                    className={`calAlertPill incomplete ${alertPanel === "incomplete" ? "open" : ""}`}
+                    onClick={() => setAlertPanel(p => p === "incomplete" ? "" : "incomplete")}
+                  >
+                    <span>⚠ <strong>{incompleteEvents.length}</strong> {incompleteEvents.length === 1 ? "evento con dati mancanti" : "eventi con dati mancanti"}</span>
+                    <small>{alertPanel === "incomplete" ? "▲" : "▼"}</small>
+                  </button>
+                )}
+              </div>
+
+              {alertPanel === "drafts" && draftEvents.length > 0 && (
+                <div className="calAlertDrawer">
+                  <div className="calAlertDrawerTitle">Eventi ancora da confermare ({draftEvents.length})</div>
+                  <ul className="calAlertList">
+                    {draftEvents.map(ev => (
+                      <li key={ev.id}>
+                        <div className="calAlertItemMain">
+                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
+                          <strong>{ev.title}</strong>
+                          {ev.space && <span className="calAlertSub">· {ev.space}</span>}
+                          {ev.internalNotes && <span className="calAlertNote">({ev.internalNotes})</span>}
+                        </div>
+                        <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
+                          Apri / Conferma
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {alertPanel === "anc" && pendingAncEvents.length > 0 && (
+                <div className="calAlertDrawer">
+                  <div className="calAlertDrawerTitle">Richieste ANC ancora da notificare ({pendingAncEvents.length})</div>
+                  <ul className="calAlertList">
+                    {pendingAncEvents.map(ev => (
+                      <li key={ev.id}>
+                        <div className="calAlertItemMain">
+                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
+                          <strong>{ev.title}</strong>
+                          {ev.space && <span className="calAlertSub">· {ev.space}</span>}
+                          {ev.ancNotes && <span className="calAlertAncNote">ANC: {ev.ancNotes}</span>}
+                        </div>
+                        <div className="calConflictRowBtns">
+                          {writable && (
+                            <button
+                              type="button"
+                              className="btn primary small"
+                              disabled={busy}
+                              onClick={() => handleMarkAncNotified(ev.id, ev.title, true)}
+                            >
+                              ✓ Notificato ad ANC
+                            </button>
+                          )}
+                          <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
+                            Apri
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {alertPanel === "incomplete" && incompleteEvents.length > 0 && (
+                <div className="calAlertDrawer">
+                  <div className="calAlertDrawerTitle">Eventi con campi obbligatori mancanti ({incompleteEvents.length})</div>
+                  <ul className="calAlertList">
+                    {incompleteEvents.map(({event: ev, missing}) => (
+                      <li key={ev.id}>
+                        <div className="calAlertItemMain">
+                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
+                          <strong>{ev.title}</strong>
+                          <span className="calAlertMissing">Manca: {missing.join(", ")}</span>
+                        </div>
+                        <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
+                          Completa
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
           {(calState.conflicts.length > 0 || (calState.duplicateCount || 0) > 0) && (
             <section className="calConflictBar" role="status">
               <div className="calConflictHead">
@@ -1758,6 +2020,10 @@ export function CalendarTool({
               <label className="calAncCheck">
                 <input type="checkbox" checked={onlyAnc} onChange={e => setOnlyAnc(e.target.checked)}/>
                 <span>Solo ANC</span>
+              </label>
+              <label className="calAncCheck">
+                <input type="checkbox" checked={onlyIncomplete} onChange={e => setOnlyIncomplete(e.target.checked)}/>
+                <span>Dati mancanti</span>
               </label>
             </div>
           </section>
@@ -2071,7 +2337,40 @@ export function CalendarTool({
               <button type="button" className="squareBtn" onClick={() => setEventModalOpen(false)}>✕</button>
             </div>
 
-            <form className="calFormGrid" onSubmit={handleSaveEvent}>
+            <form className="calFormGrid" onSubmit={handleSaveEvent} noValidate>
+              <div className={`calReqInfoBanner full ${eventDraft.status === "da_confermare" ? "draft" : ""}`}>
+                {eventDraft.status === "da_confermare" ? (
+                  <span>
+                    <strong>Stato Da confermare:</strong> sono obbligatori solo <strong>Titolo</strong>, <strong>Date</strong>,{" "}
+                    <strong>Spazio / Sala</strong> e <strong>Note interne ufficio</strong>.
+                  </span>
+                ) : eventDraft.status === "annullato" ? (
+                  <span><strong>Stato Annullato:</strong> l'evento non comparirà negli export né nei conflitti.</span>
+                ) : (
+                  <span>
+                    <strong>Stato Confermato:</strong> compila tutti i campi contrassegnati con <strong>*</strong> (Titolo, Date, Orari, Spazio, Tipologia, Inquadramento, Visibilità, Organizzatore).
+                  </span>
+                )}
+              </div>
+
+              {formValidationError && (
+                <div className="calBanner error full" role="alert">
+                  <span>{formValidationError}</span>
+                  {eventDraft.status === "confermato" && writable && (
+                    <button
+                      type="button"
+                      className="btn light small"
+                      onClick={() => {
+                        setEventDraft(p => ({...p, status: "da_confermare"}));
+                        setFormValidationError("");
+                      }}
+                    >
+                      Passa a «Da confermare»
+                    </button>
+                  )}
+                </div>
+              )}
+
               <label className="calField full">
                 <span>Titolo evento *</span>
                 <input
@@ -2097,9 +2396,10 @@ export function CalendarTool({
                 />
               </label>
               <label className="calField">
-                <span>Data fine (multi-giorno)</span>
+                <span>Data fine *</span>
                 <input
                   type="date"
+                  required
                   disabled={!writable}
                   min={eventDraft.startDate}
                   value={eventDraft.endDate}
@@ -2199,18 +2499,20 @@ export function CalendarTool({
               ) : (
                 <>
                   <label className="calField">
-                    <span>Ora inizio</span>
+                    <span>Ora inizio {eventDraft.status === "confermato" && eventDraft.category !== "festivita" ? "*" : ""}</span>
                     <input
                       type="time"
+                      aria-label="Ora inizio"
                       disabled={!writable}
                       value={eventDraft.startTime}
                       onChange={e => setEventDraft(p => ({...p, startTime: e.target.value}))}
                     />
                   </label>
                   <label className="calField">
-                    <span>Ora fine</span>
+                    <span>Ora fine {eventDraft.status === "confermato" && eventDraft.category !== "festivita" ? "*" : ""}</span>
                     <input
                       type="time"
+                      aria-label="Ora fine"
                       disabled={!writable}
                       value={eventDraft.endTime}
                       onChange={e => setEventDraft(p => ({...p, endTime: e.target.value}))}
@@ -2220,7 +2522,7 @@ export function CalendarTool({
               )}
 
               <div className="calField">
-                <span>Spazio / Sala (scrivi per cercare o scegli Altro)</span>
+                <span>Spazio / Sala {eventDraft.status !== "annullato" ? "*" : ""} (scrivi o scegli Altro)</span>
                 <SpaceCombobox
                   spaces={calState?.spaces || []}
                   value={eventDraft.space}
@@ -2254,7 +2556,7 @@ export function CalendarTool({
               </div>
 
               <label className="calField">
-                <span>Tipologia (cos'è)</span>
+                <span>Tipologia {eventDraft.status === "confermato" ? "*" : ""} (cos'è)</span>
                 <select
                   disabled={!writable}
                   value={eventDraft.category}
@@ -2275,7 +2577,7 @@ export function CalendarTool({
                 </select>
               </label>
               <label className="calField">
-                <span>Inquadramento amministrativo (chi promuove)</span>
+                <span>Inquadramento amministrativo {eventDraft.status === "confermato" ? "*" : ""}</span>
                 <select
                   disabled={!writable}
                   value={eventDraft.nature}
@@ -2296,7 +2598,7 @@ export function CalendarTool({
               </label>
 
               <div className="calField">
-                <span>Visibilità (PDF pubblico vs uso interno)</span>
+                <span>Visibilità {eventDraft.status === "confermato" ? "*" : ""} (PDF pubblico vs uso interno)</span>
                 <div className="calVisToggle" role="group" aria-label="Visibilità evento">
                   <button
                     type="button"
@@ -2351,15 +2653,44 @@ export function CalendarTool({
                 />
               </label>
 
-              <label className="calField full">
-                <span>Organizzatore / Associazione / Ente</span>
-                <input
-                  disabled={!writable}
-                  value={eventDraft.organizer}
-                  onChange={e => setEventDraft(p => ({...p, organizer: e.target.value}))}
-                  placeholder="Es. Comitato Centro Sociale / CPS / Stefylandia / Banda di Salò"
-                />
-              </label>
+              <div className="calField full">
+                <span>Organizzatore {eventDraft.status === "confermato" ? "*" : ""}</span>
+                <div className="calOrganizerRow">
+                  <select
+                    aria-label="Organizzatore evento"
+                    disabled={!writable}
+                    value={organizerMode}
+                    onChange={e => {
+                      const val = e.target.value as OrganizerChoice;
+                      setOrganizerMode(val);
+                      if (val === "Comune" || val === "Fondazione") {
+                        setEventDraft(p => ({...p, organizer: val}));
+                      } else if (val === "") {
+                        setEventDraft(p => ({...p, organizer: ""}));
+                      } else {
+                        setEventDraft(p => ({...p, organizer: organizerOtherText}));
+                      }
+                    }}
+                  >
+                    <option value="">Seleziona organizzatore…</option>
+                    <option value="Comune">Comune</option>
+                    <option value="Fondazione">Fondazione</option>
+                    <option value="Altro">Altro (specifica)</option>
+                  </select>
+                  {organizerMode === "Altro" && (
+                    <input
+                      aria-label="Specifica altro organizzatore"
+                      disabled={!writable}
+                      value={organizerOtherText}
+                      onChange={e => {
+                        setOrganizerOtherText(e.target.value);
+                        setEventDraft(p => ({...p, organizer: e.target.value}));
+                      }}
+                      placeholder="Specifica associazione, ente o privato (es. Comitato Centro Sociale, CPS, Banda di Salò)…"
+                    />
+                  )}
+                </div>
+              </div>
 
               <div className="calField full">
                 <span>Tag opzionali (es. Sport, Cultura, rassegne, gruppi)</span>
@@ -2456,15 +2787,37 @@ export function CalendarTool({
                       value={eventDraft.ancNotes}
                       aria-label="Note per ANC"
                       onChange={e => setEventDraft(p => ({...p, ancNotes: e.target.value}))}
-                      placeholder="Es. Apertura sala ore 17:30 · Presidio uscita · APERTURA ANC DA COMUNICARE"
+                      placeholder="Es. Solo apertura ore 17:30 · Presidio uscita"
                     />
                     {writable && (
                       <div className="calQuickChips">
-                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "Apertura e chiusura sala"}))}>Apertura e chiusura sala</button>
-                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "APERTURA ANC DA COMUNICARE"}))}>APERTURA ANC DA COMUNICARE</button>
-                        <button type="button" onClick={() => setEventDraft(p => ({...p, ancNotes: "Presidio evento"}))}>Presidio evento</button>
+                        {ANC_QUICK_TAGS.map(chip => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => setEventDraft(p => ({...p, ancNotes: chip}))}
+                          >
+                            {chip}
+                          </button>
+                        ))}
                       </div>
                     )}
+                    <label className="calAncCheck calAncNotifCheck">
+                      <input
+                        type="checkbox"
+                        disabled={!writable}
+                        checked={eventDraft.ancNotified}
+                        onChange={e => setEventDraft(p => ({
+                          ...p,
+                          ancNotified: e.target.checked,
+                          ancNotifiedAt: e.target.checked ? (p.ancNotifiedAt || new Date().toISOString().slice(0, 19)) : "",
+                        }))}
+                      />
+                      <span>
+                        Già notificato ad ANC
+                        {eventDraft.ancNotified && eventDraft.ancNotifiedAt ? ` (${formatDateTimeIt(eventDraft.ancNotifiedAt)})` : ""}
+                      </span>
+                    </label>
                   </div>
                 )}
               </div>
@@ -2481,12 +2834,15 @@ export function CalendarTool({
               </label>
 
               <label className="calField full">
-                <span>Note interne ufficio (escluse dal PDF pubblico)</span>
+                <span>
+                  Note interne ufficio {eventDraft.status === "da_confermare" ? "*" : ""} (escluse dal PDF pubblico)
+                </span>
                 <input
+                  aria-label="Note interne ufficio"
                   disabled={!writable}
                   value={eventDraft.internalNotes}
                   onChange={e => setEventDraft(p => ({...p, internalNotes: e.target.value}))}
-                  placeholder="Note riservate per gli uffici"
+                  placeholder={eventDraft.status === "da_confermare" ? "Obbligatorio per bozze: indica cosa manca o chi deve confermare" : "Note riservate per gli uffici"}
                 />
               </label>
 

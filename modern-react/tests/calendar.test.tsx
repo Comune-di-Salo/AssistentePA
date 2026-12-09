@@ -228,6 +228,11 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(screen.getByText(/esiste già nell'elenco come/i)).not.toBeNull();
     fireEvent.click(screen.getByRole("button", {name: /Usa «Sala Provveditori»/i}));
 
+    // Compila ora inizio, ora fine e organizzatore obbligatori per stato Confermato
+    fireEvent.change(screen.getByLabelText("Ora inizio"), {target: {value: "10:00"}});
+    fireEvent.change(screen.getByLabelText("Ora fine"), {target: {value: "11:30"}});
+    fireEvent.change(screen.getByLabelText("Organizzatore evento"), {target: {value: "Comune"}});
+
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByText(/aggiunto al calendario/i)).not.toBeNull());
 
@@ -317,9 +322,15 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.change(screen.getByLabelText("Orario fine Lun-Ven"), {target: {value: "19:00"}});
     fireEvent.change(screen.getByLabelText("Orario inizio Sabato"), {target: {value: "10:00"}});
     fireEvent.change(screen.getByLabelText("Orario fine Sabato"), {target: {value: "20:00"}});
-    // Spunta Richiesta ANC -> compare campo Note per ANC
+    // Spunta Richiesta ANC -> compare campo Note per ANC e i 4 tag rapidi
     fireEvent.click(screen.getByLabelText(/Richiesta ANC/i));
+    expect(screen.getByRole("button", {name: "Solo apertura"})).not.toBeNull();
+    expect(screen.getByRole("button", {name: "Solo chiusura"})).not.toBeNull();
+    expect(screen.getByRole("button", {name: "Apertura e chiusura sala"})).not.toBeNull();
+    expect(screen.getByRole("button", {name: "Presidio evento"})).not.toBeNull();
     fireEvent.change(screen.getByLabelText("Note per ANC"), {target: {value: "Apertura pista ore 14:30"}});
+    // Seleziona Organizzatore = Fondazione
+    fireEvent.change(screen.getByLabelText("Organizzatore evento"), {target: {value: "Fondazione"}});
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
 
     await waitFor(() => expect(capturedPayload).not.toBeNull());
@@ -383,5 +394,107 @@ describe("strumento Calendario condiviso SharePoint", () => {
     const delAllBtn = await waitFor(() => screen.getByRole("button", {name: /Elimina tutti gli eventi \(BETA\)/i}));
     fireEvent.click(delAllBtn);
     await waitFor(() => expect(screen.getByText(/Calendario svuotato \(1 eventi rimossi\)/i)).not.toBeNull());
+  });
+
+  it("mostra barra Avvertimenti (da confermare, ANC da notificare 1 clic, dati mancanti) e valida campi obbligatori", async () => {
+    let ancNotified = false;
+    const makeState = () => ({
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+      dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+      events: [
+        {
+          id: "evt_draft",
+          title: "Spettacolo bozza",
+          description: "",
+          startDate: "2027-06-10",
+          endDate: "2027-06-10",
+          startTime: "",
+          endTime: "",
+          openingTime: "",
+          space: "Fossa Piazza Vittorio Emanuele II",
+          spaceColor: "#e2e8f0",
+          backupSpace: "",
+          category: "evento",
+          nature: "comunale",
+          visibility: "pubblico",
+          domain: "manifestazioni",
+          status: "da_confermare",
+          organizer: "",
+          ancRequested: false,
+          ancNotes: "",
+          ancNotified: false,
+          ancNotifiedAt: "",
+          missingFields: ["Note interne ufficio"],
+          serviceNote: "",
+          internalNotes: "",
+          updatedAt: "2026-12-09T16:00:00",
+        },
+        {
+          id: "evt_anc",
+          title: "Concerto estivo",
+          description: "",
+          startDate: "2027-06-15",
+          endDate: "2027-06-15",
+          startTime: "21:00",
+          endTime: "23:00",
+          openingTime: "",
+          space: "Fossa Piazza Vittorio Emanuele II",
+          spaceColor: "#e2e8f0",
+          backupSpace: "",
+          category: "evento",
+          nature: "comunale",
+          visibility: "pubblico",
+          domain: "manifestazioni",
+          status: "confermato",
+          organizer: "Comune",
+          ancRequested: true,
+          ancNotes: "Solo apertura",
+          ancNotified,
+          ancNotifiedAt: ancNotified ? "2026-12-09T17:15:00" : "",
+          missingFields: [],
+          serviceNote: "ANC — Solo apertura",
+          internalNotes: "",
+          updatedAt: "2026-12-09T16:00:00",
+        },
+      ],
+      spaces: [
+        ...SAMPLE_SPACES,
+        {id: "fossa_piazza_vittorio_emanuele", name: "Fossa Piazza Vittorio Emanuele II", color: "#e2e8f0", textColor: "#1e293b", domain: "manifestazioni", checkConflicts: false},
+      ],
+      meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/events/anc-notified" && opts?.method === "POST") {
+        ancNotified = true;
+        return {ok: true, json: async () => ({event: makeState().events[1], state: makeState()})};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByRole("button", {name: /1 evento da confermare/i})).not.toBeNull());
+    expect(screen.getByRole("button", {name: /1 evento ANC da notificare/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /1 evento con dati mancanti/i})).not.toBeNull();
+
+    // Segna ANC come notificato in 1 clic -> scompare l'avvertimento ANC
+    fireEvent.click(screen.getByRole("button", {name: /1 evento ANC da notificare/i}));
+    fireEvent.click(screen.getByRole("button", {name: /✓ Notificato ad ANC/i}));
+    await waitFor(() => expect(screen.queryByRole("button", {name: /evento ANC da notificare/i})).toBeNull());
+
+    // Verifica validazione obbligatoria + Organizzatore Altro
+    fireEvent.click(screen.getByRole("button", {name: "+ Nuovo evento"}));
+    fireEvent.change(screen.getByPlaceholderText(/Concerto di Natale/i), {target: {value: "Evento incompleto"}});
+    fireEvent.change(screen.getByLabelText("Organizzatore evento"), {target: {value: "Altro"}});
+    expect(screen.getByLabelText("Specifica altro organizzatore")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/specifica chi organizza|campi obbligatori/i));
   });
 });

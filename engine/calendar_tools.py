@@ -165,6 +165,7 @@ DEFAULT_SPACES: list[dict[str, Any]] = [
     {"id": "centro_sociale_locale_segreteria", "name": "Centro Sociale Locale adiacente alla segreteria", "color": "#a5f3fc", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "piazza_vittoria", "name": "Piazza Vittoria", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "piazza_emanuele", "name": "Piazza V. Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
+    {"id": "fossa_piazza_vittorio_emanuele", "name": "Fossa Piazza Vittorio Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "piazza_serenissima", "name": "Piazza Serenissima", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "duomo", "name": "Duomo", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "centro_lungolago", "name": "Centro storico / Lungolago", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
@@ -401,7 +402,7 @@ def find_duplicate_space(name: str, spaces: list[dict[str, Any]]) -> dict[str, A
 
 
 def _migrate_legacy_spaces(spaces: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """Sostituisce i vecchi spazi generici Biblioteca / Centro Sociale con le nuove sale dettagliate."""
+    """Sostituisce i vecchi spazi generici Biblioteca / Centro Sociale e aggiunge eventuali nuovi spazi di default."""
     ids = {s["id"] for s in spaces}
     changed = False
     out: list[dict[str, Any]] = []
@@ -414,6 +415,12 @@ def _migrate_legacy_spaces(spaces: list[dict[str, Any]]) -> tuple[list[dict[str,
             changed = True
         else:
             out.append(sp)
+    # Assicura che "Fossa Piazza Vittorio Emanuele II" sia presente nel catalogo
+    if not find_duplicate_space("Fossa Piazza Vittorio Emanuele II", out):
+        fossa_sp = next(s for s in DEFAULT_SPACES if s["id"] == "fossa_piazza_vittorio_emanuele")
+        insert_idx = next((i + 1 for i, s in enumerate(out) if s["id"] == "piazza_emanuele"), len(out))
+        out.insert(insert_idx, dict(fossa_sp))
+        changed = True
     return (out, changed)
 
 
@@ -791,8 +798,12 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
 
     if anc_requested:
         service_note = f"ANC — {anc_notes}" if anc_notes and "anc" not in anc_notes.lower() else (anc_notes or "ANC")
+        anc_notified = bool(raw.get("ancNotified", False))
+        anc_notified_at = str(raw.get("ancNotifiedAt") or "").strip()[:40] if anc_notified else ""
     else:
         anc_notes = ""
+        anc_notified = False
+        anc_notified_at = ""
         service_note = "" if "anc" in legacy_service.lower() else legacy_service
 
     space_name = str(raw.get("space") or "").strip()[:120]
@@ -854,10 +865,62 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         "organizer": normalize_calendar_text(str(raw.get("organizer") or ""), is_title=True)[:200],
         "ancRequested": anc_requested,
         "ancNotes": anc_notes,
+        "ancNotified": anc_notified,
+        "ancNotifiedAt": anc_notified_at,
         "serviceNote": service_note[:180],
         "internalNotes": str(raw.get("internalNotes") or "").strip()[:1000],
         "updatedAt": str(raw.get("updatedAt") or _now_iso()),
     }
+
+
+def get_missing_event_fields(ev: dict[str, Any]) -> list[str]:
+    """Restituisce l'elenco dei campi obbligatori mancanti in base allo stato (Confermato vs Da confermare)."""
+    status = str(ev.get("status") or "confermato").strip().lower()
+    if status == "annullato":
+        return []
+
+    missing: list[str] = []
+    if not str(ev.get("title") or "").strip():
+        missing.append("Titolo evento")
+    if not str(ev.get("startDate") or "").strip():
+        missing.append("Data inizio")
+    if not str(ev.get("endDate") or "").strip():
+        missing.append("Data fine")
+    if not str(ev.get("space") or "").strip():
+        missing.append("Spazio / Sala")
+
+    if status == "da_confermare":
+        if not str(ev.get("internalNotes") or "").strip():
+            missing.append("Note interne ufficio")
+        return missing
+
+    # Stato == "confermato": tutti i dati operativi obbligatori
+    is_extended = bool(ev.get("extended"))
+    is_holiday = ev.get("category") == "festivita"
+    if is_extended:
+        sched = ev.get("schedule") or {}
+        has_any_slot = any(
+            bool((sched.get(k) or {}).get("start"))
+            for k in ("weekday", "saturday", "holiday")
+        )
+        if not has_any_slot:
+            missing.append("Orari evento prolungato")
+    elif not is_holiday:
+        if not str(ev.get("startTime") or "").strip():
+            missing.append("Ora inizio")
+        if not str(ev.get("endTime") or "").strip():
+            missing.append("Ora fine")
+
+    if str(ev.get("category") or "").strip() not in VALID_CATEGORIES:
+        missing.append("Tipologia")
+    if str(ev.get("nature") or "").strip() not in VALID_NATURES:
+        missing.append("Inquadramento amministrativo")
+    if str(ev.get("visibility") or "").strip() not in VALID_VISIBILITIES:
+        missing.append("Visibilità")
+    if not str(ev.get("organizer") or "").strip():
+        missing.append("Organizzatore")
+
+    return missing
 
 
 def load_events(root: Path, spaces: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -871,19 +934,32 @@ def load_events(root: Path, spaces: list[dict[str, Any]] | None = None) -> list[
             continue
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            events.append(normalize_event(raw, sp))
+            ev = normalize_event(raw, sp)
+            ev["missingFields"] = get_missing_event_fields(ev)
+            events.append(ev)
         except Exception:
             continue
     events.sort(key=lambda e: (e["startDate"], e["startTime"] or "99:99", e["title"].lower()))
     return events
 
 
-def save_event(root: Path, raw_event: dict[str, Any], *, repeat_weeks: int = 1) -> list[dict[str, Any]]:
+def save_event(
+    root: Path,
+    raw_event: dict[str, Any],
+    *,
+    repeat_weeks: int = 1,
+    validate_required: bool = False,
+) -> list[dict[str, Any]]:
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     ensure_data_structure(root)
     spaces = load_spaces(root)
     base = normalize_event(raw_event, spaces)
+    if validate_required:
+        missing = get_missing_event_fields(base)
+        if missing:
+            st_lbl = STATUS_LABELS.get(base["status"], base["status"]).lower()
+            raise ValueError(f"Compila i campi obbligatori per un evento {st_lbl}: {', '.join(missing)}.")
     base["updatedAt"] = _now_iso()
 
     count = max(1, min(52, int(repeat_weeks or 1)))
@@ -900,10 +976,35 @@ def save_event(root: Path, raw_event: dict[str, Any], *, repeat_weeks: int = 1) 
             ev["endDate"] = (next_start + dt.timedelta(days=span_days)).isoformat()
         target = _events_dir(root) / f"{ev['id']}.json"
         _atomic_write_json(target, ev)
-        saved.append(ev)
+        ev_out = dict(ev)
+        ev_out["missingFields"] = get_missing_event_fields(ev_out)
+        saved.append(ev_out)
 
     _touch_meta(root, exported=False)
     return saved
+
+
+def mark_anc_notified(root: Path, event_id: str, *, notified: bool = True) -> dict[str, Any]:
+    """Segna un evento con richiesta ANC come già notificato (o da notificare) ad ANC."""
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    safe_id = str(event_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
+        raise ValueError("Identificativo evento non valido")
+    target = _events_dir(root) / f"{safe_id}.json"
+    if not target.is_file():
+        raise FileNotFoundError("Evento non trovato nella cartella calendario")
+    spaces = load_spaces(root)
+    ev = normalize_event(json.loads(target.read_text(encoding="utf-8")), spaces)
+    if not ev.get("ancRequested"):
+        raise ValueError("Questo evento non ha una richiesta ANC attiva.")
+    ev["ancNotified"] = bool(notified)
+    ev["ancNotifiedAt"] = _now_iso() if notified else ""
+    ev["updatedAt"] = _now_iso()
+    _atomic_write_json(target, ev)
+    _touch_meta(root, exported=False)
+    ev["missingFields"] = get_missing_event_fields(ev)
+    return ev
 
 
 def move_event(root: Path, event_id: str, new_start_date: str) -> dict[str, Any]:
@@ -2770,6 +2871,7 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"centro\s+sociale[^\n]*segreteria", re.I), "Centro Sociale Segreteria"),
     (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala CONFERENZE"),
     (re.compile(r"piazza\s+vittoria", re.I), "Piazza Vittoria"),
+    (re.compile(r"fossa\s+piazza\s+v(?:ittorio)?\.?\s*emanuele", re.I), "Fossa Piazza Vittorio Emanuele II"),
     (re.compile(r"piazza\s+v\.?\s*emanuele", re.I), "Piazza V. Emanuele II"),
     (re.compile(r"piazza\s+serenissima", re.I), "Piazza Serenissima"),
     (re.compile(r"\bduomo\b", re.I), "Duomo"),

@@ -310,6 +310,7 @@ def test_spaces_migration_custom_duplicate_guard_and_cleanup():
             assert "Centro Sociale Palestra" in names
             assert "Centro Sociale Segreteria" in names
             assert "Centro Sociale Locale adiacente alla segreteria" in names
+            assert "Fossa Piazza Vittorio Emanuele II" in names
             assert "Biblioteca" not in names
             assert "Centro Sociale" not in names
 
@@ -506,6 +507,65 @@ def test_text_normalization_classification_and_anc_exports():
                 ptxt = " ".join("\n".join(p.get_text() for p in pdoc).split())
                 assert "Presentazione libro in biblioteca" in ptxt
                 assert "Riunione condominiale" not in ptxt
+
+            # Test validazione obbligatoria Confermato vs Da confermare + missingFields + notifica ANC 1 clic
+            assert "Organizzatore" in calendar_tools.get_missing_event_fields(ev_anc)
+            assert "Ora fine" in calendar_tools.get_missing_event_fields(ev_anc)
+
+            try:
+                calendar_tools.save_event(
+                    root,
+                    {
+                        "title": "Evento confermato incompleto",
+                        "startDate": "2027-05-01",
+                        "endDate": "2027-05-01",
+                        "space": "Fossa Piazza Vittorio Emanuele II",
+                        "status": "confermato",
+                    },
+                    validate_required=True,
+                )
+                raise AssertionError("Atteso ValueError per campi obbligatori mancanti su evento confermato")
+            except ValueError as exc:
+                assert "Ora inizio" in str(exc) and "Organizzatore" in str(exc)
+
+            # Da confermare: obbligatori solo Titolo, Date, Spazio e Note interne ufficio
+            try:
+                calendar_tools.save_event(
+                    root,
+                    {
+                        "title": "Bozza senza note",
+                        "startDate": "2027-05-02",
+                        "endDate": "2027-05-02",
+                        "space": "Fossa Piazza Vittorio Emanuele II",
+                        "status": "da_confermare",
+                    },
+                    validate_required=True,
+                )
+                raise AssertionError("Atteso ValueError per Note interne ufficio mancanti su bozza")
+            except ValueError as exc:
+                assert "Note interne ufficio" in str(exc)
+
+            saved_draft = calendar_tools.save_event(
+                root,
+                {
+                    "title": "Bozza completa",
+                    "startDate": "2027-05-02",
+                    "endDate": "2027-05-02",
+                    "space": "Fossa Piazza Vittorio Emanuele II",
+                    "status": "da_confermare",
+                    "internalNotes": "In attesa conferma associazione",
+                },
+                validate_required=True,
+            )[0]
+            assert saved_draft["missingFields"] == []
+
+            # Notifica ANC in 1 clic
+            assert ev_anc["ancNotified"] is False
+            marked = calendar_tools.mark_anc_notified(root, ev_anc["id"], notified=True)
+            assert marked["ancNotified"] is True
+            assert marked["ancNotifiedAt"] != ""
+            reloaded_anc = next(e for e in calendar_tools.load_events(root) if e["id"] == ev_anc["id"])
+            assert reloaded_anc["ancNotified"] is True
 
     _with_isolated_env(_run)
 

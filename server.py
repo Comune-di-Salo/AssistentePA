@@ -617,7 +617,13 @@ class Handler(SimpleHTTPRequestHandler):
                     else:
                         event_payload["space"] = added["name"]
                         event_payload["spaceColor"] = added["color"]
-                saved = calendar_tools.save_event(root, event_payload, repeat_weeks=repeat_weeks)
+                validate_required = bool(data.get("validateRequired", False))
+                saved = calendar_tools.save_event(
+                    root,
+                    event_payload,
+                    repeat_weeks=repeat_weeks,
+                    validate_required=validate_required,
+                )
                 export_res = None
                 if cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg)
@@ -665,6 +671,20 @@ class Handler(SimpleHTTPRequestHandler):
                     export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"updatedCount": updated_count, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/anc-notified":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                updated = calendar_tools.mark_anc_notified(
+                    root,
+                    str(data.get("id") or ""),
+                    notified=bool(data.get("notified", True)),
+                )
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"event": updated, "state": state}))
                 return
             if path == "/api/calendar/events/move":
                 data = self.request_json()

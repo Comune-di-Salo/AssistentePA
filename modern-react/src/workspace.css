@@ -537,6 +537,34 @@
 .calTagAddRow{display:flex;gap:6px;margin-top:4px}
 .calTagAddRow input{flex:1;height:34px;padding:0 10px;font-size:12px}
 .calAncBox{background:#f0f5ff;border:1px solid #c7d7f8;border-radius:12px;padding:11px 13px;display:flex;flex-direction:column;gap:9px}
+.calAncNotifCheck{margin-top:6px;font-size:11.5px;color:#1e3a8a}
+.calAncTopRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.calAncNotifOk{font-size:10px;font-weight:800;padding:1px 6px;border-radius:99px;background:#dcfce7;color:#166534}
+.calAncNotifWait{font-size:10px;font-weight:800;padding:1px 6px;border-radius:99px;background:#fef3c7;color:#92400e}
+.calIncompleteBadge{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#ffedd5;color:#9a3412;border:1px solid #fdba74;display:inline-block}
+.calReqInfoBanner{background:#f0f7ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.4}
+.calReqInfoBanner.draft{background:#fffbeb;border-color:#fde68a;color:#92400e}
+.calOrganizerRow{display:flex;flex-direction:column;gap:7px}
+.calAlertsWrap{background:#fff;border:1px solid #d5e4dd;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:10px;box-shadow:0 3px 12px #153c3309}
+.calAlertsRow{display:flex;flex-wrap:wrap;gap:8px}
+.calAlertPill{display:inline-flex;align-items:center;gap:8px;border-radius:10px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;border:1px solid transparent;transition:transform .1s,box-shadow .1s}
+.calAlertPill:hover{transform:translateY(-1px);box-shadow:0 3px 8px #0f172a12}
+.calAlertPill.draft{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+.calAlertPill.draft.open{background:#fee2e2;border-color:#f87171}
+.calAlertPill.anc{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+.calAlertPill.anc.open{background:#dbeafe;border-color:#60a5fa}
+.calAlertPill.incomplete{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.calAlertPill.incomplete.open{background:#ffedd5;border-color:#fb923c}
+.calAlertDrawer{border-top:1px solid #e6efea;padding-top:9px;display:flex;flex-direction:column;gap:7px}
+.calAlertDrawerTitle{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.4px;color:#334155}
+.calAlertList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto}
+.calAlertList li{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f8fbfa;border:1px solid #e2ece7;border-radius:10px;padding:7px 10px;font-size:12.5px}
+.calAlertItemMain{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.calAlertDate{font-weight:800;color:#1e3a8a;background:#e0e7ff;padding:2px 6px;border-radius:6px;font-size:11.5px}
+.calAlertSub{color:#475569;font-size:12px}
+.calAlertNote{color:#991b1b;font-size:12px;font-style:italic}
+.calAlertAncNote{color:#1e3a8a;font-size:12px;font-weight:700}
+.calAlertMissing{color:#9a3412;font-size:12px;font-weight:700}
 @media(max-width:960px){.calSetupHints{grid-template-columns:1fr}.calFormGrid{grid-template-columns:1fr}.calScheduleRow{grid-template-columns:110px minmax(0,1fr) 14px minmax(0,1fr)}}
 .qrPreviewEmpty span{font-size:12px;line-height:1.55}
 .qrEncodedUrl{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#5c756c;background:#f4f8f6;border:1px solid #e1ebe6;border-radius:10px;padding:8px 11px;overflow:hidden}

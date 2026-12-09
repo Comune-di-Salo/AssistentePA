@@ -237,6 +237,9 @@ export type CalendarEvent = {
   organizer: string;
   ancRequested?: boolean;
   ancNotes?: string;
+  ancNotified?: boolean;
+  ancNotifiedAt?: string;
+  missingFields?: string[];
   serviceNote: string;
   internalNotes: string;
   updatedAt: string;

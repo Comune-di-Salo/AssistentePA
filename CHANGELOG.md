@@ -5,6 +5,23 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.5] - 2026-12-09
+### Calendario: Fossa Piazza Vittorio Emanuele II, campi obbligatori condizionali, Organizzatore rapido, tag ANC e barra Avvertimenti
+- **Nuovo luogo aggiunto automaticamente**: inserito **Fossa Piazza Vittorio Emanuele II** nel catalogo spazi (con aggiornamento automatico anche sulle cartelle SharePoint già configurate).
+- **Campi obbligatori condizionali (Confermato vs Da confermare)**:
+  - Per gli eventi **Confermati** sono obbligatori: **Titolo evento**, **Data inizio**, **Data fine**, **Ora inizio**, **Ora fine** *(o almeno una fascia oraria per gli eventi prolungati)*, **Spazio / Sala**, **Tipologia**, **Inquadramento amministrativo**, **Visibilità** e **Organizzatore**.
+  - Per gli eventi **Da confermare** sono obbligatori solo: **Titolo evento**, **Data inizio**, **Data fine**, **Spazio / Sala** e **Note interne ufficio**.
+  - **Importazione massiva senza blocchi**: gli eventi importati da PDF/DOCX che non hanno ancora tutti i dati vengono comunque caricati e segnalati automaticamente tra i **Dati mancanti** così puoi completarli con calma.
+- **Organizzatore con menu rapido**: menu a tendina con **Comune**, **Fondazione** e **Altro** (scegliendo *Altro* compare il campo dedicato per specificare l'ente o l'associazione).
+- **ANC – pulsanti rapidi aggiornati**: sotto *Note per ANC* sono disponibili i 4 tag rapidi **Solo apertura**, **Solo chiusura**, **Apertura e chiusura sala** e **Presidio evento**.
+- **Nuova barra Avvertimenti in cima al Calendario**:
+  - **Eventi ancora da confermare** (elenco apribile con accesso diretto alla scheda).
+  - **Richieste ANC da notificare** con pulsante **1 clic «✓ Notificato ad ANC»** (salvato su SharePoint per tutto il gruppo: una volta segnato come fatto non ricompare più).
+  - **Eventi con dati mancanti** (con dettaglio esatto dei campi da completare e filtro rapido nella barra superiore).
+- **Promemoria canale Stabile**: il pulsante **«Elimina tutti gli eventi (BETA)»** rimane esclusivamente sulla Beta e **non** va portato in Stabile (`main`).
+
+---
+
 ## [0.15.0-beta.4] - 2026-12-09
 ### Calendario: 5 file sempre aggiornati in SharePoint e nuova impaginazione orizzontale ad alta leggibilità
 - **Tutti e 5 i file sempre aggiornati nella cartella SharePoint**: ad ogni salvataggio o clic su **«↻ Aggiorna i 5 file SharePoint»** vengono generati e mantenuti sincronizzati nella cartella eventi tutti i 5 file scaricabili:
