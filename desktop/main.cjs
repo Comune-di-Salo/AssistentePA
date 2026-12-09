@@ -20,17 +20,20 @@ const token = randomBytes(32).toString('hex');
 const APP_VERSION = app.getVersion();
 const APP_CHANNEL = updater.getChannel(APP_VERSION);
 const APP_DISPLAY_NAME = updater.getDisplayName(APP_VERSION);
+const APP_USER_MODEL_ID =
+  APP_CHANNEL === 'beta' ? 'it.comunesalo.assistantepa.beta' : 'it.comunesalo.assistantepa';
 const WINDOW_TITLE =
   APP_CHANNEL === 'beta'
-    ? `PDF Suite [BETA] — v${APP_VERSION}`
-    : `PDF Suite — v${APP_VERSION}`;
+    ? `Assistente PA [BETA] — v${APP_VERSION}`
+    : `Assistente PA — v${APP_VERSION}`;
 
-// Separa profilo e single-instance lock tra Beta e Stabile così le due versioni
-// possono essere installate e tenute aperte contemporaneamente sullo stesso PC.
-if (APP_CHANNEL === 'beta') {
-  app.setName('PDF Suite Beta');
-  app.setPath('userData', path.join(app.getPath('appData'), 'PDF Suite Beta'));
+// Separa profilo, AppUserModelID taskbar e single-instance lock tra Beta e Stabile
+// così le due versioni possono essere installate, fissate sulla taskbar e tenute aperte insieme.
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
 }
+app.setName(APP_DISPLAY_NAME);
+app.setPath('userData', path.join(app.getPath('appData'), APP_DISPLAY_NAME));
 
 let updateState = {
   status: 'idle', // idle | checking | available | up-to-date | downloading | installing | error
@@ -325,11 +328,12 @@ function registerIpc() {
   ipcMain.handle('pdfsuite:open-external', async (_event, targetUrl) => {
     try {
       const parsed = new URL(String(targetUrl || ''));
-      if (
-        parsed.protocol === 'https:' &&
-        parsed.hostname === 'github.com' &&
-        parsed.pathname.startsWith('/Comune-di-Salo/PDF-Suite-Desktop')
-      ) {
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'github.com' &&
+      (parsed.pathname.startsWith('/Comune-di-Salo/AssistentePA') ||
+        parsed.pathname.startsWith('/Comune-di-Salo/PDF-Suite-Desktop'))
+    ) {
         await shell.openExternal(parsed.toString());
         return true;
       }
@@ -365,6 +369,7 @@ async function launch() {
       PDF_SUITE_NO_BROWSER: '1',
       PDF_SUITE_AUTH_TOKEN: token,
       PDF_SUITE_APP_VERSION: APP_VERSION,
+      ASSISTENTE_PA_APP_VERSION: APP_VERSION,
       ...(fs.existsSync(gsBin) ? { PDF_SUITE_GS_BIN: gsBin } : {}),
       ...(fs.existsSync(gsIcc) ? { PDF_SUITE_GS_ICC: gsIcc } : {}),
     },
@@ -372,7 +377,7 @@ async function launch() {
     stdio: 'ignore',
   });
   backend.on('error', (err) => {
-    if (!shuttingDown) dialog.showErrorBox('Errore PDF Suite', String(err));
+    if (!shuttingDown) dialog.showErrorBox('Errore Assistente PA', String(err));
   });
   backend.on('exit', () => {
     if (!shuttingDown) app.quit();
@@ -428,8 +433,8 @@ async function launch() {
   p{color:#677d73;font-size:14px;margin:6px 0}.track{background:#d8e9dd;border-radius:9px;height:5px;overflow:hidden;margin-top:24px}
   .bar{background:${accent};width:40%;height:100%;animation:move 1.4s ease-in-out infinite alternate}
   @keyframes move{from{transform:translateX(0)}to{transform:translateX(150%)}}
-  </style></head><body><main><div class="icon">▤</div><h1>${APP_DISPLAY_NAME}</h1>${badgeHtml}
-  <p>Preparazione del motore PDF locale…</p><div class="track"><div class="bar"></div></div>
+  </style></head><body><main><div class="icon"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5c2.2.8 5 .9 8 .5M2 14.5l2.5.4M22 8.5c-2.2.8-3.6.7-5 0-2-1.2-4.2-.8-6.2.8L7.5 11.8c-.7.7-.4 1.9.6 2 1 .1 2.2-.6 3.4-1.6l4 3.5c.8.7-.2 2-1.2 1.3l-1-.8c.7.9-.3 2.2-1.3 1.4l-.8-.7c.7.9-.3 2.2-1.4 1.3M22 14.5l-4.5.7"/></svg></div><h1>${APP_DISPLAY_NAME}</h1>${badgeHtml}
+  <p>Preparazione del motore locale…</p><div class="track"><div class="bar"></div></div>
   </main></body></html>`;
 
   await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
@@ -460,7 +465,7 @@ if (!app.requestSingleInstanceLock()) {
       return launch();
     })
     .catch((err) => {
-      dialog.showErrorBox('Avvio PDF Suite non riuscito', String(err.message || err));
+      dialog.showErrorBox('Avvio Assistente PA non riuscito', String(err.message || err));
       app.quit();
     });
 }

@@ -69,7 +69,7 @@ describe("conversione PDF/A in blocco", () => {
     expect(screen.getByText("2 PDF pronti")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", {name: "Converti 2 PDF e scarica ZIP"}));
-    await waitFor(() => expect(names).toEqual(["PDF_Suite_PDF-A-2b.zip"]));
+    await waitFor(() => expect(names).toEqual(["Assistente_PA_PDF-A-2b.zip"]));
     expect(calls).toEqual(["/api/upload", "/api/pdfa", "/api/upload", "/api/pdfa"]);
     const zip = await JSZip.loadAsync(await bytes(downloads[0]));
     expect(Object.keys(zip.files)).toEqual(["Primo_PDF-A-2b.pdf", "Secondo_PDF-A-2b.pdf"]);
@@ -101,7 +101,7 @@ describe("conversione PDF/A in blocco", () => {
     render(<PDFTools tool="pdfa" onBack={() => {}}/>);
     fireEvent.change(screen.getByLabelText("Carica uno o più PDF"), {target: {files: [pdfFile("Corrotto.pdf"), pdfFile("Valido.pdf")]}});
     fireEvent.click(screen.getByRole("button", {name: "Converti 2 PDF e scarica ZIP"}));
-    await waitFor(() => expect(names).toEqual(["PDF_Suite_PDF-A-2b.zip"]));
+    await waitFor(() => expect(names).toEqual(["Assistente_PA_PDF-A-2b.zip"]));
     const zip = await JSZip.loadAsync(await bytes(downloads[0]));
     expect(Object.keys(zip.files)).toEqual(["Valido_PDF-A-2b.pdf"]);
     expect(screen.getByText("PDF non leggibile")).not.toBeNull();

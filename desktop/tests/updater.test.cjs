@@ -16,12 +16,12 @@ test('parseVersion e compareVersions gestiscono beta e stable correttamente', ()
 
 test('selectSetupAsset sceglie solo l installer coerente col canale', () => {
   const assets = [
-    { name: 'pdf_suite_setup_v1.0.0.exe', browser_download_url: 'https://github.com/a/stable.exe', size: 100 },
-    { name: 'pdf_suite_setup_beta_v1.0.1-beta.1.exe', browser_download_url: 'https://github.com/a/beta.exe', size: 120 },
+    { name: 'assistente_pa_setup_v1.0.0.exe', browser_download_url: 'https://github.com/a/stable.exe', size: 100 },
+    { name: 'assistente_pa_setup_beta_v1.0.1-beta.1.exe', browser_download_url: 'https://github.com/a/beta.exe', size: 120 },
     { name: 'notes.txt', browser_download_url: 'https://github.com/a/notes.txt', size: 10 },
   ];
-  assert.equal(updater.selectSetupAsset(assets, 'beta')?.assetName, 'pdf_suite_setup_beta_v1.0.1-beta.1.exe');
-  assert.equal(updater.selectSetupAsset(assets, 'stable')?.assetName, 'pdf_suite_setup_v1.0.0.exe');
+  assert.equal(updater.selectSetupAsset(assets, 'beta')?.assetName, 'assistente_pa_setup_beta_v1.0.1-beta.1.exe');
+  assert.equal(updater.selectSetupAsset(assets, 'stable')?.assetName, 'assistente_pa_setup_v1.0.0.exe');
 });
 
 test('fetchLatestRelease in canale beta seleziona la pre-release più recente', async () => {
@@ -33,31 +33,31 @@ test('fetchLatestRelease in canale beta seleziona la pre-release più recente', 
         tag_name: 'v0.11.0-beta.1',
         draft: false,
         prerelease: true,
-        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.1.exe', browser_download_url: 'https://github.com/r/b1.exe' }],
+        assets: [{ name: 'assistente_pa_setup_beta_v0.14.0-beta.1.exe', browser_download_url: 'https://github.com/r/b1.exe' }],
       },
       {
-        tag_name: 'v0.11.0-beta.3',
+        tag_name: 'v0.14.0-beta.3',
         draft: false,
         prerelease: true,
-        html_url: 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v0.11.0-beta.3',
+        html_url: 'https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.0-beta.3',
         body: 'Novità beta 3',
-        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.3.exe', browser_download_url: 'https://github.com/r/b3.exe' }],
+        assets: [{ name: 'assistente_pa_setup_beta_v0.14.0-beta.3.exe', browser_download_url: 'https://github.com/r/b3.exe' }],
       },
       {
-        tag_name: 'v0.11.0-beta.2',
+        tag_name: 'v0.14.0-beta.2',
         draft: false,
         prerelease: true,
-        assets: [{ name: 'pdf_suite_setup_beta_v0.11.0-beta.2.exe', browser_download_url: 'https://github.com/r/b2.exe' }],
+        assets: [{ name: 'assistente_pa_setup_beta_v0.14.0-beta.2.exe', browser_download_url: 'https://github.com/r/b2.exe' }],
       },
     ],
   });
 
-  const rel = await updater.fetchLatestRelease('0.11.0-beta.1', { fetch: fakeFetch });
-  assert.equal(rel?.version, '0.11.0-beta.3');
-  assert.equal(rel?.assetName, 'pdf_suite_setup_beta_v0.11.0-beta.3.exe');
+  const rel = await updater.fetchLatestRelease('0.14.0-beta.1', { fetch: fakeFetch });
+  assert.equal(rel?.version, '0.14.0-beta.3');
+  assert.equal(rel?.assetName, 'assistente_pa_setup_beta_v0.14.0-beta.3.exe');
   assert.equal(rel?.channel, 'beta');
 
-  const upToDate = await updater.fetchLatestRelease('0.11.0-beta.3', { fetch: fakeFetch });
+  const upToDate = await updater.fetchLatestRelease('0.14.0-beta.3', { fetch: fakeFetch });
   assert.equal(upToDate, null);
 });
 
@@ -69,8 +69,8 @@ test('fetchLatestRelease in canale stable ignora le pre-release', async () => {
       tag_name: 'v1.1.0',
       draft: false,
       prerelease: false,
-      html_url: 'https://github.com/Comune-di-Salo/PDF-Suite-Desktop/releases/tag/v1.1.0',
-      assets: [{ name: 'pdf_suite_setup_v1.1.0.exe', browser_download_url: 'https://github.com/r/s11.exe' }],
+      html_url: 'https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v1.1.0',
+      assets: [{ name: 'assistente_pa_setup_v1.1.0.exe', browser_download_url: 'https://github.com/r/s11.exe' }],
     }),
   });
 
@@ -80,10 +80,10 @@ test('fetchLatestRelease in canale stable ignora le pre-release', async () => {
 });
 
 test('getInstallerArgs usa /SILENT con barra avanzamento, chiusura forzata e log', () => {
-  const args = updater.getInstallerArgs('C:\\Temp\\pdfsuite-update.log');
+  const args = updater.getInstallerArgs('C:\\Temp\\assistente-pa-update.log');
   assert.ok(args.includes('/SILENT'));
   assert.ok(!args.includes('/VERYSILENT'));
   assert.ok(args.includes('/CLOSEAPPLICATIONS'));
   assert.ok(args.includes('/FORCECLOSEAPPLICATIONS'));
-  assert.ok(args.includes('/LOG=C:\\Temp\\pdfsuite-update.log'));
+  assert.ok(args.includes('/LOG=C:\\Temp\\assistente-pa-update.log'));
 });

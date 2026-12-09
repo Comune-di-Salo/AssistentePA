@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const GITHUB_REPO = 'Comune-di-Salo/PDF-Suite-Desktop';
+const GITHUB_REPO = 'Comune-di-Salo/AssistentePA';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 const GITHUB_RELEASES_PAGE_URL = `${GITHUB_REPO_URL}/releases`;
 const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
@@ -53,7 +53,7 @@ function getChannel(version) {
 }
 
 function getDisplayName(version) {
-  return getChannel(version) === 'beta' ? 'PDF Suite Beta' : 'PDF Suite';
+  return getChannel(version) === 'beta' ? 'Assistente PA Beta' : 'Assistente PA';
 }
 
 function getReleasesUrl(version) {
@@ -97,7 +97,7 @@ async function fetchLatestRelease(currentVersion, options = {}) {
   const fetchImpl = options.fetch || globalThis.fetch;
   const headers = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': `PDFSuiteDesktop/${current.raw}`,
+    'User-Agent': `AssistentePA/${current.raw}`,
   };
 
   if (channel === 'beta') {
@@ -156,7 +156,7 @@ async function fetchLatestRelease(currentVersion, options = {}) {
 }
 
 function safeAssetFilename(assetName) {
-  const base = path.basename(String(assetName || 'pdf_suite_setup.exe'));
+  const base = path.basename(String(assetName || 'assistente_pa_setup.exe'));
   const clean = base.replace(/[^A-Za-z0-9._-]/g, '_');
   return clean.toLowerCase().endsWith('.exe') ? clean : `${clean}.exe`;
 }
@@ -172,7 +172,7 @@ async function downloadInstaller(downloadUrl, assetName, currentVersion, onProgr
 
   try {
     const resp = await fetch(downloadUrl, {
-      headers: { 'User-Agent': `PDFSuiteDesktop/${currentVersion}` },
+      headers: { 'User-Agent': `AssistentePA/${currentVersion}` },
       redirect: 'follow',
       signal: AbortSignal.timeout(180000),
     });
@@ -230,7 +230,7 @@ function getInstallerArgs(logPath) {
 }
 
 function launchSilentInstaller(installerPath) {
-  const logPath = path.join(os.tmpdir(), 'pdfsuite-update.log');
+  const logPath = path.join(os.tmpdir(), 'assistente-pa-update.log');
   const args = getInstallerArgs(logPath);
   // Lancio diretto dell'installer Inno Setup (senza wrapper PowerShell e con
   // windowsHide: false) così la barra /SILENT è visibile e il processo resta

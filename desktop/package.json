@@ -1,8 +1,8 @@
 {
-  "name": "pdf-suite-desktop",
-  "productName": "PDF Suite",
-  "version": "0.13.0",
-  "description": "PDF Suite: oscuramento definitivo, conversione PDF/A-2b e gestione locale dei documenti",
+  "name": "assistente-pa-desktop",
+  "productName": "Assistente PA",
+  "version": "0.14.0",
+  "description": "Assistente PA: flussi documentali d'ufficio, Trasparenza PA, Rizzo PII, PDF/A-2b e QR Code Generator",
   "author": "Comune di Salò",
   "private": true,
   "main": "main.cjs",
@@ -14,8 +14,8 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "it.pdfsuite.desktop",
-    "productName": "PDF Suite",
+    "appId": "it.comunesalo.assistantepa",
+    "productName": "Assistente PA",
     "asar": true,
     "directories": {
       "output": "../release",

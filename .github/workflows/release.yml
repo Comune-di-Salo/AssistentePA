@@ -76,9 +76,9 @@ jobs:
             $channel = if ($isBeta) { "beta" } else { "stable" }
           }
           $setupFile = if ($channel -eq "beta") {
-            "releases/pdf_suite_setup_beta_v$ver.exe"
+            "releases/assistente_pa_setup_beta_v$ver.exe"
           } else {
-            "releases/pdf_suite_setup_v$ver.exe"
+            "releases/assistente_pa_setup_v$ver.exe"
           }
 
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -175,7 +175,7 @@ jobs:
       - name: 6 - Configura icona e metadati del canale
         if: steps.version.outputs.should_release == 'true'
         env:
-          APP_NAME: PDF Suite
+          APP_NAME: Assistente PA
         run: |
           node desktop/set-app-name.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Configurazione desktop fallita' }
@@ -348,8 +348,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installazione Electron fallita' }
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Electron Builder ha restituito un errore' }
-          if (-not (Test-Path '../release/win-unpacked/PDF Suite.exe')) {
-            throw 'Eseguibile Electron win-unpacked non trovato'
+          $expectedExe = if ("${{ steps.version.outputs.channel }}" -eq "beta") {
+            '../release/win-unpacked/Assistente PA Beta.exe'
+          } else {
+            '../release/win-unpacked/Assistente PA.exe'
+          }
+          if (-not (Test-Path $expectedExe)) {
+            throw "Eseguibile Electron win-unpacked non trovato: $expectedExe"
           }
 
       - name: 14 - Compila unico installer Windows con Inno Setup
@@ -431,12 +436,12 @@ jobs:
             gh release edit $tag --notes-file $notesFile
           } elseif ($channel -eq "beta") {
             gh release create $tag $setupFile `
-              --title "PDF Suite Beta v$ver" `
+              --title "Assistente PA Beta v$ver" `
               --prerelease `
               --notes-file $notesFile
           } else {
             gh release create $tag $setupFile `
-              --title "PDF Suite v$ver" `
+              --title "Assistente PA v$ver" `
               --notes-file $notesFile
           }
 
@@ -444,7 +449,7 @@ jobs:
         if: steps.version.outputs.should_release == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: PDF-Suite-Windows-Setup
+          name: Assistente-PA-Windows-Setup
           path: ${{ steps.version.outputs.setup_file }}
           if-no-files-found: error
           retention-days: 30
