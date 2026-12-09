@@ -5,10 +5,26 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.14.2] - 2026-12-09
+### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
+- **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.
+- **Avviso esplicito prima della conferma**: aggiornati il testo nelle Impostazioni e la finestra di conferma di disinstallazione per indicare chiaramente che verranno rimossi anche chiavi API e modelli locali.
+
+---
+
 ## [0.14.2-beta.1] - 2026-12-09
 ### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
 - **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.
 - **Avviso esplicito prima della conferma**: aggiornati il testo nelle Impostazioni e la finestra di conferma di disinstallazione per indicare chiaramente che verranno rimossi anche chiavi API e modelli locali.
+
+---
+
+## [0.14.1] - 2026-12-09
+### Allineamento Stabile: download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
+- **Download modelli AI & OCR con stato live, fasi, OK e disinstallazione**: cliccando **Scarica modello AI** o **Scarica OCR locale**, il pulsante diventa `Downloading X%` con barra di avanzamento, elenco delle fasi in esecuzione (preparazione, scaricamento file/pesi, verifica integrità e runtime) e conferma finale **OK**. Una volta installati, entrambi i modelli restano sempre visibili in **Impostazioni** (e in **Oscura dati**) con badge **Installato**, link **Vedi repo** (Hugging Face) e pulsante **Disinstalla** con rilascio sicuro delle sessioni ONNX/OCR.
+- **Chiavi API agnostiche e multi-provider con fallback automatico**: in **Impostazioni** (e nel pannello Trasparenza) non ci sono più riferimenti rigidi a un singolo provider. È possibile aggiungere più chiavi API anche di provider diversi (Google Gemini incluse chiavi `AQ.` e `AIza`, Anthropic Claude, OpenAI, OpenRouter, Groq, xAI): il provider viene riconosciuto automaticamente dalla chiave (`Chiave API <Provider> (configurata: ...)`), l'ordine di fallback modelli viene impostato automaticamente dalla prima chiave inserita alle successive ed è sempre modificabile manualmente o riordinabile.
+- **Trasparenza sul motore AI in uso e spiegazioni discorsive sugli errori**: durante l'analisi normativa e la chat nei ruoli, l'interfaccia mostra in tempo reale quale AI/provider, quale modello e quale fase sta eseguendo (compresi eventuali passaggi al fallback successivo). Se nessun modello risponde dopo tutti i fallback, la chat e il pannello mostrano una spiegazione discorsiva chiara in italiano con il motivo per ciascun provider tentato.
+- **Rilevamento offline e blocco funzioni online con alert**: quando il PC non è connesso a internet, le funzioni che richiedono rete (Analisi AI, Chat AI, download modelli AI/OCR e controllo aggiornamenti) vengono automaticamente bloccate con alert espliciti, mentre tutti gli strumenti locali (PDF/A, Rizzo PII con modelli già installati, divisione PDF, QR Code) restano pienamente operativi.
 
 ---
 
@@ -21,6 +37,15 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.14.0] - 2026-12-09
+### Nuovo nome «Assistente PA», nuove icone stretta di mano e migrazione automatica da PDF Suite
+- **Nuovo nome applicazione e repository**: l'applicazione cambia nome in **Assistente PA** (`Assistente PA Beta` sul canale Beta), con repository GitHub `Comune-di-Salo/AssistentePA` e installer `assistente_pa_setup_v0.14.0.exe` / `assistente_pa_setup_beta_v<ver>.exe`.
+- **Nuove icone Stabile e Beta**: nuova icona con **due mani che si stringono**, mantenendo i due colori distinti (**verde petrolio** per Stabile, **arancione** per Beta), sia nell'icona Windows (`.ico`) sia nell'intestazione e splash screen dell'app.
+- **Aggiornamento trasparente senza convivenza dei due nomi**: durante l'aggiornamento da `PDF Suite`, l'installer disinstalla automaticamente la vecchia installazione prima di installare **Assistente PA**, mentre al primo avvio vengono migrati automaticamente chiave API Gemini, prompt `.md` personalizzati e modelli Rizzo PII/OCR da `%APPDATA%\PDF Suite` a `%APPDATA%\Assistente PA`.
+- **Taskbar Windows 11 separata per Stabile e Beta**: eseguibili e `AppUserModelID` distinti (`Assistente PA.exe` / `Assistente PA Beta.exe`) così entrambe le versioni possono essere fissate e gestite separatamente sulla barra delle applicazioni.
+
+---
+
 ## [0.14.0-beta.1] - 2026-12-09
 ### Nuovo nome «Assistente PA», nuove icone stretta di mano e migrazione automatica da PDF Suite
 - **Nuovo nome applicazione e repository**: l'applicazione cambia nome in **Assistente PA** (`Assistente PA Beta` sul canale Beta), con repository GitHub `Comune-di-Salo/AssistentePA` e installer `assistente_pa_setup_v<ver>.exe` / `assistente_pa_setup_beta_v<ver>.exe`.
@@ -30,10 +55,29 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.13.0] - 2026-12-09
+### Allineamento Stabile: nuovo strumento integrato QR Code Generator
+- **QR Code Generator nella sezione STRUMENTI**: promosso in versione Stabile il generatore locale di QR Code (da `qr_generator`) nella barra laterale (**STRUMENTI**) e nella Home, non associato ad alcun ruolo.
+- **Funzionalità complete in locale**: generazione di QR Code ad alta correzione d'errore (**livello H**) da qualsiasi URL (con prefisso `https://` automatico), scelta del logo circolare centrale (**Nessun logo**, **Logo del Comune di Salò** precaricato oppure **Carica altro logo** `.png`/`.jpg`), regolazione dimensione QR (`300–1000 px`) e dimensione logo (`30–250 px`), rilevamento modifiche (*Riaggiorna anteprima*) e salvataggio diretto in PNG (`QR_<px>px.png`).
+
+---
+
 ## [0.13.0-beta.1] - 2026-12-09
 ### Nuovo strumento integrato: QR Code Generator
 - **QR Code Generator nella sezione STRUMENTI**: integrato il generatore di QR Code (da `qr_generator`) come strumento autonomo nella barra laterale (**STRUMENTI**) e nella Home, non associato a nessun ruolo.
 - **Funzionalità complete in locale**: generazione di QR Code ad alta correzione d'errore (**livello H**) da qualsiasi URL (con prefisso `https://` automatico), scelta del logo circolare centrale (**Nessun logo**, **Logo del Comune di Salò** precaricato oppure **Carica altro logo** `.png`/`.jpg`), regolazione dimensione QR (`300–1000 px`) e dimensione logo (`30–250 px`), rilevamento modifiche (*Riaggiorna anteprima*) e salvataggio diretto in PNG (`QR_<px>px.png`).
+
+---
+
+## [0.12.0] - 2026-12-09
+### Allineamento Stabile all'ultima Beta: Ruoli d'ufficio, Trasparenza PA, Rizzo PII e barra a 2 sezioni
+- **Architettura a ruoli e barra laterale compatta a 2 sezioni (`RUOLI` / `STRUMENTI`)**: nuova navigazione laterale sempre visibile con la sezione **RUOLI** (**Trasparenza** attiva; **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti con banner esplicito **IN SVILUPPO · BLOCCATO** al posto degli strumenti associati) e la sezione **STRUMENTI** (`Converti in PDF/A`, `Oscura dati`, `Dividi moduli`, `Separa pagoPA`, `Dividi per pagine`).
+- **Assistente Trasparenza PA integrato (`trasparenza-pa`)**:
+  - Controlli locali immediati e gratuiti al caricamento del PDF (**verifica PDF/A** con conversione rapida in 1 clic e **verifica privacy Rizzo PII** con passaggio diretto in **Oscura dati**), senza chiamate AI automatiche.
+  - Base normativa `normativa_trasparenza_pa.md` inclusa, consultabile, modificabile e ripristinabile dall'app.
+  - **Analisi normativa AI su richiesta** (*Avvia analisi AI*) e **chat guidata** immediatamente disponibile sul documento caricato (con invio singolo del documento per sessione e chiave API Gemini salvata solo in locale nelle Impostazioni).
+- **Suggerimenti automatici Rizzo PII + OCR locale in «Oscura dati»**: rete regex + checksum sempre attiva offline, supporto opzionale al modello neurale **Rizzo PII ONNX** e all'**OCR locale** (PaddleOCR ONNX), barra filtri per tag, preset *Solo privacy PA* e controllo visivo/manuale di ogni riquadro sull'anteprima PDF.
+- **Auto-update Windows più affidabile**: chiusura pulita del backend e dei processi Electron 64-bit (`Get-CimInstance Win32_Process`), pulizia completa di `_internal\web` ed `engine` tramite `[InstallDelete]` e avanzamento visibile `/SILENT` con lancio diretto dell'installer.
 
 ---
 

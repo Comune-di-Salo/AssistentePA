@@ -3,14 +3,14 @@
 Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b**, divisione di moduli amministrativi/avvisi pagoPA e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.14.0.exe` / `pdf_suite_setup_v0.13.0.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.14.2`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.14.2.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.2-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.2-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include disinstallazione completa di programma, chiavi API e modelli AI/OCR)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.2-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.2-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.14.2`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -24,26 +24,32 @@ Il repository include un workflow GitHub Actions (`.github/workflows/release.yml
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
 
-## Novità Beta v0.14.1-beta.1 — Download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
+## Novità v0.14.2 (Stabile) e v0.14.2-beta.1 (Beta) — Disinstallazione completa (chiavi API, impostazioni e modelli AI/OCR)
 
-Disponibile sul canale **Beta (`dev`)**:
+La versione **Stabile (`main`, `v0.14.2`)** è ora completamente allineata alla **Beta (`dev`, `v0.14.2-beta.1`)**:
+
+- **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove sia la cartella del programma sia la cartella dati utente `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta`), eliminando quindi anche chiavi API salvate (`config.json`), prompt `.md` personalizzati, cache e modelli AI/OCR scaricati (senza toccare l'altro canale né i PDF dell'utente).
+
+## Novità v0.14.1 (Stabile) e v0.14.1-beta.1 (Beta) — Download/disinstallazione modelli AI & OCR, chiavi API multi-provider, stato AI live e modalità offline
+
+La versione **Stabile (`main`, `v0.14.1`)** è ora completamente allineata alla **Beta (`dev`, `v0.14.1-beta.1`)**:
 
 - **Gestione completa modelli Rizzo PII & OCR**: pulsante `Downloading X%` durante lo scaricamento con barra, fasi dettagliate e conferma finale **OK**; una volta installati, entrambi i modelli restano visibili in **Impostazioni** con badge **Installato**, link **Vedi repo** e pulsante **Disinstalla**.
 - **Chiavi API multi-provider con fallback automatico**: supporto a più chiavi API anche di provider differenti con riconoscimento automatico del provider dalla chiave (`Chiave API <Provider> (configurata: ...)`), ordine di fallback automatico dal primo inserito ai successivi e modifica manuale.
 - **Stato AI trasparente ed errori discorsivi**: nei ruoli viene mostrato quale AI, quale modello e quale fase è in esecuzione; se tutti i fallback falliscono, la chat spiega in modo chiaro e discorsivo il perché.
 - **Modalità offline sicura**: in assenza di connessione internet, le funzioni online (chat/analisi AI, download modelli, aggiornamenti) vengono bloccate con alert dedicati, lasciando pienamente operativi tutti gli strumenti locali.
 
-## Novità Beta v0.14.0-beta.1 — Nuovo nome «Assistente PA», nuove icone e migrazione automatica
+## Novità v0.14.0 (Stabile) e v0.14.0-beta.1 (Beta) — Nuovo nome «Assistente PA», nuove icone e migrazione automatica
 
-Disponibile sul canale **Beta (`dev`)**:
+La versione **Stabile (`main`, `v0.14.0`)** è ora completamente allineata alla **Beta (`dev`, `v0.14.0-beta.1`)**:
 
 - **Nuovo nome «Assistente PA»** (`Assistente PA Beta` su canale Beta) e nuova repository GitHub `Comune-di-Salo/AssistentePA` con redirect automatico dal vecchio indirizzo.
 - **Nuove icone con stretta di mano**: verde petrolio per la versione **Stabile**, arancione per la versione **Beta**, con `AppUserModelID` ed eseguibili distinti (`Assistente PA.exe` / `Assistente PA Beta.exe`) per poter fissare entrambe sulla taskbar Windows 11.
 - **Sostituzione pulita senza doppia app**: durante l'aggiornamento da `PDF Suite` / `PDF Suite Beta`, l'installer rimuove automaticamente la vecchia installazione dello stesso canale e migra al primo avvio configurazione Gemini, prompt `.md` personalizzati e modelli Rizzo PII/OCR in `%APPDATA%\Assistente PA` (`Assistente PA Beta`).
 
-## Novità Beta v0.13.0-beta.1 — Strumento QR Code Generator integrato
+## Novità v0.13.0 (Stabile) e v0.13.0-beta.1 (Beta) — Strumento QR Code Generator integrato
 
-Disponibile sul canale **Beta (`dev`)**:
+La versione **Stabile (`main`, `v0.13.0`)** è ora completamente allineata alla **Beta (`dev`, `v0.13.0-beta.1`)**:
 
 - **QR Code Generator nella sezione STRUMENTI** *(non associato a nessun ruolo)*: integrato direttamente in PDF Suite il generatore di QR Code locale ad alta correzione d'errore (**livello H**) con inserimento opzionale del **Logo del Comune di Salò** precaricato oppure di un logo `.png`/`.jpg` personalizzato ritagliato in forma circolare, regolazione delle dimensioni del QR (`300–1000 px`) e del logo (`30–250 px`), avviso di riaggiornamento anteprima al cambio parametri ed esportazione diretta in `.png`.
 
