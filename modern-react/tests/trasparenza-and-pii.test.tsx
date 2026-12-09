@@ -390,7 +390,7 @@ describe("strumento QR Code Generator integrato", () => {
       logoSource: "preloaded",
       logoSize: 100,
     });
-    expect(screen.getByRole("button", {name: /QR Code generato/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: "✓ QR Code generato"})).not.toBeNull();
 
     // Modifica un parametro dopo la generazione -> pulsante diventa "Riaggiorna anteprima"
     fireEvent.change(screen.getByLabelText("Dimensione Logo"), {target: {value: "130"}});
