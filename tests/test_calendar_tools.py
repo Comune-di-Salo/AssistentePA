@@ -1425,8 +1425,10 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             # Test resilienza anti-lock su cartella secondaria (PermissionError su singolo file non manda in crash)
             real_atomic = calendar_tools._atomic_write_bytes
 
+            expected_sec_docx = os.path.normcase(str((sec / "Centro_Sociale.docx").resolve()))
+
             def fail_sec_docx(path: Path, data: bytes):
-                if path == sec / "Centro_Sociale.docx":
+                if os.path.normcase(str(path.resolve())) == expected_sec_docx:
                     raise PermissionError("Bloccato da Word")
                 return real_atomic(path, data)
 
