@@ -421,8 +421,10 @@
 .calMonthTable tr.draftRow .calEvTitleBig,.calMonthTable tr.draftRow .calTimeMain,.calMonthTable tr.draftRow .calTableEvSub{color:#b91c1c}
 .calMonthTable tr.cancelled td{opacity:.55;text-decoration:line-through}
 .calMonthTable tr.todayRow td{background:#eefaf6}
+.calMonthTable tr.calEventRow.selected td{background:#eaf7f2}
 .calMonthTable tr.calMonthDividerRow td{background:#e8f1ee;color:#1e3a8a;font-size:12.5px;font-weight:900;letter-spacing:.8px;padding:7px 11px}
 .calTodayPill{display:inline-block;margin-top:3px;font-size:9px;font-weight:900;letter-spacing:.6px;background:#147b73;color:#fff;border-radius:4px;padding:2px 5px}
+.calMonthTable .colSelect{width:38px;min-width:38px;text-align:center;vertical-align:middle}
 .calMonthTable .colDate{width:118px;min-width:108px}
 .calMonthTable .colTime{width:148px;min-width:130px}
 .calMonthTable .colEvents{min-width:290px}
@@ -473,7 +475,14 @@
 .calListGrid{display:flex;flex-direction:column;gap:8px}
 .calListCard{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border-radius:12px;border:1px solid #dfe9e4;background:#fbfdfc}
 .calListCard:hover{border-color:#9bcab7;background:#fff}
+.calListCard.todayCard{border-color:#147b73;background:#f3fbf8}
 .calListCard.selected{border-color:#147b73;background:#f2faf7;box-shadow:0 0 0 1px #147b7326}
+.calListCard:focus,.calCell.today:focus{outline:2px solid #147b73;outline-offset:1px}
+.calListDateRangeBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:#f8fbf9;border:1px solid #dce8e2;border-radius:12px}
+.calDateRangeField{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#27443a}
+.calDateRangeField input[type=date]{height:32px;border-radius:8px;border:1px solid #cdded5;padding:0 8px;font-size:12px;color:#1e3a32;background:#fff}
+.calExtendedItem{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:center}
+.calExtendedItem.selected .calExtendedCard{border-color:#147b73;background:#f2faf7}
 .calListCard.draft{border-color:#f3b4b4;background:#fff6f6;color:#b91c1c}
 .calListCheckCol{display:flex;align-items:center;justify-content:center;padding-top:3px}
 .calListCardBody{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:start;text-align:left;border:none;background:transparent;padding:0;cursor:pointer;width:100%;color:inherit}

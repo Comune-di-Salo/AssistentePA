@@ -33,7 +33,7 @@
 
 ### d) Modulo "Converti in PDF/A", DOCX -> PDF e validazione VeraPDF
 - `engine/document_tools.py` — `convert_pdfa()`, `convert_docx_to_pdf_bytes()` (Word COM + fallback LibreOffice), `_validate_pdfa_verapdf()` (con fallback `_preflight_pdfa()`)
-- `modern-react/src/PDFTools.tsx` — UI lineare diretta (`tool="pdfa"`: drop -> conversione -> anteprima -> download) e `tool="redact"`, `modern-react/src/tools.css`
+- `modern-react/src/PDFTools.tsx` — UI lineare (`tool="pdfa"`: conversione -> lista file con Download dedicato) e `tool="redact"`, `modern-react/src/fileSave.tsx`, `modern-react/src/tools.css`
 - `server.py` — endpoint `/api/upload` (PDF, `.p7m`, `.docx`) e `/api/pdfa`
 
 ### e) Moduli PDF attuali

@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -265,6 +269,282 @@ class OcrToolsTests(unittest.TestCase):
             self.assertIn("<w:pageBreakBefore/>", doc_xml)
             self.assertIn("<w:b/>", doc_xml)
             self.assertIn("<w:i/>", doc_xml)
+            ET.fromstring(doc_xml.encode("utf-8"))
+
+    def test_layout_faithful_docx_from_ocr_bounding_boxes(self):
+        pdf_bytes = _make_blank_pdf(pages=2)
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as d:
+            d[1].set_mediabox(fitz.Rect(0, 0, 842, 595))
+            mixed_pdf = d.tobytes()
+
+        p0_ocr = {
+            "page": 0,
+            "dpi": 200,
+            "angle": 0.0,
+            "text": (
+                "COMUNE DI SALÒ\n"
+                "Prot. 12345 del 10/12/2026\n"
+                "Questa prima riga del paragrafo giustificato arriva fino al margine destro della pagina.\n"
+                "Questa seconda riga invece termina prima.\n"
+                "Nota rientrata di riferimento amministrativo."
+            ),
+            "lines": [
+                {"text": "COMUNE DI SALÒ", "score": 0.98, "box": [180.0, 58.0, 415.0, 80.0]},
+                {"text": "Prot. 12345 del 10/12/2026", "score": 0.97, "box": [380.0, 95.0, 538.0, 108.0]},
+                {
+                    "text": "Questa prima riga del paragrafo giustificato arriva fino al margine destro della pagina.",
+                    "score": 0.96,
+                    "box": [58.0, 130.0, 536.0, 144.0],
+                },
+                {
+                    "text": "Questa seconda riga invece termina prima.",
+                    "score": 0.95,
+                    "box": [58.0, 147.0, 310.0, 161.0],
+                },
+                {
+                    "text": "Nota rientrata di riferimento amministrativo.",
+                    "score": 0.95,
+                    "box": [120.0, 185.0, 460.0, 198.0],
+                },
+            ],
+            "seals": [],
+            "table_count": 0,
+            "tables": [],
+            "size": [595.0, 842.0],
+        }
+        p1_ocr = {
+            "page": 1,
+            "dpi": 200,
+            "angle": 0.0,
+            "text": "Allegato orizzontale\nContenuto pagina landscape.",
+            "lines": [
+                {"text": "Allegato orizzontale", "score": 0.96, "box": [60.0, 60.0, 260.0, 78.0]},
+                {"text": "Contenuto pagina landscape.", "score": 0.95, "box": [60.0, 96.0, 310.0, 110.0]},
+            ],
+            "seals": [],
+            "table_count": 0,
+            "tables": [],
+            "size": [842.0, 595.0],
+        }
+
+        with (
+            mock.patch("ocr_tools.pii_ocr.available_presets", return_value=["balanced"]),
+            mock.patch("ocr_tools.pii_ocr.ocr_page", side_effect=[p0_ocr, p1_ocr]),
+        ):
+            docx_bytes, _report = ocr_tools.export_ocr_document(
+                mixed_pdf,
+                output_format="docx",
+                filename="layout_misto.pdf",
+                ai_fallback=False,
+                cache=self.cache,
+            )
+
+        with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zf:
+            doc_xml = zf.read("word/document.xml").decode("utf-8")
+        ET.fromstring(doc_xml.encode("utf-8"))
+        self.assertIn('<w:jc w:val="center"/>', doc_xml)
+        self.assertIn('<w:jc w:val="right"/>', doc_xml)
+        self.assertIn('<w:jc w:val="both"/>', doc_xml)
+        self.assertIn("<w:ind ", doc_xml)
+        self.assertIn('w:orient="landscape"', doc_xml)
+
+    def test_layout_faithful_docx_from_native_pdf_with_table_and_headings(self):
+        with fitz.open() as doc:
+            p1 = doc.new_page(width=595, height=842)
+            p1.insert_text((72, 75), "DETERMINAZIONE DIRIGENZIALE", fontsize=18, fontname="helv")
+            p1.insert_text((72, 110), "Oggetto: affidamento fornitura materiale informatico per uffici comunali.", fontsize=10.5)
+            # Disegna tabella 2x2 con bordi così find_tables() la rileva
+            p1.draw_rect(fitz.Rect(72, 140, 520, 200), width=1)
+            p1.draw_line((72, 170), (520, 170), width=1)
+            p1.draw_line((320, 140), (320, 200), width=1)
+            p1.insert_text((82, 160), "Descrizione", fontsize=10)
+            p1.insert_text((330, 160), "Importo", fontsize=10)
+            p1.insert_text((82, 190), "PC Portatile", fontsize=10)
+            p1.insert_text((330, 190), "950,00 EUR", fontsize=10)
+
+            p2 = doc.new_page(width=595, height=842)
+            p2.insert_text((72, 80), "Disposizioni finali", fontsize=14)
+            p2.insert_text((72, 110), "Il presente atto viene pubblicato all'Albo Pretorio.", fontsize=10.5)
+            native_pdf = doc.tobytes()
+
+        docx_bytes, report = ocr_tools.export_ocr_document(
+            native_pdf,
+            output_format="docx",
+            filename="nativo.pdf",
+            mode="auto",
+            ai_fallback=False,
+            cache=self.cache,
+        )
+        self.assertEqual(report["ocrPages"], [])
+        with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zf:
+            doc_xml = zf.read("word/document.xml").decode("utf-8")
+        ET.fromstring(doc_xml.encode("utf-8"))
+        self.assertIn("DETERMINAZIONE DIRIGENZIALE", doc_xml)
+        self.assertIn("<w:pStyle w:val=\"Heading1\"/>", doc_xml)
+        self.assertIn("<w:tbl>", doc_xml)
+        self.assertIn("PC Portatile", doc_xml)
+        self.assertIn("950,00 EUR", doc_xml)
+        self.assertIn("<w:pageBreakBefore/>", doc_xml)
+
+    def test_docx_html_table_colspan_and_rowspan(self):
+        pages = [
+            {
+                "page": 1,
+                "text": (
+                    '<table border="1">'
+                    '<tr><th colspan="2">Intestazione Unita</th></tr>'
+                    '<tr><td rowspan="2">Gruppo A</td><td>Voce 1</td></tr>'
+                    '<tr><td>Voce 2</td></tr>'
+                    '</table>'
+                ),
+            }
+        ]
+        docx_bytes = ocr_tools.build_ocr_docx_bytes(pages, source_filename="complessa.pdf")
+        with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zf:
+            doc_xml = zf.read("word/document.xml").decode("utf-8")
+        ET.fromstring(doc_xml.encode("utf-8"))
+        self.assertIn('<w:gridSpan w:val="2"/>', doc_xml)
+        self.assertIn('<w:vMerge w:val="restart"/>', doc_xml)
+        self.assertIn("<w:vMerge/>", doc_xml)
+        self.assertIn("Intestazione Unita", doc_xml)
+        self.assertIn("Voce 2", doc_xml)
+
+    def test_export_txt_and_markdown_formats_and_invalid_rejection(self):
+        pdf_bytes = _make_blank_pdf(pages=2)
+        p0 = {
+            "page": 0,
+            "dpi": 200,
+            "angle": 0.0,
+            "text": (
+                "# Delibera n. 10\n\n"
+                "Testo con **grassetto** e *corsivo*.\n\n"
+                "| Voce | Importo |\n"
+                "| --- | --- |\n"
+                "| Servizio | 1.200 € |"
+            ),
+            "lines": [
+                {"text": "Delibera n. 10", "score": 0.96, "box": [60, 60, 220, 82]},
+                {"text": "Testo con grassetto e corsivo.", "score": 0.95, "box": [60, 100, 320, 114]},
+            ],
+            "seals": [],
+            "table_count": 1,
+            "tables": ["| Voce | Importo |\n| --- | --- |\n| Servizio | 1.200 € |"],
+            "size": [595.0, 842.0],
+        }
+        p1 = {
+            "page": 1,
+            "dpi": 200,
+            "angle": 0.0,
+            "text": "## Allegato\n\n- Punto uno\n- Punto due",
+            "lines": [
+                {"text": "Allegato", "score": 0.95, "box": [60, 60, 160, 76]},
+                {"text": "- Punto uno", "score": 0.95, "box": [60, 90, 180, 104]},
+                {"text": "- Punto due", "score": 0.95, "box": [60, 110, 180, 124]},
+            ],
+            "seals": [],
+            "table_count": 0,
+            "tables": [],
+            "size": [595.0, 842.0],
+        }
+
+        with (
+            mock.patch("ocr_tools.pii_ocr.available_presets", return_value=["balanced"]),
+            mock.patch("ocr_tools.pii_ocr.ocr_page", side_effect=[p0, p1]),
+        ):
+            txt_bytes, _ = ocr_tools.export_ocr_document(
+                pdf_bytes,
+                output_format="txt",
+                filename="atto.pdf",
+                ai_fallback=False,
+                cache=self.cache,
+            )
+            md_bytes, _ = ocr_tools.export_ocr_document(
+                pdf_bytes,
+                output_format="md",
+                filename="atto.pdf",
+                ai_fallback=False,
+                cache=self.cache,
+            )
+
+        txt = txt_bytes.decode("utf-8")
+        self.assertIn("Delibera n. 10", txt)
+        self.assertIn("Testo con grassetto e corsivo.", txt)
+        self.assertIn("Servizio", txt)
+        self.assertIn("1.200 €", txt)
+        self.assertIn("Punto uno", txt)
+        self.assertNotIn("# ", txt)
+        self.assertNotIn("**", txt)
+        self.assertNotIn("| --- |", txt)
+        self.assertNotIn("<table>", txt)
+
+        md = md_bytes.decode("utf-8")
+        self.assertIn("# Delibera n. 10", md)
+        self.assertIn("| Voce | Importo |", md)
+        self.assertIn("| --- | --- |", md)
+        self.assertIn("## Allegato", md)
+        self.assertIn("\n\n---\n\n", md)
+
+        with self.assertRaises(ValueError):
+            ocr_tools.export_ocr_document(pdf_bytes, output_format="exe", cache=self.cache)
+
+    def test_http_api_ocr_export_docx_txt_md(self):
+        sys.path.insert(0, str(ROOT))
+        try:
+            import cv2  # noqa: F401
+            ctx = mock.MagicMock()
+            ctx.__enter__ = lambda s: None
+            ctx.__exit__ = lambda s, *a: False
+        except ModuleNotFoundError:
+            ctx = mock.patch.dict(sys.modules, {"cv2": mock.MagicMock()})
+
+        with ctx:
+            from server import Handler, Server
+
+            with fitz.open() as doc:
+                p = doc.new_page(width=595, height=842)
+                p.insert_text((72, 80), "Avviso Pubblico", fontsize=16)
+                p.insert_text((72, 115), "Testo nativo di prova per export HTTP.", fontsize=11)
+                pdf_bytes = doc.tobytes()
+
+            srv = Server(("127.0.0.1", 0), Handler)
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{srv.server_address[1]}"
+                up_req = urllib.request.Request(
+                    base + "/api/upload",
+                    data=pdf_bytes,
+                    headers={"Content-Type": "application/pdf", "X-Pdf-Name": "Avviso.pdf"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(up_req, timeout=15) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                expected = [
+                    ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Avviso_OCR.docx"),
+                    ("txt", "text/plain; charset=utf-8", "Avviso_OCR.txt"),
+                    ("md", "text/markdown; charset=utf-8", "Avviso_OCR.md"),
+                ]
+                for fmt, exp_mime, exp_name in expected:
+                    req = urllib.request.Request(
+                        base + "/api/ocr/export",
+                        data=json.dumps({"format": fmt, "mode": "auto", "aiFallback": False}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.headers.get("Content-Type"), exp_mime)
+                        self.assertIn(exp_name, resp.headers.get("Content-Disposition") or "")
+                        payload = resp.read()
+                        if fmt == "docx":
+                            self.assertTrue(payload.startswith(b"PK"))
+                        else:
+                            self.assertIn("Avviso Pubblico", payload.decode("utf-8"))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                srv.tmp.cleanup()
 
 
 if __name__ == "__main__":

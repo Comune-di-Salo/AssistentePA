@@ -1,4 +1,5 @@
 import * as React from "react";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import {MarkdownView} from "./MarkdownView";
 import type {
   AiActivity,
@@ -40,17 +41,6 @@ const QUICK_PROMPTS = [
   "Ci sono allegati o verifiche mancanti per Amministrazione Trasparente?",
 ];
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
 function cleanBaseName(name: string) {
   return name.replace(/(\.p7m)+$/i, "").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
 }
@@ -85,6 +75,7 @@ export function TrasparenzaWorkspace({
   const [analysisError, setAnalysisError] = React.useState("");
 
   const [question, setQuestion] = React.useState("");
+  const [savedPath, setSavedPath] = React.useState("");
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
 
@@ -220,6 +211,7 @@ export function TrasparenzaWorkspace({
     }
     setBusyInspect(true);
     setError("");
+    setSavedPath("");
     setNotice("Caricamento e controlli locali (PDF/A + Rizzo PII) in corso…");
     try {
       const upResp = await fetch("/api/upload", {
@@ -354,6 +346,7 @@ export function TrasparenzaWorkspace({
     if (!session.file || busyPdfa) return;
     setBusyPdfa(true);
     setError("");
+    setSavedPath("");
     setNotice("Conversione in PDF/A-2b in corso…");
     try {
       const resp = await fetch("/api/pdfa", {
@@ -366,8 +359,16 @@ export function TrasparenzaWorkspace({
         throw new Error(body.error || "Conversione PDF/A non riuscita");
       }
       const blob = await resp.blob();
-      downloadBlob(blob, `${cleanBaseName(session.file.filename)}_PDF-A-2b.pdf`);
-      setNotice("File convertito e scaricato in formato PDF/A-2b.");
+      const outName = `${cleanBaseName(session.file.filename)}_PDF-A-2b.pdf`;
+      const saveRes = await saveBlobWithFeedback(blob, outName, {
+        title: "Salva PDF/A-2b",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      setNotice(saveRes.path ? saveRes.notice : `File convertito e scaricato in formato PDF/A-2b (${outName}).`);
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -534,6 +535,7 @@ export function TrasparenzaWorkspace({
                   </button>
                 )}
               </div>
+              <SavedPathBanner savedPath={savedPath} />
             </article>
 
             <article className={`diagCard ${piiSummary?.needsAnonymization ? "alert" : "ok"}`}>

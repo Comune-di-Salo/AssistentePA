@@ -87,17 +87,21 @@ describe("strumento Calendario condiviso SharePoint", () => {
 
     await waitFor(() => expect(screen.getByText(/Modifica attiva/i)).not.toBeNull());
     expect(screen.getByRole("button", {name: "+ Nuovo evento"})).not.toBeNull();
-    expect(screen.getByRole("button", {name: /Aggiorna i 5 file SharePoint/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /Aggiorna i file SharePoint/i})).not.toBeNull();
+    expect(screen.queryByRole("button", {name: /Aggiorna i 5 file SharePoint/i})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Ricarica"})).toBeNull();
   });
 
   it("visualizza eventi, conflitti sale, vista Tabella mese e permette creazione e aggiornamento export SharePoint", async () => {
+    const today = new Date();
+    const curMonthDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-15`;
     const events: any[] = [
       {
         id: "evt_1",
         title: "Corso Tema Cinema",
         description: "Laboratorio ragazzi",
-        startDate: "2027-02-03",
-        endDate: "2027-02-03",
+        startDate: curMonthDate,
+        endDate: curMonthDate,
         startTime: "17:00",
         endTime: "18:30",
         openingTime: "",
@@ -241,8 +245,8 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByText(/aggiunto al calendario/i)).not.toBeNull());
 
-    // Forza aggiornamento 5 file SharePoint
-    fireEvent.click(screen.getByRole("button", {name: /Aggiorna i 5 file SharePoint/i}));
+    // Forza aggiornamento file SharePoint
+    fireEvent.click(screen.getByRole("button", {name: /Aggiorna i file SharePoint/i}));
     await waitFor(() => expect(screen.getByText(/Aggiornati in SharePoint: Calendario_Eventi\.docx/i)).not.toBeNull());
   });
 
@@ -811,11 +815,12 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(committedPayload.events[0].title).toBe("Concerto da invito ICS");
   });
 
-  it("configura report sale e cartella secondaria Centro Sociale, aggiorna su focus e mostra avvisi non bloccanti per file bloccati", async () => {
+  it("configura le 3 cartelle opzionali (Centro Sociale, Biblioteca, Sala Provveditori), aggiorna su focus e mostra avvisi non bloccanti per file bloccati", async () => {
     let savedConfigPayload: any = null;
     let stateCalls = 0;
-    let spaceReportsDir = "";
     let centroSocialeSecondaryDir = "";
+    let bibliotecaSecondaryDir = "";
+    let salaProvveditoriSecondaryDir = "";
 
     const makeState = () => {
       stateCalls += 1;
@@ -832,8 +837,9 @@ describe("strumento Calendario condiviso SharePoint", () => {
           docSubtitle: "",
           docBanner: "BOZZA INTERNA UFFICIO – non divulgare",
           entityName: "Città di Salò",
-          spaceReportsDir,
           centroSocialeSecondaryDir,
+          bibliotecaSecondaryDir,
+          salaProvveditoriSecondaryDir,
         },
         dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
         events: [],
@@ -858,8 +864,9 @@ describe("strumento Calendario condiviso SharePoint", () => {
       if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
       if (url === "/api/calendar/config" && opts?.method === "POST") {
         savedConfigPayload = JSON.parse(String(opts.body || "{}"));
-        spaceReportsDir = savedConfigPayload.spaceReportsDir || "";
         centroSocialeSecondaryDir = savedConfigPayload.centroSocialeSecondaryDir || "";
+        bibliotecaSecondaryDir = savedConfigPayload.bibliotecaSecondaryDir || "";
+        salaProvveditoriSecondaryDir = savedConfigPayload.salaProvveditoriSecondaryDir || "";
         return {ok: true, json: async () => makeState()};
       }
       throw new Error(`Richiesta inattesa: ${url}`);
@@ -869,16 +876,21 @@ describe("strumento Calendario condiviso SharePoint", () => {
     const settingsBtn = await waitFor(() => screen.getByRole("button", {name: /Impostazioni/i}));
     fireEvent.click(settingsBtn);
 
-    const primaryRepInput = screen.getByLabelText("Cartella report sale principale");
+    expect(screen.queryByLabelText("Cartella report sale principale")).toBeNull();
     const secondaryCsInput = screen.getByLabelText("Cartella secondaria Centro Sociale");
-    fireEvent.change(primaryRepInput, {target: {value: "C:\\SharePoint\\ReportSale"}});
+    const secondaryBibInput = screen.getByLabelText("Cartella opzionale Biblioteca");
+    const secondaryProvInput = screen.getByLabelText("Cartella opzionale Sala Provveditori");
     fireEvent.change(secondaryCsInput, {target: {value: "C:\\SharePoint\\CentroSociale"}});
+    fireEvent.change(secondaryBibInput, {target: {value: "C:\\SharePoint\\Biblioteca"}});
+    fireEvent.change(secondaryProvInput, {target: {value: "C:\\SharePoint\\SalaProvveditori"}});
     fireEvent.click(screen.getByRole("button", {name: "Salva impostazioni"}));
 
     await waitFor(() => expect(savedConfigPayload).not.toBeNull());
     await waitFor(() => expect(screen.getByText(/Cartella collegata/i)).not.toBeNull());
-    expect(savedConfigPayload.spaceReportsDir).toBe("C:\\SharePoint\\ReportSale");
+    expect(savedConfigPayload.spaceReportsDir).toBeUndefined();
     expect(savedConfigPayload.centroSocialeSecondaryDir).toBe("C:\\SharePoint\\CentroSociale");
+    expect(savedConfigPayload.bibliotecaSecondaryDir).toBe("C:\\SharePoint\\Biblioteca");
+    expect(savedConfigPayload.salaProvveditoriSecondaryDir).toBe("C:\\SharePoint\\SalaProvveditori");
 
     // Simula un ritorno di focus dopo almeno 3s per attivare l'auto-refresh SharePoint
     const baseNow = Date.now();
@@ -1105,5 +1117,165 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByText("Evento Storico Legacy"));
     await waitFor(() => expect(screen.getByLabelText("Tracciamento autore evento")).not.toBeNull());
     expect(screen.getByLabelText("Tracciamento autore evento").textContent).toContain("Autore non registrato");
+  });
+
+  it("filtra per autore e intervallo date in Elenco, focalizza su oggi in Elenco/Calendario e abilita selezione massiva ovunque tranne Calendario", async () => {
+    const today = new Date();
+    const fmtIso = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const pastDate = new Date(today.getFullYear(), today.getMonth() - 3, 10);
+    const todayStr = fmtIso(today);
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const pastIso = fmtIso(pastDate);
+    const tomorrowIso = fmtIso(tomorrow);
+
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const evs = [
+      {
+        id: "evt_past",
+        title: "Evento Passato Lontano",
+        description: "",
+        startDate: pastIso,
+        endDate: pastIso,
+        startTime: "09:00",
+        endTime: "10:00",
+        openingTime: "",
+        space: "Sala Provveditori",
+        spaceColor: "#00e600",
+        backupSpace: "",
+        category: "incontro",
+        nature: "comunale",
+        visibility: "pubblico",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-10-01T08:00:00",
+        created_by: {full_name: "Mario Rossi", email: "mario@test.it", at: "2026-10-01T08:00:00"},
+      },
+      {
+        id: "evt_today",
+        title: "Evento Di Oggi",
+        description: "",
+        startDate: todayStr,
+        endDate: todayStr,
+        startTime: "14:00",
+        endTime: "15:00",
+        openingTime: "",
+        space: "Biblioteca Auditorium",
+        spaceColor: "#e81cff",
+        backupSpace: "",
+        category: "evento",
+        nature: "patrocinata",
+        visibility: "pubblico",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Fondazione",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-10T10:00:00",
+        created_by: {full_name: "Laura Bianchi", email: "laura@test.it", at: "2026-12-10T10:00:00"},
+      },
+      {
+        id: "evt_future",
+        title: "Evento Domani",
+        description: "",
+        startDate: tomorrowIso,
+        endDate: tomorrowIso,
+        startTime: "18:00",
+        endTime: "19:00",
+        openingTime: "",
+        space: "Duomo",
+        spaceColor: "#e2e8f0",
+        backupSpace: "",
+        category: "mostra",
+        nature: "terzi",
+        visibility: "privato",
+        domain: "manifestazioni",
+        status: "da_confermare",
+        organizer: "Comune",
+        serviceNote: "ANC",
+        ancRequested: true,
+        internalNotes: "Da definire",
+        updatedAt: "2026-12-10T10:00:00",
+        created_by: {full_name: "Mario Rossi", email: "mario@test.it", at: "2026-12-10T10:00:00"},
+      },
+    ];
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/calendar/state") {
+        return {
+          ok: true,
+          json: async () => ({
+            configured: true,
+            exists: true,
+            writable: true,
+            config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+            dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+            events: evs,
+            spaces: SAMPLE_SPACES,
+            meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+            conflicts: [],
+            duplicateCount: 0,
+            exportFiles: [],
+            trash: [],
+          }),
+        };
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByText("Evento Di Oggi")).not.toBeNull());
+
+    // 1. Filtro Autori nella barra principale visibile e attivo anche in Prossimi 30 giorni
+    const authorSelect = screen.getByLabelText("Filtra per autore");
+    fireEvent.change(authorSelect, {target: {value: "Laura Bianchi"}});
+    expect(screen.getByText("Evento Di Oggi")).not.toBeNull();
+    expect(screen.queryByText("Evento Domani")).toBeNull();
+    fireEvent.change(authorSelect, {target: {value: ""}});
+    expect(screen.getByText("Evento Domani")).not.toBeNull();
+
+    // 2. Selezione + barra operazioni massive attive in Prossimi 30 giorni
+    expect(screen.getByRole("region", {name: "Azioni sugli eventi selezionati"})).not.toBeNull();
+    expect(screen.getByLabelText("Seleziona Evento Di Oggi")).not.toBeNull();
+
+    // 3. Selezione + barra operazioni massive attive in Tabella mese + mese iniziale = mese corrente
+    fireEvent.click(screen.getByRole("tab", {name: "Tabella mese"}));
+    await waitFor(() => expect(screen.getByRole("region", {name: "Azioni sugli eventi selezionati"})).not.toBeNull());
+    expect(screen.getByLabelText("Seleziona Evento Di Oggi")).not.toBeNull();
+
+    // 4. Elenco: focus/scroll su oggi, range date Da data / A data e selezione massiva attiva
+    fireEvent.click(screen.getByRole("tab", {name: /Elenco/i}));
+    await waitFor(() => expect(screen.getByText("Evento Passato Lontano")).not.toBeNull());
+    const todayCard = document.querySelector('[data-today-target="true"]') as HTMLElement | null;
+    expect(todayCard).not.toBeNull();
+    expect(todayCard?.textContent).toContain("Evento Di Oggi");
+    expect(scrollSpy).toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Da data"), {target: {value: todayStr}});
+    fireEvent.change(screen.getByLabelText("A data"), {target: {value: todayStr}});
+    expect(screen.queryByText("Evento Passato Lontano")).toBeNull();
+    expect(screen.queryByText("Evento Domani")).toBeNull();
+    expect(screen.getByText("Evento Di Oggi")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Azzera date"}));
+    expect(screen.getByText("Evento Passato Lontano")).not.toBeNull();
+    expect(screen.getByText("Evento Domani")).not.toBeNull();
+
+    // 5. Calendario (griglia mensile): parte dal mese corrente (oggi), focus su oggi, NESSUNA checkbox o barra massiva
+    scrollSpy.mockClear();
+    fireEvent.click(screen.getByRole("tab", {name: "Calendario"}));
+    await waitFor(() => expect(document.querySelector('[data-today-cell="true"]')).not.toBeNull());
+    expect(scrollSpy).toHaveBeenCalled();
+    expect(screen.queryByRole("region", {name: "Azioni sugli eventi selezionati"})).toBeNull();
+    expect(screen.queryByLabelText("Seleziona tutto")).toBeNull();
+    expect(screen.queryByLabelText("Seleziona Evento Di Oggi")).toBeNull();
+    // Filtro Autori resta visibile e funzionante anche in Calendario
+    fireEvent.change(screen.getByLabelText("Filtra per autore"), {target: {value: "Mario Rossi"}});
+    expect(screen.queryByText("Evento Di Oggi")).toBeNull();
+    expect(screen.getByText("Evento Domani")).not.toBeNull();
   });
 });

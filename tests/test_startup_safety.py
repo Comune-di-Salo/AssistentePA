@@ -57,16 +57,19 @@ def test_path_validation_suspends_sync_without_recreating_missing_dirs():
         with tempfile.TemporaryDirectory(prefix="safety_paths_") as base_tmp:
             base = Path(base_tmp)
             root = base / "cal_root"
-            rep = base / "space_reports"
             sec = base / "cs_secondary"
+            bib = base / "bib_secondary"
+            prov = base / "prov_secondary"
             root.mkdir()
-            rep.mkdir()
             sec.mkdir()
+            bib.mkdir()
+            prov.mkdir()
 
             calendar_tools.save_calendar_config({
                 "rootDir": str(root),
-                "spaceReportsDir": str(rep),
                 "centroSocialeSecondaryDir": str(sec),
+                "bibliotecaSecondaryDir": str(bib),
+                "salaProvveditoriSecondaryDir": str(prov),
                 "autoExport": True,
             })
             calendar_tools.save_event(root, {
@@ -76,17 +79,21 @@ def test_path_validation_suspends_sync_without_recreating_missing_dirs():
             })
 
             # 1) Rimozione cartelle opzionali: non devono essere ricreate e sospendono solo i target mancanti
-            shutil.rmtree(rep)
             shutil.rmtree(sec)
+            shutil.rmtree(bib)
+            shutil.rmtree(prov)
             val_opt = startup_safety.validate_configured_paths()
             assert val_opt["valid"] is False
-            assert set(val_opt["suspendedSyncTargets"]) == {"spaceReports", "centroSocialeSecondary"}
+            assert set(val_opt["suspendedSyncTargets"]) == {"centroSocialeSecondary", "bibliotecaSecondary", "salaProvveditoriSecondary"}
 
             pub = calendar_tools.publish_exports(root)
-            assert set(pub["suspendedPaths"]) == {"spaceReports", "centroSocialeSecondary"}
-            assert not rep.exists()
+            assert set(pub["suspendedPaths"]) == {"centroSocialeSecondary", "bibliotecaSecondary", "salaProvveditoriSecondary"}
             assert not sec.exists()
+            assert not bib.exists()
+            assert not prov.exists()
             assert (root / "Calendario_Eventi.xlsx").is_file()
+            assert (root / "Centro_Sociale.xlsx").is_file()
+            assert (root / "Sala_Provveditori.xlsx").is_file()
 
             # 2) Rimozione _dati_calendario/eventi: sospende DB e sync
             shutil.rmtree(root / "_dati_calendario" / "eventi")
@@ -249,14 +256,16 @@ def test_legacy_residues_detection_archive_and_ignore():
     def _run(_cfg_dir: Path):
         with (
             tempfile.TemporaryDirectory(prefix="safety_res_root_") as r_dir,
-            tempfile.TemporaryDirectory(prefix="safety_res_rep_") as rep_dir,
             tempfile.TemporaryDirectory(prefix="safety_res_sec_") as sec_dir,
+            tempfile.TemporaryDirectory(prefix="safety_res_bib_") as bib_dir,
+            tempfile.TemporaryDirectory(prefix="safety_res_prov_") as prov_dir,
         ):
-            root, rep, sec = Path(r_dir), Path(rep_dir), Path(sec_dir)
+            root, sec, bib, prov = Path(r_dir), Path(sec_dir), Path(bib_dir), Path(prov_dir)
             calendar_tools.save_calendar_config({
                 "rootDir": str(root),
-                "spaceReportsDir": str(rep),
                 "centroSocialeSecondaryDir": str(sec),
+                "bibliotecaSecondaryDir": str(bib),
+                "salaProvveditoriSecondaryDir": str(prov),
                 "autoExport": True,
             })
             calendar_tools.save_event(root, {
@@ -264,27 +273,40 @@ def test_legacy_residues_detection_archive_and_ignore():
                 "startDate": "2026-12-22",
                 "space": "Centro Sociale Sala Conferenze",
             })
+            calendar_tools.save_event(root, {
+                "title": "Letture Biblioteca",
+                "startDate": "2026-12-22",
+                "space": "Biblioteca Auditorium",
+            })
+            calendar_tools.save_event(root, {
+                "title": "Riunione Sala Provveditori",
+                "startDate": "2026-12-22",
+                "space": "Sala Provveditori",
+            })
             calendar_tools.publish_exports(root)
 
-            # Inserisci residui obsoleti accanto ai file attivi
+            # Inserisci residui obsoleti accanto ai file attivi (i report sale in root non devono essere segnalati)
             legacy_backup = root / "_backup_eventi" / "snap_old"
             legacy_backup.mkdir(parents=True)
             (legacy_backup / "manifest.json").write_text("{}", encoding="utf-8")
             legacy_root_pdf = root / "Vecchio_Calendario_2024.pdf"
             legacy_root_pdf.write_bytes(b"%PDF-1.4")
-            legacy_rep_xlsx = rep / "Centro_Sociale_Sala_Conferenze.xlsx"
-            legacy_rep_xlsx.write_bytes(b"old-xlsx")
             legacy_sec_pdf = sec / "Sala_Provveditori.pdf"
             legacy_sec_pdf.write_bytes(b"%PDF-1.4")
             calendar_space_reports._set_readonly(legacy_sec_pdf)
+            legacy_bib_xlsx = bib / "Centro_Sociale.xlsx"
+            legacy_bib_xlsx.write_bytes(b"old-xlsx")
+            legacy_prov_docx = prov / "Biblioteca.docx"
+            legacy_prov_docx.write_bytes(b"old-docx")
 
             detected = startup_safety.detect_legacy_residues()
             rel_names = {item["relativePath"] for item in detected["pending"]}
             assert rel_names == {
                 "_backup_eventi",
                 "Vecchio_Calendario_2024.pdf",
-                "Centro_Sociale_Sala_Conferenze.xlsx",
                 "Sala_Provveditori.pdf",
+                "Centro_Sociale.xlsx",
+                "Biblioteca.docx",
             }
             # Mai eliminati dal rilevamento
             assert legacy_root_pdf.is_file()
@@ -292,22 +314,27 @@ def test_legacy_residues_detection_archive_and_ignore():
 
             # Test Ignora su un elemento
             ign_res = startup_safety.ignore_legacy_residues([str(legacy_root_pdf)])
-            assert len(ign_res["safety"]["legacyResidues"]["pending"]) == 3
+            assert len(ign_res["safety"]["legacyResidues"]["pending"]) == 4
 
             # Test Sposta in _archivio_obsoleti sui rimanenti pending
             arch_res = startup_safety.archive_legacy_residues()
-            assert arch_res["archivedCount"] == 3
+            assert arch_res["archivedCount"] == 4
             assert arch_res["locked"] == []
             assert not legacy_backup.exists()
-            assert not legacy_rep_xlsx.exists()
             assert not legacy_sec_pdf.exists()
+            assert not legacy_bib_xlsx.exists()
+            assert not legacy_prov_docx.exists()
             assert (root / "_archivio_obsoleti" / "_backup_eventi" / "snap_old" / "manifest.json").is_file()
-            assert (rep / "_archivio_obsoleti" / "Centro_Sociale_Sala_Conferenze.xlsx").is_file()
             assert (sec / "_archivio_obsoleti" / "Sala_Provveditori.pdf").is_file()
+            assert (bib / "_archivio_obsoleti" / "Centro_Sociale.xlsx").is_file()
+            assert (prov / "_archivio_obsoleti" / "Biblioteca.docx").is_file()
             # I file attivi non vengono mai toccati
             assert (root / "Calendario_Eventi.xlsx").is_file()
-            assert (rep / "Centro_Sociale.xlsx").is_file()
+            assert (root / "Centro_Sociale.xlsx").is_file()
+            assert (root / "Sala_Provveditori.xlsx").is_file()
             assert (sec / "Centro_Sociale.xlsx").is_file()
+            assert (bib / "Biblioteca.xlsx").is_file()
+            assert (prov / "Sala_Provveditori.xlsx").is_file()
 
     _with_isolated_env(_run)
 

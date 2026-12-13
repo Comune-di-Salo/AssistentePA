@@ -5,6 +5,15 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.1-beta.1] - 2026-12-13
+### Ristrutturazione Edit PDF, export OCR TXT/Markdown, feedback percorso salvataggio e cartelle secondarie Calendario
+- **Nuova UI e flussi dedicati in Edit PDF**: schermata iniziale con 3 scelte nette (*Carica PDF da editare* solo `.pdf` con 3 tab *1. Unisci*, *2. Dividi*, *3. Scrivi*, miniature compatte ed editor a schermo intero come in *Oscura dati*; *Carica PagoPA da dividere* dedicato; *Genera PDF editabile* AcroForm da `.pdf`/`.docx` con percorso di salvataggio).
+- **Feedback percorso di salvataggio unificato**: aggiunto `SavedPathBanner` / `saveBlobWithFeedback` per mostrare il percorso salvato al download in Edit PDF, PDF/A, OCR, Oscura dati, QR Code, Trasparenza e Calendario.
+- **OCR migliorato con esportazione TXT e Markdown**: supporto export `.txt` e `.md` oltre a PDF/DOCX e miglioramenti nel motore OCR locale.
+- **Calendario SharePoint**: supporto cartelle secondarie per report Biblioteca e Sala Provveditori con verifiche di sicurezza percorsi all'avvio.
+
+---
+
 ## [0.15.0-beta.9] - 2026-12-13
 ### Sicurezza disinstallazione solo binari e blocco percorsi calendario
 - **Disinstallazione limitata ai soli binari (`installer.iss`)**: rimossa qualsiasi eliminazione da `%APPDATA%` (preservando `config.json`, prompt `.md` personalizzati e modelli scaricati) e sostituita la cancellazione ricorsiva generica di `{app}` con pulizia mirata delle sole sottocartelle binarie note e rimozione di `{app}` solo se vuota.

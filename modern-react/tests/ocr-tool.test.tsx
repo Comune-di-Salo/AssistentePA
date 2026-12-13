@@ -116,18 +116,26 @@ describe("strumento trasversale OCR", () => {
       }
       if (url === "/api/ocr/export") {
         const body = JSON.parse(String(options?.body || "{}"));
-        const isDocx = body.format === "docx";
+        const fmt = String(body.format || "pdf");
+        const mimeMap: Record<string, string> = {
+          pdf: "application/pdf",
+          docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          txt: "text/plain; charset=utf-8",
+          md: "text/markdown; charset=utf-8",
+        };
+        const contentMap: Record<string, string> = {
+          pdf: "%PDF-ocr",
+          docx: "PK-docx",
+          txt: "Pagina 1 nitida",
+          md: "# Delibera\n\n| Voce | Importo |",
+        };
+        const mime = mimeMap[fmt] || "application/pdf";
         return {
           ok: true,
           headers: {
-            get: (name: string) =>
-              name === "Content-Type"
-                ? isDocx
-                  ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  : "application/pdf"
-                : null,
+            get: (name: string) => (name === "Content-Type" ? mime : null),
           },
-          blob: async () => new Blob([isDocx ? "PK-docx" : "%PDF-ocr"], {type: isDocx ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf"}),
+          blob: async () => new Blob([contentMap[fmt] || ""], {type: mime}),
         };
       }
       return {ok: true, json: async () => ({})};
@@ -156,6 +164,23 @@ describe("strumento trasversale OCR", () => {
     await waitFor(() => expect(saveFileMock).toHaveBeenCalledTimes(1));
     expect(saveFileMock.mock.calls[0][0].defaultPath).toBe("Delibera_OCR.docx");
     expect(screen.getAllByText(/C:\\Documenti\\Delibera_OCR\.docx/).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("radio", {name: /\.txt testo semplice/i}));
+    fireEvent.click(screen.getByRole("button", {name: /Salva testo \(\.txt\)/i}));
+
+    await waitFor(() => expect(saveFileMock).toHaveBeenCalledTimes(2));
+    expect(saveFileMock.mock.calls[1][0].defaultPath).toBe("Delibera_OCR.txt");
+    expect(saveFileMock.mock.calls[1][0].filters[0].extensions).toEqual(["txt"]);
+    expect(screen.getAllByText(/C:\\Documenti\\Delibera_OCR\.txt/).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("radio", {name: /\.md Markdown/i}));
+    fireEvent.click(screen.getByRole("button", {name: /Salva Markdown \(\.md\)/i}));
+
+    await waitFor(() => expect(saveFileMock).toHaveBeenCalledTimes(3));
+    expect(saveFileMock.mock.calls[2][0].defaultPath).toBe("Delibera_OCR.md");
+    expect(saveFileMock.mock.calls[2][0].filters[0].extensions).toEqual(["md"]);
+    expect(screen.getAllByText(/C:\\Documenti\\Delibera_OCR\.md/).length).toBeGreaterThanOrEqual(1);
+
     expect(fetchCalls).toContain("/api/upload");
     expect(fetchCalls).toContain("/api/ocr/run");
     expect(fetchCalls).toContain("/api/ocr/export");

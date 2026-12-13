@@ -28,8 +28,10 @@ import calendar_tools
 
 SPACE_REPORT_GROUPS: list[dict[str, Any]] = [
     {"key": "centro_sociale", "label": "Centro Sociale", "prefix": "Centro_Sociale", "match": "centro sociale", "split_rooms": True},
+    {"key": "biblioteca", "label": "Biblioteca", "prefix": "Biblioteca", "match": "biblioteca", "split_rooms": True},
     {"key": "sala_provveditori", "label": "Sala Provveditori", "prefix": "Sala_Provveditori", "match": "sala provveditori", "split_rooms": False},
 ]
+PRIMARY_SPACE_REPORT_GROUPS: tuple[str, ...] = ("centro_sociale", "sala_provveditori")
 FORMATS = ("xlsx", "docx", "pdf")
 COLUMNS = ["Data", "Orario", "Evento", "Descrizione", "Organizzatore", "Stato"]
 
@@ -100,7 +102,15 @@ def _row(ev: dict[str, Any]) -> list[str]:
 
 def _sections(group: dict[str, Any], events: list[dict[str, Any]], spaces: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
     if group["split_rooms"]:
-        return [(room, _events_for_room(events, room)) for room in group_rooms(group, spaces)]
+        rooms = group_rooms(group, spaces)
+        res = [(room, _events_for_room(events, room)) for room in rooms]
+        room_keys = {_key(r) for r in rooms}
+        label_key = _key(group["label"])
+        if label_key not in room_keys:
+            extra = _events_for_room(events, group["label"])
+            if extra:
+                res.append((group["label"], extra))
+        return res
     rows: list[dict[str, Any]] = []
     for room in group_rooms(group, spaces):
         rows.extend(_events_for_room(events, room))
@@ -109,7 +119,12 @@ def _sections(group: dict[str, Any], events: list[dict[str, Any]], spaces: list[
 
 
 def _sheet_title(name: str, used: set[str]) -> str:
-    base = name.replace("Centro Sociale ", "").strip() or name
+    base = name
+    for prefix in ("Centro Sociale ", "Biblioteca "):
+        if base.startswith(prefix):
+            base = base[len(prefix):].strip()
+            break
+    base = base or name
     for ch in '[]:*?/\\':
         base = base.replace(ch, " ")
     base = base[:28]
@@ -325,6 +340,8 @@ def build_report_payloads(
 
 def _group_events(group: dict[str, Any], events: list[dict[str, Any]], spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
     keys = {_key(r) for r in group_rooms(group, spaces)}
+    if group.get("split_rooms"):
+        keys.add(_key(group["label"]))
     return [
         ev
         for ev in events

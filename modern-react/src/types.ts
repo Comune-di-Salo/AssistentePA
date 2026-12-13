@@ -320,6 +320,8 @@ export type CalendarConfig = {
   entityName: string;
   spaceReportsDir?: string;
   centroSocialeSecondaryDir?: string;
+  bibliotecaSecondaryDir?: string;
+  salaProvveditoriSecondaryDir?: string;
 };
 
 export type CalendarSyncLockedItem = {
@@ -681,9 +683,26 @@ export type VersionPolicyStatus = {
 };
 
 export type PathValidationItem = {
-  key: "rootDir" | "databaseDir" | "spaceReportsDir" | "centroSocialeSecondaryDir";
-  configKey: "rootDir" | "spaceReportsDir" | "centroSocialeSecondaryDir";
-  syncTarget: "root" | "database" | "spaceReports" | "centroSocialeSecondary";
+  key:
+    | "rootDir"
+    | "databaseDir"
+    | "spaceReportsDir"
+    | "centroSocialeSecondaryDir"
+    | "bibliotecaSecondaryDir"
+    | "salaProvveditoriSecondaryDir";
+  configKey:
+    | "rootDir"
+    | "spaceReportsDir"
+    | "centroSocialeSecondaryDir"
+    | "bibliotecaSecondaryDir"
+    | "salaProvveditoriSecondaryDir";
+  syncTarget:
+    | "root"
+    | "database"
+    | "spaceReports"
+    | "centroSocialeSecondary"
+    | "bibliotecaSecondary"
+    | "salaProvveditoriSecondary";
   label: string;
   path: string;
   exists: boolean;

@@ -389,6 +389,8 @@ def _default_config() -> dict:
         "calendar_entity_name": "Città di Salò",
         "calendar_space_reports_dir": "",
         "calendar_centro_sociale_secondary_dir": "",
+        "calendar_biblioteca_secondary_dir": "",
+        "calendar_sala_provveditori_secondary_dir": "",
         "dashboard_layout": normalize_dashboard_prefs(None),
         "operator_profile": {"first_name": "", "last_name": "", "email": ""},
         "migrated_to_version": "",
@@ -653,6 +655,10 @@ def save_config(patch: dict) -> dict:
             cfg["calendar_space_reports_dir"] = str(patch["calendar_space_reports_dir"] or "").strip()
         if "calendar_centro_sociale_secondary_dir" in patch:
             cfg["calendar_centro_sociale_secondary_dir"] = str(patch["calendar_centro_sociale_secondary_dir"] or "").strip()
+        if "calendar_biblioteca_secondary_dir" in patch:
+            cfg["calendar_biblioteca_secondary_dir"] = str(patch["calendar_biblioteca_secondary_dir"] or "").strip()
+        if "calendar_sala_provveditori_secondary_dir" in patch:
+            cfg["calendar_sala_provveditori_secondary_dir"] = str(patch["calendar_sala_provveditori_secondary_dir"] or "").strip()
 
         if "dashboard_layout" in patch:
             cfg["dashboard_layout"] = normalize_dashboard_prefs(patch.get("dashboard_layout"))

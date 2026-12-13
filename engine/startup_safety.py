@@ -391,39 +391,26 @@ def validate_configured_paths(cfg: dict[str, Any] | None = None) -> dict[str, An
                 _add_suspended("database")
                 _add_suspended("root")
 
-    rep_str = str(c.get("spaceReportsDir") or "").strip()
-    if rep_str:
-        rep_ok = Path(rep_str).is_dir()
-        rep_entry = {
-            "key": "spaceReportsDir",
-            "configKey": "spaceReportsDir",
-            "syncTarget": "spaceReports",
-            "label": "Cartella report sale (Centro Sociale e Sala Provveditori)",
-            "path": rep_str,
-            "exists": rep_ok,
-            "optional": True,
-        }
-        checked.append(rep_entry)
-        if not rep_ok:
-            missing.append({**rep_entry, "reason": "La cartella dei report per sale non esiste più sul percorso configurato."})
-            _add_suspended("spaceReports")
-
-    sec_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
-    if sec_str:
-        sec_ok = Path(sec_str).is_dir()
-        sec_entry = {
-            "key": "centroSocialeSecondaryDir",
-            "configKey": "centroSocialeSecondaryDir",
-            "syncTarget": "centroSocialeSecondary",
-            "label": "Cartella secondaria Centro Sociale",
-            "path": sec_str,
-            "exists": sec_ok,
-            "optional": True,
-        }
-        checked.append(sec_entry)
-        if not sec_ok:
-            missing.append({**sec_entry, "reason": "La cartella secondaria dedicata al Centro Sociale non esiste più sul percorso configurato."})
-            _add_suspended("centroSocialeSecondary")
+    for target in calendar_tools.SECONDARY_SPACE_TARGETS:
+        sec_str = str(c.get(target["cfgKey"]) or "").strip()
+        if sec_str:
+            sec_ok = Path(sec_str).is_dir()
+            sec_entry = {
+                "key": target["cfgKey"],
+                "configKey": target["cfgKey"],
+                "syncTarget": target["syncTarget"],
+                "label": f"Cartella {target['dirLabel']}",
+                "path": sec_str,
+                "exists": sec_ok,
+                "optional": True,
+            }
+            checked.append(sec_entry)
+            if not sec_ok:
+                missing.append({
+                    **sec_entry,
+                    "reason": f"La cartella {target['dirLabel']} non esiste più sul percorso configurato.",
+                })
+                _add_suspended(target["syncTarget"])
 
     return {
         "valid": len(missing) == 0,
@@ -663,7 +650,15 @@ def detect_legacy_residues(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
 
     if root_str and Path(root_str).is_dir():
         root = Path(root_str)
-        expected_root_files = {p.name.lower() for p in calendar_tools._export_file_paths(root, prefix).values()}
+        primary_groups = [
+            grp for grp in calendar_space_reports.SPACE_REPORT_GROUPS
+            if grp["key"] in calendar_space_reports.PRIMARY_SPACE_REPORT_GROUPS
+        ]
+        expected_root_files = {p.name.lower() for p in calendar_tools._export_file_paths(root, prefix).values()} | {
+            f"{grp['prefix']}.{fmt}".lower()
+            for grp in primary_groups
+            for fmt in calendar_space_reports.FORMATS
+        }
         for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
             if _is_ignored_system_name(entry.name) or entry.name in (calendar_tools.DATA_SUBDIR, ARCHIVE_SUBDIR):
                 continue
@@ -679,7 +674,11 @@ def detect_legacy_residues(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                     continue
                 if _is_year_folder_name(entry.name):
                     year = int(entry.name)
-                    expected_year_files = {p.name.lower() for p in calendar_tools._year_export_file_paths(root, prefix, year).values()}
+                    expected_year_files = {p.name.lower() for p in calendar_tools._year_export_file_paths(root, prefix, year).values()} | {
+                        f"{grp['prefix']}_{year}.{fmt}".lower()
+                        for grp in primary_groups
+                        for fmt in calendar_space_reports.FORMATS
+                    }
                     for y_entry in sorted(entry.iterdir(), key=lambda p: p.name.lower()):
                         if _is_ignored_system_name(y_entry.name) or y_entry.name == ARCHIVE_SUBDIR:
                             continue
@@ -713,69 +712,26 @@ def detect_legacy_residues(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                         "File di esportazione obsoleto o con vecchio prefisso non più gestito dalla struttura attuale.",
                     ))
 
-    rep_str = str(c.get("spaceReportsDir") or "").strip()
-    rep_norm = calendar_tools._norm_dir_str(rep_str)
-    if rep_str and rep_norm != root_norm and Path(rep_str).is_dir():
-        rep = Path(rep_str)
-        expected_rep_files = {
-            f"{grp['prefix']}.{fmt}".lower()
-            for grp in calendar_space_reports.SPACE_REPORT_GROUPS
-            for fmt in calendar_space_reports.FORMATS
-        }
-        for entry in sorted(rep.iterdir(), key=lambda p: p.name.lower()):
-            if _is_ignored_system_name(entry.name) or entry.name == ARCHIVE_SUBDIR:
-                continue
-            if entry.is_dir():
-                if _is_year_folder_name(entry.name):
-                    year = int(entry.name)
-                    expected_year_rep = {
-                        f"{grp['prefix']}_{year}.{fmt}".lower()
-                        for grp in calendar_space_reports.SPACE_REPORT_GROUPS
-                        for fmt in calendar_space_reports.FORMATS
-                    }
-                    for y_entry in sorted(entry.iterdir(), key=lambda p: p.name.lower()):
-                        if _is_ignored_system_name(y_entry.name) or y_entry.name == ARCHIVE_SUBDIR:
-                            continue
-                        if y_entry.is_file() and y_entry.suffix.lower() in _EXPORT_EXTENSIONS:
-                            if y_entry.name.lower() not in expected_year_rep:
-                                _add(_make_residue_item(
-                                    rep,
-                                    y_entry,
-                                    f"Report sale ({year})",
-                                    "legacy_space_report_year",
-                                    f"Report sala obsoleto nella sottocartella `{year}`.",
-                                ))
-                else:
-                    _add(_make_residue_item(
-                        rep,
-                        entry,
-                        "Report sale",
-                        "legacy_space_report_dir",
-                        "Sottocartella legacy nella directory report sale.",
-                    ))
-                continue
-            if entry.is_file() and entry.suffix.lower() in _EXPORT_EXTENSIONS:
-                if entry.name.lower() not in expected_rep_files:
-                    _add(_make_residue_item(
-                        rep,
-                        entry,
-                        "Report sale",
-                        "legacy_space_report",
-                        "Vecchio file report sala non più previsto dalla struttura corrente (ora unificato per gruppo).",
-                    ))
-
-    sec_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
-    sec_norm = calendar_tools._norm_dir_str(sec_str)
-    if sec_str and sec_norm not in (root_norm, rep_norm) and Path(sec_str).is_dir():
+    seen_sec_norms = {root_norm}
+    groups_by_key = {grp["key"]: grp for grp in calendar_space_reports.SPACE_REPORT_GROUPS}
+    for target in calendar_tools.SECONDARY_SPACE_TARGETS:
+        sec_str = str(c.get(target["cfgKey"]) or "").strip()
+        sec_norm = calendar_tools._norm_dir_str(sec_str)
+        grp = groups_by_key.get(target["groupKey"])
+        if not sec_str or not grp or sec_norm in seen_sec_norms or not Path(sec_str).is_dir():
+            continue
+        seen_sec_norms.add(sec_norm)
         sec = Path(sec_str)
-        expected_sec_files = {f"centro_sociale.{fmt}" for fmt in calendar_space_reports.FORMATS}
+        sec_prefix = grp["prefix"].lower()
+        loc_label = f"{target['label']} opzionale"
+        expected_sec_files = {f"{sec_prefix}.{fmt}" for fmt in calendar_space_reports.FORMATS}
         for entry in sorted(sec.iterdir(), key=lambda p: p.name.lower()):
             if _is_ignored_system_name(entry.name) or entry.name == ARCHIVE_SUBDIR:
                 continue
             if entry.is_dir():
                 if _is_year_folder_name(entry.name):
                     year = int(entry.name)
-                    expected_year_sec = {f"centro_sociale_{year}.{fmt}" for fmt in calendar_space_reports.FORMATS}
+                    expected_year_sec = {f"{sec_prefix}_{year}.{fmt}" for fmt in calendar_space_reports.FORMATS}
                     for y_entry in sorted(entry.iterdir(), key=lambda p: p.name.lower()):
                         if _is_ignored_system_name(y_entry.name) or y_entry.name == ARCHIVE_SUBDIR:
                             continue
@@ -784,17 +740,17 @@ def detect_legacy_residues(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                                 _add(_make_residue_item(
                                     sec,
                                     y_entry,
-                                    f"Centro Sociale secondaria ({year})",
+                                    f"{loc_label} ({year})",
                                     "legacy_secondary_year",
-                                    f"File obsoleto o non pertinente nella cartella secondaria Centro Sociale (`{year}`).",
+                                    f"File obsoleto o non pertinente nella cartella {target['dirLabel']} (`{year}`).",
                                 ))
                 else:
                     _add(_make_residue_item(
                         sec,
                         entry,
-                        "Centro Sociale secondaria",
+                        loc_label,
                         "legacy_secondary_dir",
-                        "Sottocartella non prevista nella directory secondaria Centro Sociale.",
+                        f"Sottocartella non prevista nella directory {target['dirLabel']}.",
                     ))
                 continue
             if entry.is_file() and entry.suffix.lower() in _EXPORT_EXTENSIONS:
@@ -802,9 +758,9 @@ def detect_legacy_residues(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                     _add(_make_residue_item(
                         sec,
                         entry,
-                        "Centro Sociale secondaria",
+                        loc_label,
                         "legacy_secondary_file",
-                        "File obsoleto o di altra sala presente nella cartella dedicata esclusivamente al Centro Sociale.",
+                        f"File obsoleto o di altra sala presente nella cartella dedicata esclusivamente a {target['label']}.",
                     ))
 
     pending = [item for item in items if item["normPath"] not in ignored_set]

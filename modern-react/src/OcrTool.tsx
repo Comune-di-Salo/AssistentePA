@@ -1,4 +1,5 @@
 import * as React from "react";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import type {
   DownloadProgress,
   OcrPageResult,
@@ -10,7 +11,63 @@ import type {
 
 type OcrMode = "auto" | "force";
 type OcrPreset = "fast" | "balanced" | "accurate";
-type OutputFormat = "pdf" | "docx";
+type OutputFormat = "pdf" | "docx" | "txt" | "md";
+
+type ExportFormatMeta = {
+  label: string;
+  description: string;
+  progressNotice: string;
+  buttonLabel: string;
+  saveTitle: string;
+  filters: Array<{name: string; extensions: string[]}>;
+  pickerTypes: Array<{description: string; accept: Record<string, string[]>}>;
+};
+
+const EXPORT_FORMAT_ORDER: OutputFormat[] = ["pdf", "docx", "txt", "md"];
+
+const EXPORT_FORMAT_META: Record<OutputFormat, ExportFormatMeta> = {
+  pdf: {
+    label: ".pdf ricercabile",
+    description: "Livello di testo invisibile selezionabile",
+    progressNotice: "Generazione PDF ricercabile con livello di testo invisibile…",
+    buttonLabel: "Salva PDF ricercabile…",
+    saveTitle: "Salva PDF ricercabile",
+    filters: [{name: "PDF ricercabile (*.pdf)", extensions: ["pdf"]}],
+    pickerTypes: [{description: "Documento PDF ricercabile", accept: {"application/pdf": [".pdf"]}}],
+  },
+  docx: {
+    label: ".docx formattato",
+    description: "Layout fedele: paragrafi, allineamenti e tabelle",
+    progressNotice: "Generazione documento Word (.docx) fedele al layout…",
+    buttonLabel: "Salva Word (.docx)…",
+    saveTitle: "Salva documento Word (.docx)",
+    filters: [{name: "Documento Word (*.docx)", extensions: ["docx"]}],
+    pickerTypes: [
+      {
+        description: "Documento Word (.docx)",
+        accept: {"application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"]},
+      },
+    ],
+  },
+  txt: {
+    label: ".txt testo semplice",
+    description: "Testo pulito senza formattazione",
+    progressNotice: "Generazione file di testo (.txt)…",
+    buttonLabel: "Salva testo (.txt)…",
+    saveTitle: "Salva testo semplice (.txt)",
+    filters: [{name: "Testo semplice (*.txt)", extensions: ["txt"]}],
+    pickerTypes: [{description: "File di testo (.txt)", accept: {"text/plain": [".txt"]}}],
+  },
+  md: {
+    label: ".md Markdown",
+    description: "Strutturato con titoli, elenchi e tabelle",
+    progressNotice: "Generazione documento Markdown (.md)…",
+    buttonLabel: "Salva Markdown (.md)…",
+    saveTitle: "Salva documento Markdown (.md)",
+    filters: [{name: "Markdown (*.md)", extensions: ["md"]}],
+    pickerTypes: [{description: "Documento Markdown (.md)", accept: {"text/markdown": [".md"]}}],
+  },
+};
 
 const MAX_PDF_SIZE = 80 * 1024 * 1024;
 
@@ -33,37 +90,6 @@ function sanitizeBaseName(name: string): string {
 
 function uploadContentType(name: string): string {
   return /\.p7m$/i.test(name) ? "application/pkcs7-mime" : "application/pdf";
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const commaIdx = dataUrl.indexOf(",");
-      resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl);
-    };
-    reader.onerror = () => reject(new Error("Impossibile codificare il file esportato."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function triggerBrowserDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-function parentDirOf(filePath: string): string {
-  const normalized = filePath.replace(/\\/g, "/");
-  const idx = normalized.lastIndexOf("/");
-  if (idx <= 0) return "";
-  return filePath.slice(0, idx);
 }
 
 export function OcrTool({
@@ -237,14 +263,11 @@ export function OcrTool({
   async function handleExport(formatOverride?: OutputFormat) {
     if (!file || exporting || running || uploading) return;
     const fmt = formatOverride || outputFormat;
+    const fmtMeta = EXPORT_FORMAT_META[fmt];
     setExporting(true);
     setError("");
     setSavedPath("");
-    setNotice(
-      fmt === "pdf"
-        ? "Generazione PDF ricercabile con livello di testo invisibile…"
-        : "Generazione documento Word (.docx) formattato…"
-    );
+    setNotice(fmtMeta.progressNotice);
     try {
       const resp = await fetch("/api/ocr/export", {
         method: "POST",
@@ -257,66 +280,18 @@ export function OcrTool({
       }
       const blob = await resp.blob();
       const suggestedName = `${sanitizeBaseName(file.filename)}_OCR.${fmt}`;
-      const desktopBridge = (window as any).pdfSuiteDesktop;
-
-      if (desktopBridge?.saveFile) {
-        const base64Data = await blobToBase64(blob);
-        const filters =
-          fmt === "pdf"
-            ? [{name: "PDF ricercabile (*.pdf)", extensions: ["pdf"]}]
-            : [{name: "Documento Word (*.docx)", extensions: ["docx"]}];
-        const saveRes = await desktopBridge.saveFile({
-          title: fmt === "pdf" ? "Salva PDF ricercabile" : "Salva documento Word (.docx)",
-          defaultPath: suggestedName,
-          filters,
-          base64Data,
-        });
-        if (saveRes?.cancelled) {
-          setNotice("Salvataggio annullato.");
-          return;
-        }
-        if (saveRes?.error) {
-          throw new Error(saveRes.error);
-        }
-        setSavedPath(String(saveRes?.path || suggestedName));
-        setNotice(`File salvato in: ${saveRes?.path || suggestedName}`);
+      const saveRes = await saveBlobWithFeedback(blob, suggestedName, {
+        title: fmtMeta.saveTitle,
+        filters: fmtMeta.filters,
+        pickerTypes: fmtMeta.pickerTypes,
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
         return;
       }
-
-      const showSaveFilePicker = (window as any).showSaveFilePicker;
-      if (typeof showSaveFilePicker === "function") {
-        try {
-          const handle = await showSaveFilePicker({
-            suggestedName,
-            types: [
-              fmt === "pdf"
-                ? {description: "Documento PDF ricercabile", accept: {"application/pdf": [".pdf"]}}
-                : {
-                    description: "Documento Word (.docx)",
-                    accept: {
-                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
-                    },
-                  },
-            ],
-          });
-          const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          const chosenName = handle.name || suggestedName;
-          setSavedPath(chosenName);
-          setNotice(`File salvato: ${chosenName}`);
-          return;
-        } catch (pickerErr: any) {
-          if (pickerErr?.name === "AbortError") {
-            setNotice("Salvataggio annullato.");
-            return;
-          }
-          // Se il browser blocca showSaveFilePicker, prosegui con download standard
-        }
-      }
-
-      triggerBrowserDownload(blob, suggestedName);
-      setNotice(`Esportazione completata: ${suggestedName}`);
+      const resolvedPath = saveRes.path || suggestedName;
+      setSavedPath(resolvedPath);
+      setNotice(saveRes.path ? saveRes.notice : `File salvato nella cartella Download: ${suggestedName}`);
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -411,7 +386,7 @@ export function OcrTool({
             {uploading ? "Lettura in corso…" : "Scegli PDF o .p7m"}
           </button>
           <small>
-            Livello 1: ONNX locale + cache SHA-256 · Livello 2: Fallback AI automatico su confidenza bassa / tabelle · Output: PDF o DOCX
+            Livello 1: ONNX locale + cache SHA-256 · Livello 2: Fallback AI automatico su confidenza bassa / tabelle · Output: PDF, DOCX, TXT o MD
           </small>
         </section>
       ) : (
@@ -591,32 +566,27 @@ export function OcrTool({
                 <div className="ocr-export-box">
                   <span className="ocr-export-title">Formato di output</span>
                   <div className="ocr-format-choices" role="radiogroup" aria-label="Formato di output OCR">
-                    <label className={`ocr-format-choice ${outputFormat === "pdf" ? "selected" : ""}`}>
-                      <input
-                        type="radio"
-                        name="ocrOutputFormat"
-                        value="pdf"
-                        checked={outputFormat === "pdf"}
-                        onChange={() => setOutputFormat("pdf")}
-                      />
-                      <div>
-                        <strong>.pdf ricercabile</strong>
-                        <small>Livello di testo invisibile selezionabile</small>
-                      </div>
-                    </label>
-                    <label className={`ocr-format-choice ${outputFormat === "docx" ? "selected" : ""}`}>
-                      <input
-                        type="radio"
-                        name="ocrOutputFormat"
-                        value="docx"
-                        checked={outputFormat === "docx"}
-                        onChange={() => setOutputFormat("docx")}
-                      />
-                      <div>
-                        <strong>.docx formattato</strong>
-                        <small>Titoli, paragrafi, elenchi e tabelle</small>
-                      </div>
-                    </label>
+                    {EXPORT_FORMAT_ORDER.map(fmtKey => {
+                      const fmtMeta = EXPORT_FORMAT_META[fmtKey];
+                      return (
+                        <label
+                          key={fmtKey}
+                          className={`ocr-format-choice ${outputFormat === fmtKey ? "selected" : ""}`}
+                        >
+                          <input
+                            type="radio"
+                            name="ocrOutputFormat"
+                            value={fmtKey}
+                            checked={outputFormat === fmtKey}
+                            onChange={() => setOutputFormat(fmtKey)}
+                          />
+                          <div>
+                            <strong>{fmtMeta.label}</strong>
+                            <small>{fmtMeta.description}</small>
+                          </div>
+                        </label>
+                      );
+                    })}
                   </div>
 
                   <button
@@ -625,27 +595,10 @@ export function OcrTool({
                     disabled={busy}
                     onClick={() => handleExport()}
                   >
-                    {exporting
-                      ? "Esportazione in corso…"
-                      : outputFormat === "pdf"
-                        ? "Salva PDF ricercabile…"
-                        : "Salva Word (.docx)…"}
+                    {exporting ? "Esportazione in corso…" : EXPORT_FORMAT_META[outputFormat].buttonLabel}
                   </button>
 
-                  {savedPath && (
-                    <div className="ocr-saved-path">
-                      <span>Salvato in: <code>{savedPath}</code></span>
-                      {(window as any).pdfSuiteDesktop?.openFolder && parentDirOf(savedPath) && (
-                        <button
-                          type="button"
-                          className="btn small light"
-                          onClick={() => (window as any).pdfSuiteDesktop.openFolder(parentDirOf(savedPath))}
-                        >
-                          Apri cartella
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  <SavedPathBanner savedPath={savedPath} />
                 </div>
               </div>
             </section>

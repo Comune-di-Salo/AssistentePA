@@ -1,6 +1,7 @@
 import * as React from "react";
 import JSZip from "jszip";
 import "./tools.css";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import type {DownloadProgress, PiiStatus, PiiSuggestResponse, PiiSuggestion, UploadMeta} from "./types";
 
 export type PDFTool = "redact" | "pdfa";
@@ -38,6 +39,9 @@ type PdfaItemResult = {
   hasSignatures?: boolean;
   validated?: boolean;
   validator?: string;
+  blob?: Blob | null;
+  savedPath?: string;
+  downloaded?: boolean;
 };
 type PdfaRunState = {
   phase: "idle" | "converting" | "done";
@@ -76,17 +80,6 @@ function uploadContentType(name: string): string {
   if (/\.docx$/i.test(name)) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   if (/\.p7m$/i.test(name)) return "application/pkcs7-mime";
   return "application/pdf";
-}
-
-function downloadFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 async function downloadResult(url: string, input: object) {
@@ -191,6 +184,8 @@ export function PDFTools({
   const [reviewConfirmed, setReviewConfirmed] = React.useState(false);
   const [asPdfa, setAsPdfa] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [savingFile, setSavingFile] = React.useState(false);
+  const [savedPath, setSavedPath] = React.useState("");
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState(() =>
     initialFile && initialPii?.suggestions?.length
@@ -411,7 +406,7 @@ export function PDFTools({
     if (!candidate || busy) return;
     if (!/\.(pdf|p7m)$/i.test(candidate.name)) {setError("Seleziona un documento PDF o .p7m."); return;}
     if (candidate.size > MAX_PDF_SIZE) {setError("Il limite per documento è 80 MB."); return;}
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); setError(""); setNotice(""); setSavedPath("");
     try {
       const response = await fetch("/api/upload", {
         method: "POST",
@@ -433,7 +428,7 @@ export function PDFTools({
   async function convertDirectFiles(candidates: File[]) {
     if (isRedact || busy || candidates.length === 0) return;
     if (inputRef.current) inputRef.current.value = "";
-    setError(""); setNotice("");
+    setError(""); setNotice(""); setSavedPath("");
     const rejected: string[] = [];
     const accepted: File[] = [];
     const known = new Set<string>();
@@ -485,7 +480,6 @@ export function PDFTools({
     let successes = 0;
     let signed = 0;
     let verapdfCount = 0;
-    let onlyResult: {blob: Blob; name: string} | null = null;
     let lastUploaded: Upload | null = null;
 
     try {
@@ -512,7 +506,6 @@ export function PDFTools({
           const {blob, validated, validator} = await downloadPdfaResult("/api/pdfa", {});
           if (validated) verapdfCount += 1;
           archive.file(outName, blob);
-          onlyResult = {blob, name: outName};
           successes += 1;
           results.push({
             sourceName: source.name,
@@ -525,6 +518,9 @@ export function PDFTools({
             hasSignatures: Boolean(meta.signatureFlag > 0 || meta.hasSignatures),
             validated,
             validator,
+            blob,
+            downloaded: false,
+            savedPath: "",
           });
         } catch (err) {
           results.push({
@@ -538,16 +534,10 @@ export function PDFTools({
 
       let downloadBlob: Blob | null = null;
       let downloadName = "";
-      if (successes === 1 && accepted.length === 1 && onlyResult) {
-        downloadBlob = onlyResult.blob;
-        downloadName = onlyResult.name;
-        downloadFile(onlyResult.blob, onlyResult.name);
-      } else if (successes > 0) {
-        setNotice(`Preparazione ZIP: ${successes} PDF/A-2b convertiti…`);
-        const zip = await archive.generateAsync({type: "blob", compression: "STORE"});
-        downloadBlob = zip;
+      if (successes > 1) {
+        setNotice(`Preparazione archivio: ${successes} PDF/A-2b convertiti…`);
+        downloadBlob = await archive.generateAsync({type: "blob", compression: "STORE"});
         downloadName = "Assistente_PA_PDF-A-2b.zip";
-        downloadFile(zip, downloadName);
       }
 
       setPdfaRun({
@@ -569,7 +559,7 @@ export function PDFTools({
         errParts.push(rejected.slice(0, 3).join(" · ") + (rejected.length > 3 ? ` · +${rejected.length - 3} esclusi` : ""));
       }
       if (failures) {
-        errParts.push(`${failures} document${failures === 1 ? "o non è stato convertito" : "i non sono stati convertiti"}.${successes ? " I file riusciti sono stati scaricati." : ""}`);
+        errParts.push(`${failures} document${failures === 1 ? "o non è stato convertito" : "i non sono stati convertiti"}.${successes ? " I file riusciti sono pronti per il download." : ""}`);
       }
       if (errParts.length) setError(errParts.join(" — "));
 
@@ -578,7 +568,7 @@ export function PDFTools({
           ? "Validazione ISO VeraPDF superata."
           : "Pre-verifica PDF/A-2b superata.";
         const sigNote = signed ? ` Attenzione: ${signed} document${signed === 1 ? "o" : "i"} con firma digitale (la conversione può invalidarla).` : "";
-        setNotice(`${successes} PDF/A-2b ${successes === 1 ? "creato" : "creati"} e scaricato${successes === 1 ? "" : "i"}${accepted.length > 1 ? " in un ZIP" : ""}. ${valNote}${sigNote}`);
+        setNotice(`${successes} PDF/A-2b ${successes === 1 ? "pronto" : "pronti"} per il download. ${valNote}${sigNote}`);
       } else {
         setNotice("");
       }
@@ -588,6 +578,66 @@ export function PDFTools({
       setPdfaRun(prev => ({...prev, phase: "done", results}));
     } finally {
       setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  async function handleDownloadPdfaItem(index: number) {
+    const item = pdfaRun.results[index];
+    if (!item || item.status !== "completed" || !item.blob || busy || savingFile) return;
+    setSavingFile(true);
+    setError("");
+    try {
+      const saveRes = await saveBlobWithFeedback(item.blob, item.outputName, {
+        title: "Salva PDF/A-2b",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      setNotice(saveRes.notice);
+      setPdfaRun(prev => ({
+        ...prev,
+        results: prev.results.map((entry, idx) =>
+          idx === index
+            ? {...entry, downloaded: true, savedPath: saveRes.path}
+            : entry
+        ),
+      }));
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingFile(false);
+    }
+  }
+
+  async function handleDownloadPdfaZip() {
+    if (!pdfaRun.downloadBlob || !pdfaRun.downloadName || busy || savingFile) return;
+    setSavingFile(true);
+    setError("");
+    try {
+      const saveRes = await saveBlobWithFeedback(pdfaRun.downloadBlob, pdfaRun.downloadName, {
+        title: "Salva archivio PDF/A-2b (.zip)",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      setNotice(saveRes.notice);
+      setPdfaRun(prev => ({
+        ...prev,
+        results: prev.results.map(entry =>
+          entry.status === "completed" ? {...entry, downloaded: true} : entry
+        ),
+      }));
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingFile(false);
     }
   }
 
@@ -848,26 +898,43 @@ export function PDFTools({
     if (!file || busy || (isRedact && activeBoxes.length === 0)) return;
     if (isRedact && !reviewConfirmed) return;
     setReviewOpen(false);
-    setBusy(true); setError(""); setNotice(isRedact ? "Applicazione degli oscuramenti in corso…" : "Conversione PDF/A-2b in corso…");
+    setBusy(true); setError(""); setSavedPath(""); setNotice(isRedact ? "Applicazione degli oscuramenti in corso…" : "Conversione PDF/A-2b in corso…");
     try {
       const payloadBoxes = activeBoxes.map(({page: p, x0, y0, x1, y1}) => ({page: p, x0, y0, x1, y1}));
       const blob = await downloadResult(isRedact ? "/api/redact" : "/api/pdfa",
         isRedact ? {boxes: payloadBoxes, pdfa: asPdfa} : {});
       const suffix = isRedact ? (asPdfa ? "_OSCURATO_PDF-A-2b" : "_OSCURATO") : "_PDF-A-2b";
-      downloadFile(blob, basename(file.filename) + suffix + ".pdf");
-      setNotice(isRedact
-        ? `Esportazione completata: ${activeBoxes.length} aree oscurate${asPdfa ? " e conversione PDF/A-2b" : ""}. Controlla il risultato prima di distribuirlo.`
-        : "PDF/A-2b creato. Verificati metadati dichiarati e profilo colore; per la conformità ISO completa è necessaria una verifica indipendente con veraPDF.");
+      const suggestedName = basename(file.filename) + suffix + ".pdf";
+      const saveRes = await saveBlobWithFeedback(blob, suggestedName, {
+        title: isRedact
+          ? (asPdfa ? "Salva PDF oscurato (PDF/A-2b)" : "Salva PDF oscurato")
+          : "Salva PDF/A-2b",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      if (isRedact) {
+        const summary = `${activeBoxes.length} aree oscurate${asPdfa ? " e conversione PDF/A-2b" : ""}. Controlla il risultato prima di distribuirlo.`;
+        setNotice(saveRes.path ? `${saveRes.notice} — ${summary}` : `Esportazione completata: ${summary}`);
+      } else {
+        const summary = "PDF/A-2b creato. Verificati metadati dichiarati e profilo colore; per la conformità ISO completa è necessaria una verifica indipendente con veraPDF.";
+        setNotice(saveRes.path ? `${saveRes.notice} — ${summary}` : summary);
+      }
     } catch (err) {setNotice(""); setError(err instanceof Error ? err.message : String(err));}
     finally {setBusy(false);}
   }
+
+  const completedPdfaCount = pdfaRun.results.filter(r => r.status === "completed").length;
+  const downloadedPdfaCount = pdfaRun.results.filter(r => r.downloaded).length;
 
   return <div className="tool-page">
     <div className="tool-heading">
       <div>
         <div className="eyebrow">STRUMENTI PDF / {isRedact ? "PRIVACY · RIZZO PII" : "ARCHIVIAZIONE"}</div>
         <h1>{isRedact ? "Oscura dati sensibili" : "Converti in PDF/A"}</h1>
-        <p>{isRedact ? "Carica un PDF, usa i suggerimenti automatici Rizzo PII (anche su scansioni OCR) oppure disegna/modifica manualmente i riquadri sull'anteprima." : "Trascina o seleziona un file PDF, .p7m o Word (.docx): la conversione, la validazione interna e il download in PDF/A-2b partono subito."}</p>
+        <p>{isRedact ? "Carica un PDF, usa i suggerimenti automatici Rizzo PII (anche su scansioni OCR) oppure disegna/modifica manualmente i riquadri sull'anteprima." : "Trascina o seleziona uno o più file PDF, .p7m o Word (.docx): verranno convertiti e validati localmente, poi potrai scaricare ogni file singolarmente."}</p>
       </div>
       <button type="button" className="btn light" onClick={onBack}>{backLabel}</button>
     </div>
@@ -882,7 +949,7 @@ export function PDFTools({
       <div className="tool-steps">
         <span className={pdfaRun.phase !== "idle" ? "completed" : "current"}><b>{pdfaRun.phase !== "idle" ? "✓" : "1"}</b> Carica file</span><i/>
         <span className={pdfaRun.phase === "converting" ? "current" : pdfaRun.phase === "done" ? "completed" : ""}><b>{pdfaRun.phase === "done" ? "✓" : "2"}</b> Conversione e validazione</span><i/>
-        <span className={pdfaRun.phase === "done" && pdfaRun.downloadBlob ? "completed" : ""}><b>{pdfaRun.phase === "done" && pdfaRun.downloadBlob ? "✓" : "3"}</b> Download PDF/A-2b</span>
+        <span className={downloadedPdfaCount > 0 ? "completed" : pdfaRun.phase === "done" && completedPdfaCount > 0 ? "current" : ""}><b>{downloadedPdfaCount > 0 ? "✓" : "3"}</b> Download PDF/A-2b</span>
       </div>
     )}
 
@@ -916,7 +983,7 @@ export function PDFTools({
     >
       <div className="tool-upload-icon">{isRedact ? "▣" : "PDF/A"}</div>
       <h2>{isRedact ? "Trascina qui il tuo PDF" : "Trascina qui il file da convertire"}</h2>
-      <p>{isRedact ? "Oppure scegli un documento dal computer, anche scansionato." : "Supporta PDF, buste firmate .p7m e documenti Word (.docx). Il download in PDF/A-2b parte automaticamente."}</p>
+      <p>{isRedact ? "Oppure scegli un documento dal computer, anche scansionato." : "Supporta PDF, buste firmate .p7m e documenti Word (.docx). Dopo la conversione potrai scaricare ogni file dal pulsante dedicato."}</p>
       <button className="btn primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Elaborazione…" : isRedact ? "Seleziona PDF" : "Seleziona file (PDF, .p7m, DOCX)"}</button>
       <small>{isRedact ? "Massimo 80 MB · Suggerimenti Rizzo PII in locale + modifica visiva manuale" : "PDF, .p7m e .docx (Word COM / fallback) · Validazione interna PDF/A-2b"} · Solo elaborazione locale · Nessun cloud</small>
     </div> : isRedact && file ? <>
@@ -1243,6 +1310,7 @@ export function PDFTools({
           <label className="tool-check"><input type="checkbox" checked={asPdfa} onChange={event => setAsPdfa(event.target.checked)}/> <span>Converti anche in PDF/A-2b</span></label>
           <button className="btn primary tool-export" disabled={busy || activeBoxes.length === 0} type="button" onClick={() => {setReviewConfirmed(false);setReviewOpen(true);}}>{busy ? "Elaborazione…" : "Verifica e scarica PDF"}</button>
           <small className="tool-hint">Il testo e i pixel interessati vengono rimossi, non soltanto coperti. Non si modifica il file originale.</small>
+          <SavedPathBanner savedPath={savedPath} />
         </aside>
       </div>
     </> : (
@@ -1312,19 +1380,20 @@ export function PDFTools({
                 </div>
               </div>
               <div className="tool-pdfa-actions">
-                {pdfaRun.downloadBlob && pdfaRun.downloadName && (
+                {completedPdfaCount > 1 && pdfaRun.downloadBlob && pdfaRun.downloadName && (
                   <button
                     type="button"
-                    className="btn primary"
-                    onClick={() => downloadFile(pdfaRun.downloadBlob as Blob, pdfaRun.downloadName)}
+                    className="btn light"
+                    disabled={busy || savingFile}
+                    onClick={() => void handleDownloadPdfaZip()}
                   >
-                    ↓ Scarica di nuovo
+                    Scarica tutto (.zip)
                   </button>
                 )}
                 <button
                   type="button"
                   className="btn light"
-                  disabled={busy}
+                  disabled={busy || savingFile}
                   onClick={() => inputRef.current?.click()}
                 >
                   Converti altro file
@@ -1332,10 +1401,54 @@ export function PDFTools({
               </div>
             </div>
 
+            {savedPath && !pdfaRun.results.some(r => r.savedPath === savedPath) && (
+              <SavedPathBanner savedPath={savedPath} />
+            )}
+
             {pdfaRun.results.some(r => r.hasSignatures) && (
               <div className="tool-warning" role="alert">
                 Il documento originale contiene firme digitali o busta .p7m: la conversione in PDF/A-2b genera un nuovo file archiviabile che può invalidare la firma digitale. Conserva sempre l'originale.
               </div>
+            )}
+
+            {pdfaRun.results.length > 0 && (
+              <ul className="tool-pdfa-results-compact" aria-label="File convertiti in PDF/A">
+                {pdfaRun.results.map((item, idx) => (
+                  <li key={`${item.sourceName}-${idx}`} className={`tool-pdfa-result-row ${item.status}`}>
+                    <div className="tool-pdfa-result-main">
+                      <div className="tool-pdfa-result-info">
+                        <strong>{item.sourceName}</strong>
+                        <span>
+                          {item.status === "completed"
+                            ? `→ ${item.outputName}`
+                            : item.error || "Conversione non riuscita"}
+                        </span>
+                      </div>
+                      <div className="tool-pdfa-result-actions">
+                        <span className={`tool-batch-status ${item.status}`}>
+                          {item.status === "completed"
+                            ? item.downloaded
+                              ? "✓ Scaricato"
+                              : "✓ Pronto"
+                            : "✕ Errore"}
+                        </span>
+                        {item.status === "completed" && item.blob && (
+                          <button
+                            type="button"
+                            className="btn small primary"
+                            disabled={busy || savingFile}
+                            title={`Scarica ${item.outputName}`}
+                            onClick={() => void handleDownloadPdfaItem(idx)}
+                          >
+                            Download
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {item.savedPath && <SavedPathBanner savedPath={item.savedPath} />}
+                  </li>
+                ))}
+              </ul>
             )}
 
             {pdfaRun.previewFile && pdfaRun.previewFile.pages > 0 && (
@@ -1376,27 +1489,7 @@ export function PDFTools({
               </div>
             )}
 
-            {(pdfaRun.results.length > 1 || pdfaRun.results.some(r => r.status === "failed")) && (
-              <ul className="tool-pdfa-results-compact" aria-label="Esito conversione PDF/A">
-                {pdfaRun.results.map((item, idx) => (
-                  <li key={`${item.sourceName}-${idx}`} className={`tool-pdfa-result-row ${item.status}`}>
-                    <div>
-                      <strong>{item.sourceName}</strong>
-                      <span>
-                        {item.status === "completed"
-                          ? `→ ${item.outputName}`
-                          : item.error || "Conversione non riuscita"}
-                      </span>
-                    </div>
-                    <span className={`tool-batch-status ${item.status}`}>
-                      {item.status === "completed" ? "✓ Completato" : "✕ Errore"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="tool-pdfa-redrop">Trascina qui un altro file PDF, .p7m o .docx per convertirlo subito</div>
+            <div className="tool-pdfa-redrop">Trascina qui altri file PDF, .p7m o .docx per prepararli alla conversione</div>
           </>
         )}
       </section>
