@@ -270,6 +270,43 @@ def _norm_dir_str(path_str: str) -> str:
         return os.path.normcase(clean)
 
 
+SECONDARY_SPACE_TARGETS: tuple[dict[str, str], ...] = (
+    {
+        "cfgKey": "centroSocialeSecondaryDir",
+        "storeKey": "calendar_centro_sociale_secondary_dir",
+        "groupKey": "centro_sociale",
+        "label": "Centro Sociale",
+        "dirLabel": "opzionale Centro Sociale",
+        "syncTarget": "centroSocialeSecondary",
+        "reportKey": "centroSocialeSecondaryReports",
+        "stateDirKey": "secondaryDir",
+        "stateFilesKey": "secondaryFiles",
+    },
+    {
+        "cfgKey": "bibliotecaSecondaryDir",
+        "storeKey": "calendar_biblioteca_secondary_dir",
+        "groupKey": "biblioteca",
+        "label": "Biblioteca",
+        "dirLabel": "opzionale Biblioteca",
+        "syncTarget": "bibliotecaSecondary",
+        "reportKey": "bibliotecaSecondaryReports",
+        "stateDirKey": "bibliotecaSecondaryDir",
+        "stateFilesKey": "bibliotecaSecondaryFiles",
+    },
+    {
+        "cfgKey": "salaProvveditoriSecondaryDir",
+        "storeKey": "calendar_sala_provveditori_secondary_dir",
+        "groupKey": "sala_provveditori",
+        "label": "Sala Provveditori",
+        "dirLabel": "opzionale Sala Provveditori",
+        "syncTarget": "salaProvveditoriSecondary",
+        "reportKey": "salaProvveditoriSecondaryReports",
+        "stateDirKey": "salaProvveditoriSecondaryDir",
+        "stateFilesKey": "salaProvveditoriSecondaryFiles",
+    },
+)
+
+
 def get_calendar_config() -> dict[str, Any]:
     cfg = config_store.load_config()
     return {
@@ -280,8 +317,9 @@ def get_calendar_config() -> dict[str, Any]:
         "docSubtitle": str(cfg.get("calendar_doc_subtitle") or "").strip(),
         "docBanner": str(cfg.get("calendar_doc_banner") or "BOZZA INTERNA UFFICIO – non divulgare").strip(),
         "entityName": str(cfg.get("calendar_entity_name") or "Città di Salò").strip() or "Città di Salò",
-        "spaceReportsDir": str(cfg.get("calendar_space_reports_dir") or "").strip(),
         "centroSocialeSecondaryDir": str(cfg.get("calendar_centro_sociale_secondary_dir") or "").strip(),
+        "bibliotecaSecondaryDir": str(cfg.get("calendar_biblioteca_secondary_dir") or "").strip(),
+        "salaProvveditoriSecondaryDir": str(cfg.get("calendar_sala_provveditori_secondary_dir") or "").strip(),
     }
 
 
@@ -368,35 +406,39 @@ def save_calendar_config(patch: dict[str, Any]) -> dict[str, Any]:
         mapped["calendar_doc_banner"] = patch.get("docBanner")
     if "entityName" in patch:
         mapped["calendar_entity_name"] = patch.get("entityName")
-    if "spaceReportsDir" in patch:
-        mapped["calendar_space_reports_dir"] = _resolve_optional_dir(patch.get("spaceReportsDir"), "report sale")
-    if "centroSocialeSecondaryDir" in patch:
-        mapped["calendar_centro_sociale_secondary_dir"] = _resolve_optional_dir(
-            patch.get("centroSocialeSecondaryDir"), "secondaria Centro Sociale"
-        )
+    for target in SECONDARY_SPACE_TARGETS:
+        cfg_key = target["cfgKey"]
+        if cfg_key in patch:
+            mapped[target["storeKey"]] = _resolve_optional_dir(patch.get(cfg_key), target["dirLabel"])
 
     eff_root = mapped["calendar_root_dir"] if "calendar_root_dir" in mapped else prev_cfg["rootDir"]
-    eff_rep = mapped["calendar_space_reports_dir"] if "calendar_space_reports_dir" in mapped else prev_cfg["spaceReportsDir"]
-    eff_sec = (
-        mapped["calendar_centro_sociale_secondary_dir"]
-        if "calendar_centro_sociale_secondary_dir" in mapped
-        else prev_cfg["centroSocialeSecondaryDir"]
-    )
-    if eff_sec:
-        norm_sec = _norm_dir_str(eff_sec)
-        if eff_root and norm_sec == _norm_dir_str(eff_root):
-            raise ValueError("La cartella secondaria del Centro Sociale deve essere diversa dalla cartella principale del calendario.")
-        if eff_rep and norm_sec == _norm_dir_str(eff_rep):
-            raise ValueError("La cartella secondaria del Centro Sociale deve essere diversa dalla cartella report sale principale.")
+    eff_root_norm = _norm_dir_str(eff_root) if eff_root else ""
+    seen_sec: dict[str, str] = {}
+    for target in SECONDARY_SPACE_TARGETS:
+        cfg_key = target["cfgKey"]
+        store_key = target["storeKey"]
+        eff_val = mapped[store_key] if store_key in mapped else prev_cfg.get(cfg_key, "")
+        if eff_val:
+            norm_val = _norm_dir_str(eff_val)
+            if eff_root_norm and norm_val == eff_root_norm:
+                raise ValueError(f"La cartella {target['dirLabel']} deve essere diversa dalla cartella principale del calendario.")
+            if norm_val in seen_sec:
+                raise ValueError(f"La cartella {target['dirLabel']} deve essere diversa dalla cartella {seen_sec[norm_val]}.")
+            seen_sec[norm_val] = target["dirLabel"]
 
     config_store.save_config(mapped)
     cfg = get_calendar_config()
     if cfg["rootDir"]:
         root = Path(cfg["rootDir"])
-        if "centroSocialeSecondaryDir" in patch and _norm_dir_str(prev_cfg.get("centroSocialeSecondaryDir", "")) != _norm_dir_str(cfg.get("centroSocialeSecondaryDir", "")):
-            st = _load_local_sync_state(root)
-            st["secondaryDir"] = _norm_dir_str(cfg.get("centroSocialeSecondaryDir", ""))
-            st["secondaryFiles"] = {}
+        st = _load_local_sync_state(root)
+        state_changed = False
+        for target in SECONDARY_SPACE_TARGETS:
+            cfg_key = target["cfgKey"]
+            if cfg_key in patch and _norm_dir_str(prev_cfg.get(cfg_key, "")) != _norm_dir_str(cfg.get(cfg_key, "")):
+                st[target["stateDirKey"]] = _norm_dir_str(cfg.get(cfg_key, ""))
+                st[target["stateFilesKey"]] = {}
+                state_changed = True
+        if state_changed:
             _save_local_sync_state(root, st)
         if check_folder_writable(root) and not startup_safety.evaluate_version_policy(root)["blocked"]:
             ensure_data_structure(root, cfg)
@@ -1891,8 +1933,7 @@ def _config_sync_signature(cfg: dict[str, Any]) -> str:
         str(cfg.get("docSubtitle") or ""),
         str(cfg.get("docBanner") or ""),
         str(cfg.get("entityName") or ""),
-        _norm_dir_str(str(cfg.get("spaceReportsDir") or "")),
-        _norm_dir_str(str(cfg.get("centroSocialeSecondaryDir") or "")),
+        *(_norm_dir_str(str(cfg.get(target["cfgKey"]) or "")) for target in SECONDARY_SPACE_TARGETS),
     ]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
@@ -3532,97 +3573,100 @@ def publish_exports(
 
     suspended_paths: list[str] = []
     space_reports: dict[str, Any] | None = None
-    rep_dir_str = str(c.get("spaceReportsDir") or "").strip()
-    if rep_dir_str:
-        rep_dir = Path(rep_dir_str)
-        if not rep_dir.is_dir():
-            suspended_paths.append("spaceReports")
-            space_reports = {"written": [], "yearWritten": [], "removedFiles": [], "locked": [], "suspended": True, "dir": rep_dir_str}
-        else:
-            try:
-                import calendar_space_reports
-                space_reports = calendar_space_reports.publish_space_reports(
-                    rep_dir, events, spaces, meta, c, today=today_date
-                )
-                locked.extend(space_reports.get("locked") or [])
-            except Exception as exc:  # il fallimento dei report sale non deve bloccare i file principali
-                space_reports = {"written": [], "yearWritten": [], "removedFiles": [], "locked": [], "error": str(exc)}
-                locked.append({"format": "space_reports", "filename": rep_dir_str, "reason": str(exc)})
+    try:
+        import calendar_space_reports
+        space_reports = calendar_space_reports.publish_space_reports(
+            root,
+            events,
+            spaces,
+            meta,
+            c,
+            today=today_date,
+            groups=calendar_space_reports.PRIMARY_SPACE_REPORT_GROUPS,
+        )
+        locked.extend(space_reports.get("locked") or [])
+    except Exception as exc:  # il fallimento dei report sale non deve bloccare i file principali
+        space_reports = {"written": [], "yearWritten": [], "removedFiles": [], "locked": [], "error": str(exc)}
+        locked.append({"format": "space_reports", "filename": str(root), "reason": str(exc)})
 
     local_state = _load_local_sync_state(root)
-    sec_dir_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
-    sec_dir_norm = _norm_dir_str(sec_dir_str)
-    prev_sec_hashes = (
-        dict(local_state.get("secondaryFiles") or {})
-        if sec_dir_norm and _norm_dir_str(str(local_state.get("secondaryDir") or "")) == sec_dir_norm
-        else {}
-    )
-    secondary_reports: dict[str, Any] | None = None
     restored_secondary_files: list[str] = []
-    updated_sec_hashes: dict[str, str] = {}
-    if sec_dir_str:
-        sec_dir_path = Path(sec_dir_str)
-        if not sec_dir_path.is_dir():
-            suspended_paths.append("centroSocialeSecondary")
-            secondary_reports = {
-                "written": [],
-                "yearWritten": [],
-                "removedFiles": [],
-                "locked": [],
-                "fileHashes": prev_sec_hashes,
-                "restoredFiles": [],
-                "suspended": True,
-                "dir": sec_dir_str,
-            }
-            updated_sec_hashes = prev_sec_hashes
-        else:
-            try:
-                import calendar_space_reports
-                secondary_reports = calendar_space_reports.publish_space_reports(
-                    sec_dir_path,
-                    events,
-                    spaces,
-                    meta,
-                    c,
-                    today=today_date,
-                    groups={"centro_sociale"},
-                    protect_readonly=True,
-                    previous_hashes=prev_sec_hashes,
-                )
-                locked.extend(secondary_reports.get("locked") or [])
-                restored_secondary_files = list(secondary_reports.get("restoredFiles") or [])
-                updated_sec_hashes = dict(secondary_reports.get("fileHashes") or {})
-            except Exception as exc:
-                secondary_reports = {
+    secondary_reports_by_key: dict[str, dict[str, Any] | None] = {}
+    sync_state_payload: dict[str, Any] = {
+        "lastSyncDate": today_date.isoformat(),
+        "lastSyncAt": _now_iso(),
+        "eventsFingerprint": compute_events_fingerprint(root),
+        "configSignature": _config_sync_signature(c),
+    }
+
+    for target in SECONDARY_SPACE_TARGETS:
+        sec_dir_str = str(c.get(target["cfgKey"]) or "").strip()
+        sec_dir_norm = _norm_dir_str(sec_dir_str)
+        prev_hashes = (
+            dict(local_state.get(target["stateFilesKey"]) or {})
+            if sec_dir_norm and _norm_dir_str(str(local_state.get(target["stateDirKey"]) or "")) == sec_dir_norm
+            else {}
+        )
+        sec_report: dict[str, Any] | None = None
+        updated_hashes: dict[str, str] = {}
+        if sec_dir_str:
+            sec_dir_path = Path(sec_dir_str)
+            if not sec_dir_path.is_dir():
+                suspended_paths.append(target["syncTarget"])
+                sec_report = {
                     "written": [],
                     "yearWritten": [],
                     "removedFiles": [],
                     "locked": [],
-                    "fileHashes": prev_sec_hashes,
+                    "fileHashes": prev_hashes,
                     "restoredFiles": [],
-                    "error": str(exc),
+                    "suspended": True,
+                    "dir": sec_dir_str,
                 }
-                updated_sec_hashes = prev_sec_hashes
-                locked.append({"format": "centro_sociale_secondary", "filename": sec_dir_str, "reason": str(exc)})
+                updated_hashes = prev_hashes
+            else:
+                try:
+                    import calendar_space_reports
+                    sec_report = calendar_space_reports.publish_space_reports(
+                        sec_dir_path,
+                        events,
+                        spaces,
+                        meta,
+                        c,
+                        today=today_date,
+                        groups={target["groupKey"]},
+                        protect_readonly=True,
+                        previous_hashes=prev_hashes,
+                    )
+                    locked.extend(sec_report.get("locked") or [])
+                    restored_secondary_files.extend(sec_report.get("restoredFiles") or [])
+                    updated_hashes = dict(sec_report.get("fileHashes") or {})
+                except Exception as exc:
+                    sec_report = {
+                        "written": [],
+                        "yearWritten": [],
+                        "removedFiles": [],
+                        "locked": [],
+                        "fileHashes": prev_hashes,
+                        "restoredFiles": [],
+                        "error": str(exc),
+                    }
+                    updated_hashes = prev_hashes
+                    locked.append({"format": target["syncTarget"], "filename": sec_dir_str, "reason": str(exc)})
+        secondary_reports_by_key[target["reportKey"]] = sec_report
+        sync_state_payload[target["stateDirKey"]] = sec_dir_norm
+        sync_state_payload[target["stateFilesKey"]] = updated_hashes
 
-    _save_local_sync_state(
-        root,
-        {
-            "lastSyncDate": today_date.isoformat(),
-            "lastSyncAt": _now_iso(),
-            "eventsFingerprint": compute_events_fingerprint(root),
-            "configSignature": _config_sync_signature(c),
-            "secondaryDir": sec_dir_norm,
-            "secondaryFiles": updated_sec_hashes,
-        },
-    )
+    _save_local_sync_state(root, sync_state_payload)
 
     if written or year_written:
         _touch_meta(root, exported=True)
 
     return {
         "spaceReports": space_reports,
-        "centroSocialeSecondaryReports": secondary_reports,
+        "centroSocialeSecondaryReports": secondary_reports_by_key.get("centroSocialeSecondaryReports"),
+        "bibliotecaSecondaryReports": secondary_reports_by_key.get("bibliotecaSecondaryReports"),
+        "salaProvveditoriSecondaryReports": secondary_reports_by_key.get("salaProvveditoriSecondaryReports"),
         "restoredSecondaryFiles": restored_secondary_files,
         "suspendedPaths": suspended_paths,
         "written": written,
@@ -3645,7 +3689,7 @@ def sync_if_needed(
     spaces: list[dict[str, Any]] | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Controlla scorrimento data giornaliera, modifiche JSON da altri utenti e integrità destinazione secondaria."""
+    """Controlla scorrimento data giornaliera, modifiche JSON da altri utenti e integrità destinazioni opzionali."""
     c = cfg or get_calendar_config()
     if startup_safety.evaluate_version_policy(root)["blocked"]:
         return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "versionBlocked": True}
@@ -3667,12 +3711,6 @@ def sync_if_needed(
     prev_fp = str(local_state.get("eventsFingerprint") or "")
     prev_cfg_sig = str(local_state.get("configSignature") or "")
 
-    sec_dir_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
-    sec_dir_exists = bool(sec_dir_str) and Path(sec_dir_str).is_dir()
-    sec_dir_norm = _norm_dir_str(sec_dir_str)
-    prev_sec_dir = _norm_dir_str(str(local_state.get("secondaryDir") or ""))
-    prev_hashes = dict(local_state.get("secondaryFiles") or {}) if (sec_dir_norm and prev_sec_dir == sec_dir_norm) else {}
-
     reasons: list[str] = []
     effective_sync_date = last_sync_date or last_exported_date
     if (has_events or bool(prev_fp)) and effective_sync_date < today_str:
@@ -3680,19 +3718,28 @@ def sync_if_needed(
     if (prev_fp and prev_fp != cur_fp) or (not prev_fp and has_events):
         if "external_changes" not in reasons:
             reasons.append("external_changes")
-    if (has_events or bool(prev_fp)) and (
-        (prev_cfg_sig and prev_cfg_sig != cur_cfg_sig)
-        or (sec_dir_exists and not prev_hashes and has_events)
-    ):
+    if (has_events or bool(prev_fp)) and prev_cfg_sig and prev_cfg_sig != cur_cfg_sig:
         reasons.append("config_changed")
 
-    if sec_dir_exists and prev_hashes:
-        try:
-            import calendar_space_reports
-            if calendar_space_reports.detect_secondary_tampering(Path(sec_dir_str), prev_hashes):
-                reasons.append("secondary_tampered")
-        except Exception:
-            pass
+    tampered_targets: list[tuple[dict[str, str], str, str, dict[str, str]]] = []
+    for target in SECONDARY_SPACE_TARGETS:
+        sec_dir_str = str(c.get(target["cfgKey"]) or "").strip()
+        sec_dir_exists = bool(sec_dir_str) and Path(sec_dir_str).is_dir()
+        sec_dir_norm = _norm_dir_str(sec_dir_str)
+        prev_sec_dir = _norm_dir_str(str(local_state.get(target["stateDirKey"]) or ""))
+        prev_hashes = dict(local_state.get(target["stateFilesKey"]) or {}) if (sec_dir_norm and prev_sec_dir == sec_dir_norm) else {}
+        if (has_events or bool(prev_fp)) and sec_dir_exists and not prev_hashes and has_events:
+            if "config_changed" not in reasons:
+                reasons.append("config_changed")
+        if sec_dir_exists and prev_hashes:
+            try:
+                import calendar_space_reports
+                if calendar_space_reports.detect_secondary_tampering(Path(sec_dir_str), prev_hashes):
+                    if "secondary_tampered" not in reasons:
+                        reasons.append("secondary_tampered")
+                    tampered_targets.append((target, sec_dir_str, sec_dir_norm, prev_hashes))
+            except Exception:
+                pass
 
     if c.get("autoExport") and reasons and (has_events or prev_fp != cur_fp):
         pub = publish_exports(root, c, today=today_date)
@@ -3705,40 +3752,41 @@ def sync_if_needed(
             "lastSyncDate": today_str,
         }
 
-    if "secondary_tampered" in reasons and sec_dir_exists:
-        try:
-            import calendar_space_reports
-            sp_list = spaces if spaces is not None else load_spaces(root)
-            ev_list = events if events is not None else load_events(root, sp_list)
-            sec_res = calendar_space_reports.publish_space_reports(
-                Path(sec_dir_str),
-                ev_list,
-                sp_list,
-                meta_obj,
-                c,
-                today=today_date,
-                groups={"centro_sociale"},
-                protect_readonly=True,
-                previous_hashes=prev_hashes,
-            )
-            local_state["secondaryDir"] = sec_dir_norm
-            local_state["secondaryFiles"] = dict(sec_res.get("fileHashes") or {})
-            _save_local_sync_state(root, local_state)
-            return {
-                "autoSynced": True,
-                "reasons": ["secondary_tampered"],
-                "locked": sec_res.get("locked") or [],
-                "restoredSecondaryFiles": sec_res.get("restoredFiles") or [],
-                "lastSyncDate": last_sync_date,
-            }
-        except Exception as exc:
-            return {
-                "autoSynced": False,
-                "reasons": ["secondary_tampered"],
-                "locked": [{"format": "centro_sociale_secondary", "filename": sec_dir_str, "reason": str(exc)}],
-                "restoredSecondaryFiles": [],
-                "lastSyncDate": last_sync_date,
-            }
+    if "secondary_tampered" in reasons and tampered_targets:
+        import calendar_space_reports
+        sp_list = spaces if spaces is not None else load_spaces(root)
+        ev_list = events if events is not None else load_events(root, sp_list)
+        all_locked: list[dict[str, str]] = []
+        all_restored: list[str] = []
+        any_synced = False
+        for target, sec_dir_str, sec_dir_norm, prev_hashes in tampered_targets:
+            try:
+                sec_res = calendar_space_reports.publish_space_reports(
+                    Path(sec_dir_str),
+                    ev_list,
+                    sp_list,
+                    meta_obj,
+                    c,
+                    today=today_date,
+                    groups={target["groupKey"]},
+                    protect_readonly=True,
+                    previous_hashes=prev_hashes,
+                )
+                local_state[target["stateDirKey"]] = sec_dir_norm
+                local_state[target["stateFilesKey"]] = dict(sec_res.get("fileHashes") or {})
+                all_locked.extend(sec_res.get("locked") or [])
+                all_restored.extend(sec_res.get("restoredFiles") or [])
+                any_synced = True
+            except Exception as exc:
+                all_locked.append({"format": target["syncTarget"], "filename": sec_dir_str, "reason": str(exc)})
+        _save_local_sync_state(root, local_state)
+        return {
+            "autoSynced": any_synced,
+            "reasons": ["secondary_tampered"],
+            "locked": all_locked,
+            "restoredSecondaryFiles": all_restored,
+            "lastSyncDate": last_sync_date,
+        }
 
     return {
         "autoSynced": False,
@@ -3954,38 +4002,48 @@ def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, 
         if year >= cur_year:
             removed_files.extend(_remove_year_export_files(root, c["filePrefix"], year, locked))
 
-    if c.get("spaceReportsDir"):
-        try:
-            import calendar_space_reports
-            removed_files.extend(calendar_space_reports.clear_space_reports(Path(c["spaceReportsDir"]), cur_year, locked))
-        except Exception as exc:
-            locked.append({"format": "space_reports", "filename": str(c["spaceReportsDir"]), "reason": str(exc)})
-
-    if c.get("centroSocialeSecondaryDir"):
-        try:
-            import calendar_space_reports
-            removed_files.extend(
-                calendar_space_reports.clear_space_reports(
-                    Path(c["centroSocialeSecondaryDir"]),
-                    cur_year,
-                    locked,
-                    groups={"centro_sociale"},
-                    protect_readonly=True,
-                )
+    try:
+        import calendar_space_reports
+        removed_files.extend(
+            calendar_space_reports.clear_space_reports(
+                root,
+                cur_year,
+                locked,
+                groups=calendar_space_reports.PRIMARY_SPACE_REPORT_GROUPS,
             )
-        except Exception as exc:
-            locked.append({"format": "centro_sociale_secondary", "filename": str(c["centroSocialeSecondaryDir"]), "reason": str(exc)})
+        )
+    except Exception as exc:
+        locked.append({"format": "space_reports", "filename": str(root), "reason": str(exc)})
+
+    for target in SECONDARY_SPACE_TARGETS:
+        sec_dir = str(c.get(target["cfgKey"]) or "").strip()
+        if sec_dir:
+            try:
+                import calendar_space_reports
+                removed_files.extend(
+                    calendar_space_reports.clear_space_reports(
+                        Path(sec_dir),
+                        cur_year,
+                        locked,
+                        groups={target["groupKey"]},
+                        protect_readonly=True,
+                    )
+                )
+            except Exception as exc:
+                locked.append({"format": target["syncTarget"], "filename": sec_dir, "reason": str(exc)})
 
     local_state = _load_local_sync_state(root)
     if local_state:
-        prev_sec = dict(local_state.get("secondaryFiles") or {})
-        kept_sec: dict[str, str] = {}
-        for rel, h_val in prev_sec.items():
-            if "/" in rel:
-                yr_part = rel.split("/", 1)[0]
-                if yr_part.isdigit() and int(yr_part) < cur_year:
-                    kept_sec[rel] = h_val
-        local_state["secondaryFiles"] = kept_sec
+        for target in SECONDARY_SPACE_TARGETS:
+            files_key = target["stateFilesKey"]
+            prev_sec = dict(local_state.get(files_key) or {})
+            kept_sec: dict[str, str] = {}
+            for rel, h_val in prev_sec.items():
+                if "/" in rel:
+                    yr_part = rel.split("/", 1)[0]
+                    if yr_part.isdigit() and int(yr_part) < cur_year:
+                        kept_sec[rel] = h_val
+            local_state[files_key] = kept_sec
         local_state["eventsFingerprint"] = compute_events_fingerprint(root)
         _save_local_sync_state(root, local_state)
 

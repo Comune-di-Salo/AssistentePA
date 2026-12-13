@@ -273,8 +273,13 @@ def test_locked_file_and_readonly_resilience():
 
             with mock.patch.object(calendar_tools, "_atomic_write_bytes", side_effect=flaky_write):
                 pub = calendar_tools.publish_exports(root)
-                # 1 docx nella cartella principale + 1 docx nella cartella annuale 2027
-                assert len(pub["locked"]) == 2
+                # 1 docx calendario principale + 1 docx anno 2027 + 2 docx report sale principali (Centro_Sociale e Sala_Provveditori)
+                assert {item["filename"] for item in pub["locked"]} == {
+                    "Calendario_Eventi.docx",
+                    "2027/Calendario_Eventi_2027.docx",
+                    "Centro_Sociale.docx",
+                    "Sala_Provveditori.docx",
+                }
                 assert {item["format"] for item in pub["locked"]} == {"docx"}
                 assert "Calendario_Eventi.xlsx" in pub["written"]
                 assert "Calendario_Eventi_uso_interno.pdf" in pub["written"]
@@ -1080,9 +1085,9 @@ def test_p7m_import_and_ai_adapter_escalation():
 
 def test_space_reports_centro_sociale_sections_and_provveditori():
     def _run(_cfg_dir: Path):
-        with tempfile.TemporaryDirectory(prefix="cal_rep_root_") as sp_dir, tempfile.TemporaryDirectory(prefix="cal_rep_out_") as out_dir:
-            root, out = Path(sp_dir), Path(out_dir)
-            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False, "spaceReportsDir": str(out)})
+        with tempfile.TemporaryDirectory(prefix="cal_rep_root_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
             calendar_tools.save_event(root, {"title": "Conferenza A", "startDate": "2026-12-20", "space": "Centro Sociale Sala Conferenze"})
             calendar_tools.save_event(root, {"title": "Torneo Bar", "startDate": "2026-12-21", "space": "Centro Sociale Saletta Bar"})
             calendar_tools.save_event(root, {"title": "Giunta Straordinaria", "startDate": "2026-12-22", "space": "Sala Provveditori"})
@@ -1090,28 +1095,29 @@ def test_space_reports_centro_sociale_sections_and_provveditori():
             res = calendar_tools.publish_exports(root)
             assert res["spaceReports"]["locked"] == []
             for fmt in ("docx", "pdf", "xlsx"):
-                assert (out / f"Centro_Sociale.{fmt}").is_file()
-                assert (out / f"Sala_Provveditori.{fmt}").is_file()
-                assert (out / "2026" / f"Centro_Sociale_2026.{fmt}").is_file()
-                assert (out / "2027" / f"Sala_Provveditori_2027.{fmt}").is_file()
+                assert (root / f"Centro_Sociale.{fmt}").is_file()
+                assert (root / f"Sala_Provveditori.{fmt}").is_file()
+                assert (root / "2026" / f"Centro_Sociale_2026.{fmt}").is_file()
+                assert (root / "2027" / f"Sala_Provveditori_2027.{fmt}").is_file()
+                assert not (root / f"Biblioteca.{fmt}").exists()
             # l'evento di settembre 2027 e' fuori dalla finestra di 6 mesi ma presente nell'archivio annuale
-            wb = openpyxl.load_workbook(out / "Sala_Provveditori.xlsx")
+            wb = openpyxl.load_workbook(root / "Sala_Provveditori.xlsx")
             titles = [str(c.value) for row in wb.active.iter_rows(min_row=4) for c in row]
             assert "Giunta Straordinaria" in titles and "Evento Futuro" not in titles
-            wb27 = openpyxl.load_workbook(out / "2027" / "Sala_Provveditori_2027.xlsx")
+            wb27 = openpyxl.load_workbook(root / "2027" / "Sala_Provveditori_2027.xlsx")
             assert "Evento Futuro" in [str(c.value) for row in wb27.active.iter_rows(min_row=4) for c in row]
             # Centro Sociale: un foglio distinto per sala, mai accorpati
-            wbc = openpyxl.load_workbook(out / "Centro_Sociale.xlsx")
+            wbc = openpyxl.load_workbook(root / "Centro_Sociale.xlsx")
             assert len(wbc.sheetnames) >= 6
             by_sheet = {n: [str(c.value) for row in wbc[n].iter_rows(min_row=4) for c in row] for n in wbc.sheetnames}
             conf = next(v for k, v in by_sheet.items() if "Conferenze" in k)
             bar = next(v for k, v in by_sheet.items() if "Bar" in k)
             assert "Conferenza A" in conf and "Torneo Bar" not in conf
             assert "Torneo Bar" in bar and "Conferenza A" not in bar
-            with zipfile.ZipFile(out / "Centro_Sociale.docx") as zf:
+            with zipfile.ZipFile(root / "Centro_Sociale.docx") as zf:
                 xml = zf.read("word/document.xml").decode("utf-8")
             assert "Sala Conferenze" in xml and "Saletta Bar" in xml and "Conferenza A" in xml
-            with fitz.open(out / "Centro_Sociale.pdf") as doc:
+            with fitz.open(root / "Centro_Sociale.pdf") as doc:
                 text = "".join(p.get_text() for p in doc)
             assert "Conferenza A" in text and "Torneo Bar" in text
 
@@ -1266,15 +1272,14 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
     import time
 
     def _run(_cfg_dir: Path):
-        with tempfile.TemporaryDirectory(prefix="cal_multiuser_") as sp_dir, tempfile.TemporaryDirectory(prefix="cal_rep_") as rep_dir:
-            root, rep = Path(sp_dir), Path(rep_dir)
+        with tempfile.TemporaryDirectory(prefix="cal_multiuser_") as sp_dir:
+            root = Path(sp_dir)
             real_window = calendar_tools.rolling_export_window
 
             # Giorno 1: 2026-12-31
             with mock.patch.object(calendar_tools, "rolling_export_window", side_effect=lambda today=None: real_window(today or dt_date(2026, 12, 31))):
                 calendar_tools.save_calendar_config({
                     "rootDir": str(root),
-                    "spaceReportsDir": str(rep),
                     "autoExport": True,
                 })
                 calendar_tools.save_event(root, {
@@ -1308,8 +1313,8 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
                 titles_root = [str(c.value) for row in wb["Calendario Eventi"].iter_rows(min_row=2) for c in row]
                 assert "Incontro Collega SharePoint" in titles_root
                 assert "Evento Estate 2027" not in titles_root  # oltre i 6 mesi dal 31/12/2026
-                # Il report annuale 2027 invece include Evento Estate 2027
-                assert (rep / "2027" / "Sala_Provveditori_2027.xlsx").is_file()
+                # Il report annuale 2027 direttamente in root include Evento Estate 2027
+                assert (root / "2027" / "Sala_Provveditori_2027.xlsx").is_file()
 
                 # Nessuna modifica ulteriore -> secondo get_calendar_state() non risincronizza
                 st_idle = calendar_tools.get_calendar_state()
@@ -1338,32 +1343,53 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
     def _run(_cfg_dir: Path):
         with (
             tempfile.TemporaryDirectory(prefix="cal_sec_root_") as sp_dir,
-            tempfile.TemporaryDirectory(prefix="cal_sec_prim_") as prim_dir,
-            tempfile.TemporaryDirectory(prefix="cal_sec_out_") as sec_dir,
+            tempfile.TemporaryDirectory(prefix="cal_sec_cs_") as sec_dir,
+            tempfile.TemporaryDirectory(prefix="cal_sec_bib_") as bib_dir,
+            tempfile.TemporaryDirectory(prefix="cal_sec_prov_") as prov_dir,
         ):
-            root, prim, sec = Path(sp_dir), Path(prim_dir), Path(sec_dir)
+            root, sec, bib, prov = Path(sp_dir), Path(sec_dir), Path(bib_dir), Path(prov_dir)
 
-            # Impedisci la configurazione identica a rootDir o spaceReportsDir
-            calendar_tools.save_calendar_config({"rootDir": str(root), "spaceReportsDir": str(prim), "autoExport": True})
-            for invalid_sec in (str(root), str(prim)):
+            # Impedisci la configurazione identica a rootDir o sovrapposta tra cartelle opzionali
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": True})
+            for cfg_key in ("centroSocialeSecondaryDir", "bibliotecaSecondaryDir", "salaProvveditoriSecondaryDir"):
                 try:
-                    calendar_tools.save_calendar_config({"centroSocialeSecondaryDir": invalid_sec})
-                    raise AssertionError("Atteso ValueError per percorso secondario uguale a root o report principali")
+                    calendar_tools.save_calendar_config({cfg_key: str(root)})
+                    raise AssertionError(f"Atteso ValueError per {cfg_key} uguale a root")
                 except ValueError:
                     pass
 
-            calendar_tools.save_calendar_config({"centroSocialeSecondaryDir": str(sec)})
+            calendar_tools.save_calendar_config({
+                "centroSocialeSecondaryDir": str(sec),
+                "bibliotecaSecondaryDir": str(bib),
+                "salaProvveditoriSecondaryDir": str(prov),
+            })
+            try:
+                calendar_tools.save_calendar_config({"bibliotecaSecondaryDir": str(sec)})
+                raise AssertionError("Atteso ValueError per bibliotecaSecondaryDir uguale a centroSocialeSecondaryDir")
+            except ValueError:
+                pass
+
             calendar_tools.save_event(root, {"title": "Incontro Conferenze", "startDate": "2026-12-20", "space": "Centro Sociale Sala Conferenze"})
             calendar_tools.save_event(root, {"title": "Torneo Bar", "startDate": "2026-12-22", "space": "Centro Sociale Saletta Bar"})
             calendar_tools.save_event(root, {"title": "Evento Annullato CS", "startDate": "2026-12-23", "space": "Centro Sociale Palestra", "status": "annullato"})
+            calendar_tools.save_event(root, {"title": "Letture Bimbi", "startDate": "2026-12-23", "space": "Biblioteca Spazio Bimbi"})
+            calendar_tools.save_event(root, {"title": "Incontro Auditorium", "startDate": "2026-12-24", "space": "Biblioteca Auditorium"})
             calendar_tools.save_event(root, {"title": "Riunione Provveditori", "startDate": "2026-12-24", "space": "Sala Provveditori"})
             calendar_tools.save_event(root, {"title": "Evento CS Anno Prossimo", "startDate": "2027-09-10", "space": "Centro Sociale Segreteria"})
 
             pub = calendar_tools.publish_exports(root)
             assert pub["locked"] == []
             assert pub["centroSocialeSecondaryReports"] is not None
+            assert pub["bibliotecaSecondaryReports"] is not None
+            assert pub["salaProvveditoriSecondaryReports"] is not None
 
-            # Nella destinazione secondaria devono esistere SOLO i file Centro Sociale (mai Sala Provveditori)
+            # Nella cartella principale: report sale principali Centro Sociale e Sala Provveditori (non Biblioteca)
+            for fmt in ("docx", "pdf", "xlsx"):
+                assert (root / f"Centro_Sociale.{fmt}").is_file()
+                assert (root / f"Sala_Provveditori.{fmt}").is_file()
+                assert not (root / f"Biblioteca.{fmt}").exists()
+
+            # Nella destinazione opzionale Centro Sociale devono esistere SOLO i file Centro Sociale
             for fmt in ("docx", "pdf", "xlsx"):
                 main_f = sec / f"Centro_Sociale.{fmt}"
                 y26_f = sec / "2026" / f"Centro_Sociale_2026.{fmt}"
@@ -1375,8 +1401,29 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
                 assert calendar_space_reports.is_file_readonly(y26_f) is True
                 assert calendar_space_reports.is_file_readonly(y27_f) is True
                 assert not (sec / f"Sala_Provveditori.{fmt}").exists()
+                assert not (sec / f"Biblioteca.{fmt}").exists()
 
-            # Verifica protezione documento .xlsx e sezioni distinte + esclusione eventi annullati
+                # Destinazione opzionale Biblioteca: solo file Biblioteca in sola lettura
+                bib_f = bib / f"Biblioteca.{fmt}"
+                bib_26 = bib / "2026" / f"Biblioteca_2026.{fmt}"
+                assert bib_f.is_file()
+                assert bib_26.is_file()
+                assert calendar_space_reports.is_file_readonly(bib_f) is True
+                assert calendar_space_reports.is_file_readonly(bib_26) is True
+                assert not (bib / f"Centro_Sociale.{fmt}").exists()
+                assert not (bib / f"Sala_Provveditori.{fmt}").exists()
+
+                # Destinazione opzionale Sala Provveditori: solo file Sala Provveditori in sola lettura
+                prov_f = prov / f"Sala_Provveditori.{fmt}"
+                prov_26 = prov / "2026" / f"Sala_Provveditori_2026.{fmt}"
+                assert prov_f.is_file()
+                assert prov_26.is_file()
+                assert calendar_space_reports.is_file_readonly(prov_f) is True
+                assert calendar_space_reports.is_file_readonly(prov_26) is True
+                assert not (prov / f"Centro_Sociale.{fmt}").exists()
+                assert not (prov / f"Biblioteca.{fmt}").exists()
+
+            # Verifica protezione documento .xlsx e sezioni distinte + esclusione eventi annullati (Centro Sociale & Biblioteca)
             wb = openpyxl.load_workbook(sec / "Centro_Sociale.xlsx")
             assert wb.security.lockStructure is True
             assert len(wb.sheetnames) >= 6
@@ -1390,16 +1437,25 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             assert "Incontro Conferenze" in next(v for k, v in by_sheet.items() if "Conferenze" in k)
             assert "Incontro Conferenze" not in next(v for k, v in by_sheet.items() if "Bar" in k)
 
+            wbb = openpyxl.load_workbook(bib / "Biblioteca.xlsx")
+            assert wbb.security.lockStructure is True
+            assert len(wbb.sheetnames) >= 3
+            bib_by_sheet = {n: [str(c.value) for row in wbb[n].iter_rows(min_row=4) for c in row] for n in wbb.sheetnames}
+            assert "Letture Bimbi" in next(v for k, v in bib_by_sheet.items() if "Bimbi" in k)
+            assert "Incontro Auditorium" in next(v for k, v in bib_by_sheet.items() if "Auditorium" in k)
+
             # Verifica protezione documento .docx (word/settings.xml)
             with zipfile.ZipFile(sec / "Centro_Sociale.docx", "r") as zf:
                 assert "word/settings.xml" in zf.namelist()
                 settings_xml = zf.read("word/settings.xml").decode("utf-8")
                 assert 'w:documentProtection w:edit="readOnly" w:enforcement="1"' in settings_xml
 
-            # Verifica hash salvati localmente
+            # Verifica hash salvati localmente per tutte e 3 le cartelle opzionali
             sync_state = calendar_tools._load_local_sync_state(root)
             assert "Centro_Sociale.xlsx" in sync_state["secondaryFiles"]
             assert "2026/Centro_Sociale_2026.pdf" in sync_state["secondaryFiles"]
+            assert "Biblioteca.xlsx" in sync_state["bibliotecaSecondaryFiles"]
+            assert "Sala_Provveditori.xlsx" in sync_state["salaProvveditoriSecondaryFiles"]
 
             # Test anti-manomissione 1: contenuto alterato su .xlsx -> ripristino forzato + riapplicazione read-only
             target_xlsx = sec / "Centro_Sociale.xlsx"
@@ -1413,14 +1469,23 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             wb_restored = openpyxl.load_workbook(target_xlsx)
             assert wb_restored.security.lockStructure is True
 
-            # Test anti-manomissione 2: rimozione solo attributo sola lettura su .pdf (contenuto invariato)
-            target_pdf = sec / "Centro_Sociale.pdf"
-            calendar_space_reports._clear_readonly(target_pdf)
-            assert calendar_space_reports.is_file_readonly(target_pdf) is False
+            # Test anti-manomissione 2: rimozione solo attributo sola lettura su Biblioteca .pdf -> ripristino automatico
+            target_bib_pdf = bib / "Biblioteca.pdf"
+            calendar_space_reports._clear_readonly(target_bib_pdf)
+            assert calendar_space_reports.is_file_readonly(target_bib_pdf) is False
             st2 = calendar_tools.get_calendar_state()
             assert "secondary_tampered" in st2["syncStatus"]["reasons"]
-            assert "Centro_Sociale.pdf" in st2["syncStatus"]["restoredSecondaryFiles"]
-            assert calendar_space_reports.is_file_readonly(target_pdf) is True
+            assert "Biblioteca.pdf" in st2["syncStatus"]["restoredSecondaryFiles"]
+            assert calendar_space_reports.is_file_readonly(target_bib_pdf) is True
+
+            # Test anti-manomissione 3: alterazione Sala Provveditori .docx -> ripristino automatico
+            target_prov_docx = prov / "Sala_Provveditori.docx"
+            calendar_space_reports._clear_readonly(target_prov_docx)
+            target_prov_docx.write_bytes(b"alterato")
+            st3 = calendar_tools.get_calendar_state()
+            assert "secondary_tampered" in st3["syncStatus"]["reasons"]
+            assert "Sala_Provveditori.docx" in st3["syncStatus"]["restoredSecondaryFiles"]
+            assert calendar_space_reports.is_file_readonly(target_prov_docx) is True
 
             # Test resilienza anti-lock su cartella secondaria (PermissionError su singolo file non manda in crash)
             real_atomic = calendar_tools._atomic_write_bytes
@@ -1486,12 +1551,14 @@ def test_operator_profile_audit_bulk_import_and_export_exclusion():
 
         with (
             tempfile.TemporaryDirectory(prefix="cal_audit_sp_") as sp_dir,
-            tempfile.TemporaryDirectory(prefix="cal_audit_rep_") as rep_dir,
             tempfile.TemporaryDirectory(prefix="cal_audit_sec_") as sec_dir,
+            tempfile.TemporaryDirectory(prefix="cal_audit_bib_") as bib_dir,
+            tempfile.TemporaryDirectory(prefix="cal_audit_prov_") as prov_dir,
         ):
             root = Path(sp_dir)
-            rep = Path(rep_dir)
             sec = Path(sec_dir)
+            bib = Path(bib_dir)
+            prov = Path(prov_dir)
 
             # 1. Profilo operatore locale salvato in config.json (NON su SharePoint)
             op_a = config_store.save_operator_profile({
@@ -1504,8 +1571,9 @@ def test_operator_profile_audit_bulk_import_and_export_exclusion():
 
             calendar_tools.save_calendar_config({
                 "rootDir": str(root),
-                "spaceReportsDir": str(rep),
                 "centroSocialeSecondaryDir": str(sec),
+                "bibliotecaSecondaryDir": str(bib),
+                "salaProvveditoriSecondaryDir": str(prov),
                 "autoExport": True,
             })
             assert not (root / "_dati_calendario" / "config.json").exists()
@@ -1690,7 +1758,7 @@ def test_operator_profile_audit_bulk_import_and_export_exclusion():
                 if p.is_file():
                     _assert_audit_absent_in_export_bytes(p.suffix.lstrip("."), p.read_bytes(), forbidden)
 
-            for dest_dir in (rep, sec):
+            for dest_dir in (sec, bib, prov):
                 for p in dest_dir.rglob("*"):
                     if p.is_file():
                         _assert_audit_absent_in_export_bytes(p.suffix.lstrip("."), p.read_bytes(), forbidden)
@@ -1721,9 +1789,10 @@ def test_calendar_config_blocks_app_dir_and_appdata_paths():
             appdata_sub = fake_appdata / "Assistente PA"
             appdata_sub.mkdir()
             valid_root = base / "SharePoint_Calendario"
-            valid_rep = base / "SharePoint_Report"
             valid_sec = base / "SharePoint_Centro_Sociale"
-            for d in (valid_root, valid_rep, valid_sec):
+            valid_bib = base / "SharePoint_Biblioteca"
+            valid_prov = base / "SharePoint_Sala_Provveditori"
+            for d in (valid_root, valid_sec, valid_bib, valid_prov):
                 d.mkdir()
 
             def _assert_blocked(patch: dict):
@@ -1747,17 +1816,20 @@ def test_calendar_config_blocks_app_dir_and_appdata_paths():
             ):
                 for bad_path in (cfg_dir, cfg_sub, fake_appdata, appdata_sub, fake_app_dir, fake_app_sub):
                     _assert_blocked({"rootDir": str(bad_path)})
-                    _assert_blocked({"spaceReportsDir": str(bad_path)})
                     _assert_blocked({"centroSocialeSecondaryDir": str(bad_path)})
+                    _assert_blocked({"bibliotecaSecondaryDir": str(bad_path)})
+                    _assert_blocked({"salaProvveditoriSecondaryDir": str(bad_path)})
 
                 saved = calendar_tools.save_calendar_config({
                     "rootDir": str(valid_root),
-                    "spaceReportsDir": str(valid_rep),
                     "centroSocialeSecondaryDir": str(valid_sec),
+                    "bibliotecaSecondaryDir": str(valid_bib),
+                    "salaProvveditoriSecondaryDir": str(valid_prov),
                 })
                 assert Path(saved["rootDir"]) == valid_root.resolve()
-                assert Path(saved["spaceReportsDir"]) == valid_rep.resolve()
                 assert Path(saved["centroSocialeSecondaryDir"]) == valid_sec.resolve()
+                assert Path(saved["bibliotecaSecondaryDir"]) == valid_bib.resolve()
+                assert Path(saved["salaProvveditoriSecondaryDir"]) == valid_prov.resolve()
 
     _with_isolated_env(_run)
 

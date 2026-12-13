@@ -747,6 +747,8 @@ class Handler(SimpleHTTPRequestHandler):
                 data = self.request_json()
                 cfg = config_store.load_config()
                 fmt = str(data.get("format") or "pdf").strip().lower().lstrip(".")
+                if fmt == "markdown":
+                    fmt = "md"
                 with self.server.lock:
                     source = self.get_doc()
                     filename = self.server.filename
@@ -768,6 +770,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if fmt == "docx":
                     mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     out_name = f"{stem}_OCR.docx"
+                elif fmt == "txt":
+                    mime = "text/plain; charset=utf-8"
+                    out_name = f"{stem}_OCR.txt"
+                elif fmt == "md":
+                    mime = "text/markdown; charset=utf-8"
+                    out_name = f"{stem}_OCR.md"
                 else:
                     mime = "application/pdf"
                     out_name = f"{stem}_OCR.pdf"
@@ -1105,7 +1113,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/startup/paths/repair":
                 data = self.request_json()
                 patch = {}
-                for key in ("rootDir", "spaceReportsDir", "centroSocialeSecondaryDir"):
+                for key in ("rootDir", "centroSocialeSecondaryDir", "bibliotecaSecondaryDir", "salaProvveditoriSecondaryDir"):
                     if key in data:
                         patch[key] = data.get(key) or ""
                 if patch:

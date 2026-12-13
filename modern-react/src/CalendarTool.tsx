@@ -1,4 +1,5 @@
 import * as React from "react";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import {OperatorProfileModal} from "./OperatorProfileModal";
 import type {
   CalendarCategory,
@@ -709,13 +710,17 @@ export function CalendarTool({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
+  const [savedPath, setSavedPath] = React.useState("");
   const [syncWarning, setSyncWarning] = React.useState("");
 
   // Navigazione mese & vista
   const [viewMode, setViewMode] = React.useState<ViewMode>("next30");
   const [cursorYear, setCursorYear] = React.useState(now.getFullYear());
   const [cursorMonth, setCursorMonth] = React.useState(now.getMonth());
-  const [monthInitialized, setMonthInitialized] = React.useState(false);
+  const monthTodayCellRef = React.useRef<HTMLDivElement | null>(null);
+  const monthAutoScrolledRef = React.useRef(false);
+  const listTodayTargetRef = React.useRef<HTMLDivElement | null>(null);
+  const listAutoScrolledRef = React.useRef(false);
 
   // Filtri
   const [search, setSearch] = React.useState("");
@@ -726,6 +731,8 @@ export function CalendarTool({
   const [filterVisibility, setFilterVisibility] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [filterAuthor, setFilterAuthor] = React.useState("");
+  const [listDateFrom, setListDateFrom] = React.useState("");
+  const [listDateTo, setListDateTo] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
   const [onlyIncomplete, setOnlyIncomplete] = React.useState(false);
   const [conflictsOpen, setConflictsOpen] = React.useState(false);
@@ -742,8 +749,9 @@ export function CalendarTool({
   const [cfgTitle, setCfgTitle] = React.useState("CALENDARIO EVENTI");
   const [cfgSubtitle, setCfgSubtitle] = React.useState("");
   const [cfgBanner, setCfgBanner] = React.useState("BOZZA INTERNA UFFICIO – non divulgare");
-  const [cfgSpaceReportsDir, setCfgSpaceReportsDir] = React.useState("");
   const [cfgCentroSocialeSecondaryDir, setCfgCentroSocialeSecondaryDir] = React.useState("");
+  const [cfgBibliotecaSecondaryDir, setCfgBibliotecaSecondaryDir] = React.useState("");
+  const [cfgSalaProvveditoriSecondaryDir, setCfgSalaProvveditoriSecondaryDir] = React.useState("");
   const settingsOpenRef = React.useRef(false);
   settingsOpenRef.current = settingsOpen;
   const lastRefreshRef = React.useRef(0);
@@ -799,8 +807,9 @@ export function CalendarTool({
       setCfgTitle(st.config.docTitle || "CALENDARIO EVENTI");
       setCfgSubtitle(st.config.docSubtitle || "");
       setCfgBanner(st.config.docBanner ?? "BOZZA INTERNA UFFICIO – non divulgare");
-      setCfgSpaceReportsDir(st.config.spaceReportsDir || "");
       setCfgCentroSocialeSecondaryDir(st.config.centroSocialeSecondaryDir || "");
+      setCfgBibliotecaSecondaryDir(st.config.bibliotecaSecondaryDir || "");
+      setCfgSalaProvveditoriSecondaryDir(st.config.salaProvveditoriSecondaryDir || "");
     }
     setSpacesDraft(st.spaces || []);
   }, []);
@@ -823,21 +832,9 @@ export function CalendarTool({
       }
       const restored = data.syncStatus?.restoredSecondaryFiles || [];
       if (restored.length > 0) {
-        setNotice(`Ripristinati automaticamente ${restored.length} file protetti Centro Sociale alterati: ${restored.join(", ")}.`);
+        setNotice(`Ripristinati automaticamente ${restored.length} file protetti alterati: ${restored.join(", ")}.`);
       } else if (silent && data.syncStatus?.autoSynced && data.syncStatus.reasons?.includes("external_changes")) {
         setNotice("Rilevati e sincronizzati aggiornamenti da SharePoint.");
-      }
-      if (!monthInitialized && data.events && data.events.length > 0) {
-        const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        const hasCurrent = data.events.some(e => e.startDate.startsWith(curYm));
-        if (!hasCurrent) {
-          const first = data.events[0].startDate.split("-");
-          if (first.length === 3) {
-            setCursorYear(Number(first[0]));
-            setCursorMonth(Number(first[1]) - 1);
-          }
-        }
-        setMonthInitialized(true);
       }
       setError("");
     } catch (err: any) {
@@ -845,7 +842,7 @@ export function CalendarTool({
     } finally {
       setLoading(false);
     }
-  }, [monthInitialized, now, syncFormFromState]);
+  }, [syncFormFromState]);
 
   React.useEffect(() => {
     loadState(false);
@@ -903,7 +900,7 @@ export function CalendarTool({
     } else {
       setSyncWarning("");
     }
-    const extra = restored.length > 0 ? ` Ripristinati file protetti Centro Sociale: ${restored.join(", ")}.` : "";
+    const extra = restored.length > 0 ? ` Ripristinati file protetti: ${restored.join(", ")}.` : "";
     if (locked.length > 0) {
       const lockedNames = locked.map((x: any) => x.filename).join(", ");
       return ` File aggiornati: ${written.length}. File saltati perché aperti altrove: ${lockedNames}.${extra}`;
@@ -959,8 +956,9 @@ export function CalendarTool({
           docTitle: cfgTitle,
           docSubtitle: cfgSubtitle,
           docBanner: cfgBanner,
-          spaceReportsDir: cfgSpaceReportsDir.trim(),
           centroSocialeSecondaryDir: cfgCentroSocialeSecondaryDir.trim(),
+          bibliotecaSecondaryDir: cfgBibliotecaSecondaryDir.trim(),
+          salaProvveditoriSecondaryDir: cfgSalaProvveditoriSecondaryDir.trim(),
         }),
       })) as CalendarStateResponse;
       setCalState(next);
@@ -968,7 +966,7 @@ export function CalendarTool({
       setSettingsOpen(false);
       setNotice(
         next.writable
-          ? `Cartella collegata. Dati JSON in _dati_calendario/ e 5 file export pronti in ${next.config.rootDir}.`
+          ? `Cartella collegata. Dati JSON in _dati_calendario/ e file export (inclusi report sale) pronti in ${next.config.rootDir}.`
           : "Cartella collegata in sola lettura (secondo i permessi SharePoint del tuo account)."
       );
     } catch (err: any) {
@@ -1019,7 +1017,7 @@ export function CalendarTool({
         setSyncWarning("");
       }
       if (written.length > 0 || restored.length > 0) {
-        const restoredMsg = restored.length > 0 ? ` Ripristinati file protetti Centro Sociale: ${restored.join(", ")}.` : "";
+        const restoredMsg = restored.length > 0 ? ` Ripristinati file protetti: ${restored.join(", ")}.` : "";
         setNotice(`Aggiornati in SharePoint: ${written.join(", ")}.${restoredMsg}`);
       } else if (locked.length === 0) {
         setNotice("Esportazioni SharePoint già aggiornate.");
@@ -1296,7 +1294,7 @@ export function CalendarTool({
     const confirmed = window.confirm(
       "Eliminare TUTTI gli eventi attivi dal calendario condiviso?\n\n" +
       "• Prima della cancellazione verrà salvato un backup completo su SharePoint (_dati_calendario/_backup_eventi/) con data e ora esatta, ripristinabile entro 30 giorni dalla «Cronologia backup».\n" +
-      "• I file della finestra 6 mesi, l'anno corrente, i report sale e la cartella secondaria Centro Sociale verranno aggiornati/svuotati.\n" +
+      "• I file della finestra 6 mesi, l'anno corrente, i report sale e le cartelle opzionali verranno aggiornati/svuotati.\n" +
       "• Gli archivi storici degli anni passati resteranno intatti."
     );
     if (!confirmed) return;
@@ -1454,6 +1452,7 @@ export function CalendarTool({
     if (ids.length === 0) return;
     setBusy(true);
     setError("");
+    setSavedPath("");
     try {
       const res = await fetch("/api/calendar/events/export-selected", {
         method: "POST",
@@ -1467,15 +1466,19 @@ export function CalendarTool({
       const blob = await res.blob();
       const prefix = calState?.config.filePrefix || "Calendario_Eventi";
       const filename = `${prefix}_selezione.${selectedExportFormat}`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setNotice(`Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} in ${filename}.`);
+      const saveRes = await saveBlobWithFeedback(blob, filename, {
+        title: "Salva esportazione calendario",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      setNotice(
+        saveRes.path
+          ? `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} · ${saveRes.notice}`
+          : `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} in ${filename}.`
+      );
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -1782,6 +1785,15 @@ export function CalendarTool({
     const t = new Date();
     setCursorYear(t.getFullYear());
     setCursorMonth(t.getMonth());
+    monthAutoScrolledRef.current = false;
+    window.requestAnimationFrame(() => {
+      const el = monthTodayCellRef.current;
+      if (el) {
+        el.scrollIntoView?.({behavior: "auto", block: "center"});
+        el.focus?.({preventScroll: true});
+        monthAutoScrolledRef.current = true;
+      }
+    });
   };
 
   const draftEvents = React.useMemo(() => {
@@ -1886,6 +1898,95 @@ export function CalendarTool({
     return [];
   }, [cursorMonth, cursorYear, filteredEvents, monthDaysCount, next30Days, viewMode]);
 
+  const listEvents = React.useMemo(() => {
+    if (!listDateFrom && !listDateTo) return filteredEvents;
+    return filteredEvents.filter(ev => {
+      const evEnd = ev.endDate || ev.startDate;
+      if (listDateFrom && evEnd < listDateFrom) return false;
+      if (listDateTo && ev.startDate > listDateTo) return false;
+      return true;
+    });
+  }, [filteredEvents, listDateFrom, listDateTo]);
+
+  const todayStr = todayIso();
+
+  const listTodayTargetId = React.useMemo(() => {
+    if (listEvents.length === 0) return "";
+    const upcoming = listEvents.find(ev => (ev.endDate || ev.startDate) >= todayStr);
+    return (upcoming || listEvents[listEvents.length - 1]).id;
+  }, [listEvents, todayStr]);
+
+  React.useEffect(() => {
+    if (viewMode !== "month") {
+      monthAutoScrolledRef.current = false;
+      return;
+    }
+    if (monthAutoScrolledRef.current) return;
+    const el = monthTodayCellRef.current;
+    if (el) {
+      el.scrollIntoView?.({behavior: "auto", block: "center"});
+      el.focus?.({preventScroll: true});
+      monthAutoScrolledRef.current = true;
+    }
+  }, [viewMode, cursorYear, cursorMonth, calState?.events]);
+
+  React.useEffect(() => {
+    if (viewMode !== "list") {
+      listAutoScrolledRef.current = false;
+      return;
+    }
+    if (listAutoScrolledRef.current) return;
+    const el = listTodayTargetRef.current;
+    if (el) {
+      el.scrollIntoView?.({behavior: "auto", block: "center"});
+      el.focus?.({preventScroll: true});
+      listAutoScrolledRef.current = true;
+    }
+  }, [viewMode, listTodayTargetId]);
+
+  const next30VisibleIds = React.useMemo(() => {
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const ev of activeExtendedEvents) {
+      if (viewMode === "next30" && !seen.has(ev.id)) {
+        seen.add(ev.id);
+        ids.push(ev.id);
+      }
+    }
+    for (const item of next30Days) {
+      for (const ev of filteredEvents) {
+        if (eventOccursOn(ev, item.iso) && !seen.has(ev.id)) {
+          seen.add(ev.id);
+          ids.push(ev.id);
+        }
+      }
+    }
+    return ids;
+  }, [activeExtendedEvents, filteredEvents, next30Days, viewMode]);
+
+  const tableVisibleIds = React.useMemo(() => {
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const ev of activeExtendedEvents) {
+      if (viewMode === "table" && !seen.has(ev.id)) {
+        seen.add(ev.id);
+        ids.push(ev.id);
+      }
+    }
+    for (let i = 0; i < monthDaysCount; i += 1) {
+      const dIso = isoDate(cursorYear, cursorMonth, i + 1);
+      for (const ev of filteredEvents) {
+        if (eventOccursOn(ev, dIso) && !seen.has(ev.id)) {
+          seen.add(ev.id);
+          ids.push(ev.id);
+        }
+      }
+    }
+    return ids;
+  }, [activeExtendedEvents, cursorMonth, cursorYear, filteredEvents, monthDaysCount, viewMode]);
+
+  const listVisibleIds = React.useMemo(() => listEvents.map(ev => ev.id), [listEvents]);
+
   if (loading && !calState) {
     return (
       <div className="roleWorkspace">
@@ -1923,6 +2024,7 @@ export function CalendarTool({
     if (dayEvents.length === 0) {
       return (
         <tr key={`${dayIso}-empty`} className={["calEmptyDayRow", isSunday ? "sunday" : "", isTodayRow ? "todayRow" : ""].filter(Boolean).join(" ")}>
+          <td className="colSelect" />
           <td className="colDate">
             <div className="calDateCompact">
               <span className="calDateMonthSm">{monthShort} {yearNum}</span>
@@ -1950,11 +2052,13 @@ export function CalendarTool({
       const isHoliday = ev.category === "festivita";
       const isDraft = ev.status === "da_confermare";
       const isCancelled = ev.status === "annullato";
+      const isChecked = Boolean(selectedListIds[ev.id]);
       const rowCls = [
         "calEventRow",
         isHoliday ? "holiday" : isDraft ? "draftRow" : isSunday ? "sunday" : "",
         isTodayRow ? "todayRow" : "",
         isCancelled ? "cancelled" : "",
+        isChecked ? "selected" : "",
       ].filter(Boolean).join(" ");
 
       const mainTime = ev.extended
@@ -1971,6 +2075,17 @@ export function CalendarTool({
 
       return (
         <tr key={`${ev.id}-${dayIso}-${evIdx}`} className={rowCls} onClick={() => openEditEvent(ev)}>
+          <td className="colSelect" onClick={e => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={isChecked}
+              aria-label={`Seleziona ${ev.title}`}
+              onChange={e => {
+                const checked = e.target.checked;
+                setSelectedListIds(prev => ({...prev, [ev.id]: checked}));
+              }}
+            />
+          </td>
           <td className="colDate">
             <div className="calDateBlock">
               <span className="calDateMonth">{monthShort} {yearNum}</span>
@@ -2061,6 +2176,68 @@ export function CalendarTool({
     });
   };
 
+  const renderBulkActionsBar = (visibleIds: string[]) => {
+    if (visibleIds.length === 0) return null;
+    const selectedVisibleIds = visibleIds.filter(id => Boolean(selectedListIds[id]));
+    const allSelected = selectedVisibleIds.length === visibleIds.length;
+    const selectedCount = selectedVisibleIds.length;
+    return (
+      <div className="calListBulkBar" role="region" aria-label="Azioni sugli eventi selezionati">
+        <label className="calSelectAllLabel">
+          <input
+            type="checkbox"
+            checked={allSelected}
+            aria-label="Seleziona tutto"
+            onChange={e => {
+              const checked = e.target.checked;
+              setSelectedListIds(prev => {
+                const next = {...prev};
+                visibleIds.forEach(id => { next[id] = checked; });
+                return next;
+              });
+            }}
+          />
+          <span>Seleziona tutto</span>
+        </label>
+        <span className="calListSelCount">
+          <strong>{selectedCount}</strong> {selectedCount === 1 ? "selezionato" : "selezionati"} su {visibleIds.length}
+        </span>
+        <div className="calListBulkActions">
+          <select
+            aria-label="Formato esportazione"
+            value={selectedExportFormat}
+            disabled={busy}
+            onChange={e => setSelectedExportFormat(e.target.value as ListExportFormat)}
+          >
+            {LIST_EXPORT_FORMATS.map(fmt => (
+              <option key={fmt.value} value={fmt.value}>{fmt.label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn light small"
+            disabled={busy || selectedCount === 0}
+            onClick={() => handleExportSelected(selectedVisibleIds)}
+            title="Esporta esclusivamente gli eventi spuntati nel formato scelto"
+          >
+            ↓ Esporta selezionati
+          </button>
+          {writable && (
+            <button
+              type="button"
+              className="btn danger small"
+              disabled={busy || selectedCount === 0}
+              onClick={() => handleDeleteSelected(selectedVisibleIds)}
+              title="Elimina i file .json degli eventi selezionati e aggiorna tutti i report SharePoint"
+            >
+              🗑 Elimina selezionati
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="roleWorkspace calWorkspace">
       <div className="roleHeader">
@@ -2089,9 +2266,9 @@ export function CalendarTool({
                 className="btn light small"
                 disabled={!writable || busy}
                 onClick={handlePublishExports}
-                title="Rigenera subito i 5 file (Excel, DOCX, PDF interno, PDF pubblico, PDF ANC) nella cartella SharePoint"
+                title="Rigenera subito i file del calendario e i report sale nella cartella SharePoint"
               >
-                ↻ Aggiorna i 5 file SharePoint
+                ↻ Aggiorna i file SharePoint
               </button>
               <button
                 type="button"
@@ -2101,15 +2278,6 @@ export function CalendarTool({
                 title="Importa calendari completi o singoli eventi da PDF, DOCX, Excel, ICS/ICAL/VCS, CSV, JSON o XML"
               >
                 ⬆ Importa file
-              </button>
-              <button
-                type="button"
-                className="btn light small"
-                disabled={busy}
-                onClick={() => loadState(true)}
-                title="Ricarica gli eventi dalla cartella SharePoint"
-              >
-                Ricarica
               </button>
               <button
                 type="button"
@@ -2172,9 +2340,10 @@ export function CalendarTool({
       {notice && (
         <div className="calBanner ok" role="status">
           <span>{notice}</span>
-          <button type="button" className="btn plain small" onClick={() => setNotice("")}>Chiudi</button>
+          <button type="button" className="btn plain small" onClick={() => {setNotice(""); setSavedPath("");}}>Chiudi</button>
         </div>
       )}
+      <SavedPathBanner savedPath={savedPath} />
       {syncWarning && (
         <div className="calBanner warn" role="status">
           <span>⚠ {syncWarning}</span>
@@ -2455,7 +2624,7 @@ export function CalendarTool({
                 Tabella mese
               </button>
               <button type="button" role="tab" aria-selected={viewMode === "list"} className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>
-                Elenco ({filteredEvents.length})
+                Elenco ({listEvents.length})
               </button>
               <button type="button" role="tab" aria-selected={viewMode === "month"} className={viewMode === "month" ? "active" : ""} onClick={() => setViewMode("month")}>
                 Calendario
@@ -2514,6 +2683,19 @@ export function CalendarTool({
                 <option value="da_confermare">Da confermare</option>
                 <option value="annullato">Annullati</option>
               </select>
+              <select
+                aria-label="Filtra per autore"
+                value={filterAuthor}
+                onChange={e => setFilterAuthor(e.target.value)}
+              >
+                <option value="">Tutti gli autori</option>
+                {authorOptions.authors.map(name => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+                {authorOptions.hasUnknown && (
+                  <option value="__unknown__">{UNKNOWN_AUTHOR_LABEL}</option>
+                )}
+              </select>
               <label className="calAncCheck">
                 <input type="checkbox" checked={onlyAnc} onChange={e => setOnlyAnc(e.target.checked)}/>
                 <span>Solo ANC</span>
@@ -2556,9 +2738,9 @@ export function CalendarTool({
               <div className="calExtendedStripList">
                 {activeExtendedEvents.map(ev => {
                   const schedSummary = formatExtendedSchedule(ev.schedule);
-                  return (
+                  const isChecked = Boolean(selectedListIds[ev.id]);
+                  const cardBtn = (
                     <button
-                      key={ev.id}
                       type="button"
                       className={`calExtendedCard ${ev.status === "da_confermare" ? "draft" : ""}`}
                       onClick={() => openEditEvent(ev)}
@@ -2580,57 +2762,78 @@ export function CalendarTool({
                       {schedSummary && <span className="calExtendedSched">{schedSummary}</span>}
                     </button>
                   );
+                  if (viewMode === "month") {
+                    return <React.Fragment key={ev.id}>{cardBtn}</React.Fragment>;
+                  }
+                  return (
+                    <div key={ev.id} className={`calExtendedItem ${isChecked ? "selected" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        aria-label={`Seleziona ${ev.title}`}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setSelectedListIds(prev => ({...prev, [ev.id]: checked}));
+                        }}
+                      />
+                      {cardBtn}
+                    </div>
+                  );
                 })}
               </div>
             </section>
           )}
 
           {viewMode === "next30" && (
-            <section className="calTableWrap" aria-label="Tabella prossimi 30 giorni">
-              <table className="calMonthTable">
-                <thead>
-                  <tr className="calTablePeriodRow">
-                    <th colSpan={6}>
-                      PROSSIMI 30 GIORNI ({formatDateIt(next30Days[0].iso)} – {formatDateIt(next30Days[next30Days.length - 1].iso)})
-                    </th>
-                  </tr>
-                  <tr className="calTableColsRow">
-                    <th className="colDate">Data</th>
-                    <th className="colTime">Orario (dalle – alle)</th>
-                    <th className="colEvents">Evento, descrizione e luogo</th>
-                    <th className="colTags">Tag</th>
-                    <th className="colAnc">ANC</th>
-                    <th className="colNotes">Note</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {next30Days.map((item, idx) => {
-                    const showMonthRow = idx === 0 || item.month !== next30Days[idx - 1].month;
-                    const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, item.iso));
-                    const wdFull = WEEKDAYS_FULL[(item.dateObj.getDay() + 6) % 7];
-                    return (
-                      <React.Fragment key={item.iso}>
-                        {showMonthRow && (
-                          <tr className="calMonthDividerRow">
-                            <td colSpan={6}>{MONTHS_IT[item.month].toUpperCase()} {item.year}</td>
-                          </tr>
-                        )}
-                        {renderEventTableRows(
-                          item.iso,
-                          item.dayNum,
-                          item.month,
-                          item.year,
-                          wdFull,
-                          item.dateObj.getDay() === 0,
-                          item.isToday,
-                          dayEvents
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
+            <>
+              {renderBulkActionsBar(next30VisibleIds)}
+              <section className="calTableWrap" aria-label="Tabella prossimi 30 giorni">
+                <table className="calMonthTable">
+                  <thead>
+                    <tr className="calTablePeriodRow">
+                      <th colSpan={7}>
+                        PROSSIMI 30 GIORNI ({formatDateIt(next30Days[0].iso)} – {formatDateIt(next30Days[next30Days.length - 1].iso)})
+                      </th>
+                    </tr>
+                    <tr className="calTableColsRow">
+                      <th className="colSelect" aria-label="Selezione" />
+                      <th className="colDate">Data</th>
+                      <th className="colTime">Orario (dalle – alle)</th>
+                      <th className="colEvents">Evento, descrizione e luogo</th>
+                      <th className="colTags">Tag</th>
+                      <th className="colAnc">ANC</th>
+                      <th className="colNotes">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {next30Days.map((item, idx) => {
+                      const showMonthRow = idx === 0 || item.month !== next30Days[idx - 1].month;
+                      const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, item.iso));
+                      const wdFull = WEEKDAYS_FULL[(item.dateObj.getDay() + 6) % 7];
+                      return (
+                        <React.Fragment key={item.iso}>
+                          {showMonthRow && (
+                            <tr className="calMonthDividerRow">
+                              <td colSpan={7}>{MONTHS_IT[item.month].toUpperCase()} {item.year}</td>
+                            </tr>
+                          )}
+                          {renderEventTableRows(
+                            item.iso,
+                            item.dayNum,
+                            item.month,
+                            item.year,
+                            wdFull,
+                            item.dateObj.getDay() === 0,
+                            item.isToday,
+                            dayEvents
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+            </>
           )}
 
           {viewMode === "month" && (
@@ -2641,11 +2844,14 @@ export function CalendarTool({
               <div className="calGridBody">
                 {monthCells.map(cell => {
                   const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, cell.date));
-                  const isToday = cell.date === todayIso();
+                  const isToday = cell.date === todayStr;
                   const isHoliday = dayEvents.some(e => e.category === "festivita");
                   return (
                     <div
                       key={cell.date}
+                      ref={isToday ? monthTodayCellRef : undefined}
+                      tabIndex={isToday ? -1 : undefined}
+                      data-today-cell={isToday ? "true" : undefined}
                       className={[
                         "calCell",
                         cell.inMonth ? "" : "muted",
@@ -2747,243 +2953,181 @@ export function CalendarTool({
           )}
 
           {viewMode === "table" && (
-            <section className="calTableWrap" aria-label={`Tabella mensile ${MONTHS_IT[cursorMonth]} ${cursorYear}`}>
-              <table className="calMonthTable">
-                <thead>
-                  <tr className="calTablePeriodRow">
-                    <th colSpan={6}>{MONTHS_IT[cursorMonth].toUpperCase()} {cursorYear}</th>
-                  </tr>
-                  <tr className="calTableColsRow">
-                    <th className="colDate">Data</th>
-                    <th className="colTime">Orario (dalle – alle)</th>
-                    <th className="colEvents">Evento, descrizione e luogo</th>
-                    <th className="colTags">Tag</th>
-                    <th className="colAnc">ANC</th>
-                    <th className="colNotes">Note</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.from({length: monthDaysCount}, (_, i) => {
-                    const dayNum = i + 1;
-                    const dObj = new Date(cursorYear, cursorMonth, dayNum);
-                    const dIso = isoDate(cursorYear, cursorMonth, dayNum);
-                    const wdFull = WEEKDAYS_FULL[(dObj.getDay() + 6) % 7];
-                    const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, dIso));
-                    return (
-                      <React.Fragment key={dIso}>
-                        {renderEventTableRows(
-                          dIso,
-                          dayNum,
-                          cursorMonth,
-                          cursorYear,
-                          wdFull,
-                          dObj.getDay() === 0,
-                          dIso === todayIso(),
-                          dayEvents
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
-          )}
-
-          {viewMode === "list" && (() => {
-            const visibleIds = filteredEvents.map(ev => ev.id);
-            const selectedVisibleIds = visibleIds.filter(id => Boolean(selectedListIds[id]));
-            const allSelected = visibleIds.length > 0 && selectedVisibleIds.length === visibleIds.length;
-            const selectedCount = selectedVisibleIds.length;
-            return (
-              <section className="calListWrap" aria-label="Elenco eventi calendario">
-                {calState.events.length > 0 && (
-                  <div className="calListAuthorFilterBar" role="region" aria-label="Filtro rapido per autore">
-                    <span className="calQuickSpaceLabel">Autore:</span>
-                    <select
-                      aria-label="Filtra per autore"
-                      value={filterAuthor}
-                      onChange={e => setFilterAuthor(e.target.value)}
-                    >
-                      <option value="">Tutti gli autori</option>
-                      {authorOptions.authors.map(name => (
-                        <option key={name} value={name}>{name}</option>
-                      ))}
-                      {authorOptions.hasUnknown && (
-                        <option value="__unknown__">{UNKNOWN_AUTHOR_LABEL}</option>
-                      )}
-                    </select>
-                    <div className="calAuthorQuickPills">
-                      <button
-                        type="button"
-                        aria-pressed={filterAuthor === ""}
-                        className={`calQuickSpaceBtn ${filterAuthor === "" ? "active" : ""}`}
-                        onClick={() => setFilterAuthor("")}
-                      >
-                        Tutti
-                      </button>
-                      {authorOptions.authors.map(name => (
-                        <button
-                          key={name}
-                          type="button"
-                          aria-pressed={filterAuthor === name}
-                          className={`calQuickSpaceBtn ${filterAuthor === name ? "active" : ""}`}
-                          onClick={() => setFilterAuthor(prev => (prev === name ? "" : name))}
-                        >
-                          {name}
-                        </button>
-                      ))}
-                      {authorOptions.hasUnknown && (
-                        <button
-                          type="button"
-                          aria-pressed={filterAuthor === "__unknown__"}
-                          className={`calQuickSpaceBtn ${filterAuthor === "__unknown__" ? "active" : ""}`}
-                          onClick={() => setFilterAuthor(prev => (prev === "__unknown__" ? "" : "__unknown__"))}
-                        >
-                          {UNKNOWN_AUTHOR_LABEL}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {filteredEvents.length > 0 && (
-                  <div className="calListBulkBar" role="region" aria-label="Azioni sugli eventi selezionati">
-                    <label className="calSelectAllLabel">
-                      <input
-                        type="checkbox"
-                        checked={allSelected}
-                        aria-label="Seleziona tutto"
-                        onChange={e => {
-                          const checked = e.target.checked;
-                          setSelectedListIds(prev => {
-                            const next = {...prev};
-                            visibleIds.forEach(id => { next[id] = checked; });
-                            return next;
-                          });
-                        }}
-                      />
-                      <span>Seleziona tutto</span>
-                    </label>
-                    <span className="calListSelCount">
-                      <strong>{selectedCount}</strong> {selectedCount === 1 ? "selezionato" : "selezionati"} su {filteredEvents.length}
-                    </span>
-                    <div className="calListBulkActions">
-                      <select
-                        aria-label="Formato esportazione"
-                        value={selectedExportFormat}
-                        disabled={busy}
-                        onChange={e => setSelectedExportFormat(e.target.value as ListExportFormat)}
-                      >
-                        {LIST_EXPORT_FORMATS.map(fmt => (
-                          <option key={fmt.value} value={fmt.value}>{fmt.label}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn light small"
-                        disabled={busy || selectedCount === 0}
-                        onClick={() => handleExportSelected(selectedVisibleIds)}
-                        title="Esporta esclusivamente gli eventi spuntati nel formato scelto"
-                      >
-                        ↓ Esporta selezionati
-                      </button>
-                      {writable && (
-                        <button
-                          type="button"
-                          className="btn danger small"
-                          disabled={busy || selectedCount === 0}
-                          onClick={() => handleDeleteSelected(selectedVisibleIds)}
-                          title="Elimina i file .json degli eventi selezionati e aggiorna tutti i report SharePoint"
-                        >
-                          🗑 Elimina selezionati
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {filteredEvents.length === 0 ? (
-                  <div className="calEmptyList">
-                    <strong>Nessun evento trovato</strong>
-                    <p>
-                      {calState.events.length === 0
-                        ? "Il calendario è ancora vuoto: aggiungi un evento oppure usa «Importa file» per caricare il calendario."
-                        : "Prova a modificare o azzerare i filtri di ricerca."}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="calListGrid">
-                    {filteredEvents.map(ev => {
-                      const isChecked = Boolean(selectedListIds[ev.id]);
+            <>
+              {renderBulkActionsBar(tableVisibleIds)}
+              <section className="calTableWrap" aria-label={`Tabella mensile ${MONTHS_IT[cursorMonth]} ${cursorYear}`}>
+                <table className="calMonthTable">
+                  <thead>
+                    <tr className="calTablePeriodRow">
+                      <th colSpan={7}>{MONTHS_IT[cursorMonth].toUpperCase()} {cursorYear}</th>
+                    </tr>
+                    <tr className="calTableColsRow">
+                      <th className="colSelect" aria-label="Selezione" />
+                      <th className="colDate">Data</th>
+                      <th className="colTime">Orario (dalle – alle)</th>
+                      <th className="colEvents">Evento, descrizione e luogo</th>
+                      <th className="colTags">Tag</th>
+                      <th className="colAnc">ANC</th>
+                      <th className="colNotes">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from({length: monthDaysCount}, (_, i) => {
+                      const dayNum = i + 1;
+                      const dObj = new Date(cursorYear, cursorMonth, dayNum);
+                      const dIso = isoDate(cursorYear, cursorMonth, dayNum);
+                      const wdFull = WEEKDAYS_FULL[(dObj.getDay() + 6) % 7];
+                      const dayEvents = filteredEvents.filter(ev => eventOccursOn(ev, dIso));
                       return (
-                        <div
-                          key={ev.id}
-                          className={`calListCard ${ev.status === "da_confermare" ? "draft" : ""} ${isChecked ? "selected" : ""}`}
-                        >
-                          <div className="calListCheckCol">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              aria-label={`Seleziona ${ev.title}`}
-                              onChange={e => {
-                                const checked = e.target.checked;
-                                setSelectedListIds(prev => ({...prev, [ev.id]: checked}));
-                              }}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            className="calListCardBody"
-                            onClick={() => openEditEvent(ev)}
-                          >
-                            <div className="calListDate">
-                              <strong>{formatDateIt(ev.startDate)}</strong>
-                              {ev.endDate !== ev.startDate && <small>→ {formatDateIt(ev.endDate)}</small>}
-                              {formatEventTime(ev) && <span>{formatEventTime(ev)}</span>}
-                            </div>
-                            <div className="calListMain">
-                              <strong>{ev.title}</strong>
-                              {ev.extended && formatExtendedSchedule(ev.schedule) && (
-                                <p className="calExtendedSched">{formatExtendedSchedule(ev.schedule)}</p>
-                              )}
-                              {ev.description && <p>{ev.description}</p>}
-                              <div className="calTableEvBadges">
-                                {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
-                                {ev.space && (
-                                  <span
-                                    className="calSpacePill"
-                                    style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                                  >
-                                    {ev.space}
-                                  </span>
-                                )}
-                                <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
-                                {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
-                                {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
-                                {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
-                                {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
-                                {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
-                              </div>
-                              <div className="calListAuditMeta">
-                                <span title={formatAuditDetail(ev.created_by) || undefined}>
-                                  Inserito da: <strong>{getCreatorLabel(ev)}</strong>
-                                </span>
-                                {hasDistinctUpdater(ev) && (
-                                  <span title={formatAuditDetail(ev.updated_by) || undefined}>
-                                    · Modificato da: <strong>{getUpdaterLabel(ev)}</strong>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        </div>
+                        <React.Fragment key={dIso}>
+                          {renderEventTableRows(
+                            dIso,
+                            dayNum,
+                            cursorMonth,
+                            cursorYear,
+                            wdFull,
+                            dObj.getDay() === 0,
+                            dIso === todayStr,
+                            dayEvents
+                          )}
+                        </React.Fragment>
                       );
                     })}
-                  </div>
-                )}
+                  </tbody>
+                </table>
               </section>
-            );
-          })()}
+            </>
+          )}
+
+          {viewMode === "list" && (
+            <section className="calListWrap" aria-label="Elenco eventi calendario">
+              {(calState.events.length > 0 || listDateFrom || listDateTo) && (
+                <div className="calListDateRangeBar" role="region" aria-label="Filtro intervallo date">
+                  <span className="calQuickSpaceLabel">Intervallo date:</span>
+                  <label className="calDateRangeField">
+                    <span>Da data</span>
+                    <input
+                      type="date"
+                      aria-label="Da data"
+                      value={listDateFrom}
+                      max={listDateTo || undefined}
+                      onChange={e => setListDateFrom(e.target.value)}
+                    />
+                  </label>
+                  <label className="calDateRangeField">
+                    <span>A data</span>
+                    <input
+                      type="date"
+                      aria-label="A data"
+                      value={listDateTo}
+                      min={listDateFrom || undefined}
+                      onChange={e => setListDateTo(e.target.value)}
+                    />
+                  </label>
+                  {(listDateFrom || listDateTo) && (
+                    <button
+                      type="button"
+                      className="btn plain small"
+                      onClick={() => {
+                        setListDateFrom("");
+                        setListDateTo("");
+                      }}
+                    >
+                      Azzera date
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {renderBulkActionsBar(listVisibleIds)}
+
+              {listEvents.length === 0 ? (
+                <div className="calEmptyList">
+                  <strong>Nessun evento trovato</strong>
+                  <p>
+                    {calState.events.length === 0
+                      ? "Il calendario è ancora vuoto: aggiungi un evento oppure usa «Importa file» per caricare il calendario."
+                      : "Prova a modificare o azzerare i filtri di ricerca."}
+                  </p>
+                </div>
+              ) : (
+                <div className="calListGrid">
+                  {listEvents.map(ev => {
+                    const isChecked = Boolean(selectedListIds[ev.id]);
+                    const isTodayCard = ev.startDate <= todayStr && (ev.endDate || ev.startDate) >= todayStr;
+                    const isTodayTarget = ev.id === listTodayTargetId;
+                    return (
+                      <div
+                        key={ev.id}
+                        ref={isTodayTarget ? listTodayTargetRef : undefined}
+                        tabIndex={isTodayTarget ? -1 : undefined}
+                        data-today-target={isTodayTarget ? "true" : undefined}
+                        className={`calListCard ${ev.status === "da_confermare" ? "draft" : ""} ${isChecked ? "selected" : ""} ${isTodayCard ? "todayCard" : ""}`}
+                      >
+                        <div className="calListCheckCol">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            aria-label={`Seleziona ${ev.title}`}
+                            onChange={e => {
+                              const checked = e.target.checked;
+                              setSelectedListIds(prev => ({...prev, [ev.id]: checked}));
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="calListCardBody"
+                          onClick={() => openEditEvent(ev)}
+                        >
+                          <div className="calListDate">
+                            <strong>{formatDateIt(ev.startDate)}</strong>
+                            {ev.endDate !== ev.startDate && <small>→ {formatDateIt(ev.endDate)}</small>}
+                            {formatEventTime(ev) && <span>{formatEventTime(ev)}</span>}
+                            {isTodayCard && <span className="calTodayPill">OGGI</span>}
+                          </div>
+                          <div className="calListMain">
+                            <strong>{ev.title}</strong>
+                            {ev.extended && formatExtendedSchedule(ev.schedule) && (
+                              <p className="calExtendedSched">{formatExtendedSchedule(ev.schedule)}</p>
+                            )}
+                            {ev.description && <p>{ev.description}</p>}
+                            <div className="calTableEvBadges">
+                              {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
+                              {ev.space && (
+                                <span
+                                  className="calSpacePill"
+                                  style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
+                                >
+                                  {ev.space}
+                                </span>
+                              )}
+                              <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
+                              {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
+                              {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
+                              {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
+                              {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
+                              {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
+                            </div>
+                            <div className="calListAuditMeta">
+                              <span title={formatAuditDetail(ev.created_by) || undefined}>
+                                Inserito da: <strong>{getCreatorLabel(ev)}</strong>
+                              </span>
+                              {hasDistinctUpdater(ev) && (
+                                <span title={formatAuditDetail(ev.updated_by) || undefined}>
+                                  · Modificato da: <strong>{getUpdaterLabel(ev)}</strong>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
 
@@ -3960,39 +4104,10 @@ export function CalendarTool({
                       <button type="button" className="btn light small" onClick={handleBrowseFolder}>Sfoglia…</button>
                     )}
                   </div>
+                  <small>Contiene i file del calendario e l&apos;export principale dei report sale (Centro Sociale e Sala Provveditori, finestra 6 mesi + sottocartelle YYYY/).</small>
                 </label>
                 <label className="calField full">
-                  <span>Cartella report sale principale (Centro Sociale e Sala Provveditori)</span>
-                  <div className="calFolderRow">
-                    <input
-                      aria-label="Cartella report sale principale"
-                      value={cfgSpaceReportsDir}
-                      onChange={e => setCfgSpaceReportsDir(e.target.value)}
-                      placeholder="Opzionale: es. C:\Users\...\SharePoint\Report Sale"
-                    />
-                    {hasDesktopBridge && (
-                      <button
-                        type="button"
-                        className="btn light small"
-                        onClick={() => handleBrowseTargetFolder(cfgSpaceReportsDir, setCfgSpaceReportsDir)}
-                      >
-                        Sfoglia…
-                      </button>
-                    )}
-                    {cfgSpaceReportsDir && (
-                      <button
-                        type="button"
-                        className="btn plain small"
-                        onClick={() => setCfgSpaceReportsDir("")}
-                      >
-                        Rimuovi
-                      </button>
-                    )}
-                  </div>
-                  <small>Genera .docx, .pdf e .xlsx con finestra mobile a 6 mesi + sottocartelle annuali YYYY/ (tutte le sale).</small>
-                </label>
-                <label className="calField full">
-                  <span>Cartella secondaria opzionale Centro Sociale (sola lettura protetta)</span>
+                  <span>Cartella opzionale Centro Sociale (sola lettura protetta)</span>
                   <div className="calFolderRow">
                     <input
                       aria-label="Cartella secondaria Centro Sociale"
@@ -4021,6 +4136,66 @@ export function CalendarTool({
                   </div>
                   <small>Esporta solo il Centro Sociale (sezioni separate per sala) con sola lettura, protezione documenti e ripristino automatico su modifiche esterne.</small>
                 </label>
+                <label className="calField full">
+                  <span>Cartella opzionale Biblioteca (sola lettura protetta)</span>
+                  <div className="calFolderRow">
+                    <input
+                      aria-label="Cartella opzionale Biblioteca"
+                      value={cfgBibliotecaSecondaryDir}
+                      onChange={e => setCfgBibliotecaSecondaryDir(e.target.value)}
+                      placeholder="Opzionale: es. C:\Users\...\SharePoint Biblioteca"
+                    />
+                    {hasDesktopBridge && (
+                      <button
+                        type="button"
+                        className="btn light small"
+                        onClick={() => handleBrowseTargetFolder(cfgBibliotecaSecondaryDir, setCfgBibliotecaSecondaryDir)}
+                      >
+                        Sfoglia…
+                      </button>
+                    )}
+                    {cfgBibliotecaSecondaryDir && (
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => setCfgBibliotecaSecondaryDir("")}
+                      >
+                        Rimuovi
+                      </button>
+                    )}
+                  </div>
+                  <small>Esporta solo gli spazi della Biblioteca (sezioni separate per sala) con sola lettura, protezione documenti e ripristino automatico su modifiche esterne.</small>
+                </label>
+                <label className="calField full">
+                  <span>Cartella opzionale Sala Provveditori (sola lettura protetta)</span>
+                  <div className="calFolderRow">
+                    <input
+                      aria-label="Cartella opzionale Sala Provveditori"
+                      value={cfgSalaProvveditoriSecondaryDir}
+                      onChange={e => setCfgSalaProvveditoriSecondaryDir(e.target.value)}
+                      placeholder="Opzionale: es. C:\Users\...\SharePoint Sala Provveditori"
+                    />
+                    {hasDesktopBridge && (
+                      <button
+                        type="button"
+                        className="btn light small"
+                        onClick={() => handleBrowseTargetFolder(cfgSalaProvveditoriSecondaryDir, setCfgSalaProvveditoriSecondaryDir)}
+                      >
+                        Sfoglia…
+                      </button>
+                    )}
+                    {cfgSalaProvveditoriSecondaryDir && (
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => setCfgSalaProvveditoriSecondaryDir("")}
+                      >
+                        Rimuovi
+                      </button>
+                    )}
+                  </div>
+                  <small>Esporta solo la Sala Provveditori con sola lettura, protezione documenti e ripristino automatico su modifiche esterne.</small>
+                </label>
                 <label className="calField">
                   <span>Nome base file export</span>
                   <input value={cfgPrefix} onChange={e => setCfgPrefix(e.target.value)} placeholder="Calendario_Eventi"/>
@@ -4043,7 +4218,7 @@ export function CalendarTool({
                 </label>
                 <label className="checkOption full">
                   <input type="checkbox" checked={cfgAutoExport} onChange={e => setCfgAutoExport(e.target.checked)}/>
-                  Aggiorna automaticamente i 5 file (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC) in SharePoint dopo ogni modifica
+                  Aggiorna automaticamente i file SharePoint (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC e report sale) dopo ogni modifica
                 </label>
                 <div className="dialogActions calModalActions full">
                   <div className="calConflictRowBtns">

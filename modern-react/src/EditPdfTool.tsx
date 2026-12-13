@@ -1,18 +1,22 @@
 import * as React from "react";
 import "./tools.css";
 import "./edit-pdf.css";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import type {
   AcroFormField,
   AcroFormFieldType,
   EditPdfAcroFormDetectResponse,
   EditPdfAnnotation,
   EditPdfDocMeta,
-  EditPdfExportMode,
   EditPdfPagopaDetectResponse,
   EditPdfPagopaNotice,
   EditPdfSplitRange,
   EditPdfWorkspacePage,
 } from "./types";
+
+type EditPdfWorkflowMode = "select" | "edit" | "pagopa" | "acroform";
+type EditPdfToolTab = "merge" | "split" | "write";
+type EditPdfSplitMode = "split_pages" | "split_ranges";
 
 const MAX_PDF_SIZE = 80 * 1024 * 1024;
 const DOC_COLORS = ["#147b73", "#2563eb", "#b45309", "#7c3aed", "#be123c", "#047857"];
@@ -59,34 +63,29 @@ function clamp(v: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const commaIdx = dataUrl.indexOf(",");
-      resolve(commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl);
-    };
-    reader.onerror = () => reject(new Error("Impossibile leggere il file esportato."));
-    reader.readAsDataURL(blob);
-  });
-}
-
 function filenameFromDisposition(header: string | null, fallback: string): string {
   if (!header) return fallback;
   const m = /filename="([^"]+)"/i.exec(header);
   return m?.[1] || fallback;
+}
+
+function compressPageNumbers(pageNumbers: number[]): string {
+  const sorted = Array.from(new Set(pageNumbers)).sort((a, b) => a - b);
+  if (sorted.length === 0) return "";
+  const parts: string[] = [];
+  let start = sorted[0];
+  let end = sorted[0];
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i] === end + 1) {
+      end = sorted[i];
+    } else {
+      parts.push(start === end ? String(start) : `${start}-${end}`);
+      start = sorted[i];
+      end = sorted[i];
+    }
+  }
+  parts.push(start === end ? String(start) : `${start}-${end}`);
+  return parts.join(", ");
 }
 
 export function reorderWorkspacePages(
@@ -174,6 +173,25 @@ function buildPagesForDoc(meta: EditPdfDocMeta, colorIndex: number): EditPdfWork
   });
 }
 
+function validateCandidateForMode(
+  mode: Exclude<EditPdfWorkflowMode, "select">,
+  file: File
+): string | null {
+  if (mode === "edit" && !/\.pdf$/i.test(file.name)) {
+    return `${file.name}: in questa modalità sono supportati solo file .pdf`;
+  }
+  if (mode === "pagopa" && !/\.(pdf|p7m)$/i.test(file.name)) {
+    return `${file.name}: usa file .pdf o .p7m`;
+  }
+  if (mode === "acroform" && !/\.(pdf|docx)$/i.test(file.name)) {
+    return `${file.name}: usa file .pdf o .docx`;
+  }
+  if (file.size > MAX_PDF_SIZE) {
+    return `${file.name}: supera 80 MB`;
+  }
+  return null;
+}
+
 export function EditPdfTool({
   onBack,
   backLabel = "← Home",
@@ -181,6 +199,12 @@ export function EditPdfTool({
   onBack: () => void;
   backLabel?: string;
 }) {
+  const [workflowMode, setWorkflowMode] = React.useState<EditPdfWorkflowMode>("select");
+  const [editTab, setEditTab] = React.useState<EditPdfToolTab>("merge");
+  const [splitMode, setSplitMode] = React.useState<EditPdfSplitMode>("split_ranges");
+  const [expanded, setExpanded] = React.useState(false);
+  const [dragCardMode, setDragCardMode] = React.useState<EditPdfWorkflowMode | null>(null);
+
   const [docs, setDocs] = React.useState<EditPdfDocMeta[]>([]);
   const [pages, setPages] = React.useState<EditPdfWorkspacePage[]>([]);
   const [undoStack, setUndoStack] = React.useState<EditPdfWorkspacePage[][]>([]);
@@ -197,7 +221,6 @@ export function EditPdfTool({
   const [viewportSize, setViewportSize] = React.useState({width: 0, height: 0});
   const [stageWidth, setStageWidth] = React.useState(595);
 
-  const [exportMode, setExportMode] = React.useState<EditPdfExportMode>("single");
   const [outputName, setOutputName] = React.useState("Documento_Modificato");
   const [ranges, setRanges] = React.useState<EditPdfSplitRange[]>([
     {id: "rng_1", name: "Parte_01", spec: "1"},
@@ -210,6 +233,7 @@ export function EditPdfTool({
 
   const [uploading, setUploading] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
+  const [savedPath, setSavedPath] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [error, setError] = React.useState("");
 
@@ -229,7 +253,9 @@ export function EditPdfTool({
   const [pagopaNotices, setPagopaNotices] = React.useState<EditPdfPagopaNotice[]>([]);
   const [pagopaBannerDismissed, setPagopaBannerDismissed] = React.useState(false);
 
-  const inputRef = React.useRef<HTMLInputElement>(null);
+  const inputEditRef = React.useRef<HTMLInputElement>(null);
+  const inputPagopaRef = React.useRef<HTMLInputElement>(null);
+  const inputAcroformRef = React.useRef<HTMLInputElement>(null);
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const overlayRef = React.useRef<HTMLDivElement>(null);
   const annDragRef = React.useRef<{
@@ -274,7 +300,6 @@ export function EditPdfTool({
     () => pages.reduce((acc, p) => acc + (p.formFields?.length || 0), 0),
     [pages]
   );
-
   const anySignature = React.useMemo(
     () => docs.some(d => d.hasSignatures || d.extractedFromP7m || d.signatureFlag > 0),
     [docs]
@@ -318,44 +343,6 @@ export function EditPdfTool({
     setNotice("Modifica ripristinata.");
   }, [redoStack, pages, activePageUid, exporting, uploading]);
 
-  React.useEffect(() => {
-    const vp = viewportRef.current;
-    if (!vp) return;
-    const measure = () => {
-      const style = window.getComputedStyle(vp);
-      const px = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
-      const py = parseFloat(style.paddingTop || "0") + parseFloat(style.paddingBottom || "0");
-      setViewportSize({
-        width: Math.max(0, vp.clientWidth - px),
-        height: Math.max(0, vp.clientHeight - py),
-      });
-    };
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      const obs = new ResizeObserver(measure);
-      obs.observe(vp);
-      return () => obs.disconnect();
-    }
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [pages.length]);
-
-  React.useEffect(() => {
-    const el = overlayRef.current;
-    if (!el) return;
-    const updateWidth = () => {
-      if (el.clientWidth > 0) setStageWidth(el.clientWidth);
-    };
-    updateWidth();
-    if (typeof ResizeObserver !== "undefined") {
-      const obs = new ResizeObserver(updateWidth);
-      obs.observe(el);
-      return () => obs.disconnect();
-    }
-    window.addEventListener("resize", updateWidth);
-    return () => window.removeEventListener("resize", updateWidth);
-  }, [activePage?.uid, zoom, fitPage, viewportSize.width]);
-
   const deletePagesByUids = React.useCallback(
     (uidsToDelete: ReadonlySet<string>) => {
       if (uidsToDelete.size === 0) return;
@@ -377,8 +364,90 @@ export function EditPdfTool({
   );
 
   React.useEffect(() => {
-    if (pages.length === 0) return;
+    if (pages.length === 0 || workflowMode === "select") return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const measure = () => {
+      const style = window.getComputedStyle(vp);
+      const px = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+      const py = parseFloat(style.paddingTop || "0") + parseFloat(style.paddingBottom || "0");
+      setViewportSize({
+        width: Math.max(0, vp.clientWidth - px),
+        height: Math.max(0, vp.clientHeight - py),
+      });
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const obs = new ResizeObserver(measure);
+      obs.observe(vp);
+      return () => obs.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [pages.length, workflowMode, editTab, expanded]);
+
+  React.useEffect(() => {
+    const el = overlayRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) setStageWidth(el.clientWidth);
+    };
+    updateWidth();
+    if (typeof ResizeObserver !== "undefined") {
+      const obs = new ResizeObserver(updateWidth);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, [activePage?.uid, zoom, fitPage, viewportSize.width, viewportSize.height, expanded, workflowMode, editTab]);
+
+  React.useEffect(() => {
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+      viewportRef.current.scrollLeft = 0;
+    }
+  }, [activePage?.uid, expanded]);
+
+  React.useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [expanded]);
+
+  const removeAnnotation = React.useCallback(
+    (annId: string) => {
+      if (!activePage) return;
+      const next = pages.map(p =>
+        p.uid === activePage.uid
+          ? {...p, annotations: p.annotations.filter(a => a.id !== annId)}
+          : p
+      );
+      commitPages(next);
+      if (selectedAnnId === annId) setSelectedAnnId("");
+      if (editingAnnId === annId) setEditingAnnId("");
+    },
+    [activePage, pages, commitPages, selectedAnnId, editingAnnId]
+  );
+
+  React.useEffect(() => {
+    if (pages.length === 0 && !expanded) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (editingAnnId) {
+          e.preventDefault();
+          setEditingAnnId("");
+          return;
+        }
+        if (expanded) {
+          e.preventDefault();
+          setExpanded(false);
+          return;
+        }
+      }
       if (
         e.target instanceof HTMLElement &&
         e.target.closest("input,textarea,select,[contenteditable='true']")
@@ -392,14 +461,97 @@ export function EditPdfTool({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         handleRedo();
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedUids.length > 0) {
-        e.preventDefault();
-        deletePagesByUids(new Set(selectedUids));
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (workflowMode === "edit" && editTab === "write" && selectedAnnId) {
+          e.preventDefault();
+          removeAnnotation(selectedAnnId);
+        } else if (workflowMode === "edit" && selectedUids.length > 0) {
+          e.preventDefault();
+          deletePagesByUids(new Set(selectedUids));
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pages.length, selectedUids, handleUndo, handleRedo, deletePagesByUids]);
+  }, [
+    pages.length,
+    expanded,
+    editingAnnId,
+    workflowMode,
+    editTab,
+    selectedAnnId,
+    selectedUids,
+    handleUndo,
+    handleRedo,
+    deletePagesByUids,
+    removeAnnotation,
+  ]);
+
+  function selectEditTab(nextTab: EditPdfToolTab) {
+    setEditTab(nextTab);
+    if (nextTab !== "write") {
+      setToolMode("view");
+      setEditingAnnId("");
+      setExpanded(false);
+    }
+  }
+
+  function openLargeEditor() {
+    setEditingAnnId("");
+    setExpanded(true);
+    setFitPage(true);
+  }
+
+  async function clearServerSession() {
+    try {
+      await fetch("/api/edit-pdf/remove", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({clearAll: true}),
+      });
+    } catch {
+      // ignora se offline in test
+    }
+  }
+
+  function clearLocalState() {
+    setDocs([]);
+    setPages([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    setActivePageUid("");
+    setSelectedUids([]);
+    setAnchorUid("");
+    setSelectedAnnId("");
+    setEditingAnnId("");
+    setToolMode("view");
+    setExpanded(false);
+    setSelectedFieldIdx(null);
+    setAcroformStats(null);
+    setPagopaResult(null);
+    setPagopaNotices([]);
+    setPagopaBannerDismissed(false);
+    setSavedPath("");
+  }
+
+  async function resetWorkspace() {
+    if (uploading || exporting) return;
+    await clearServerSession();
+    clearLocalState();
+    setError("");
+    setNotice("");
+  }
+
+  async function returnToModeSelection() {
+    if (uploading || exporting) return;
+    await clearServerSession();
+    clearLocalState();
+    setWorkflowMode("select");
+    setEditTab("merge");
+    setSplitMode("split_ranges");
+    setError("");
+    setNotice("");
+  }
 
   async function runPagopaDetect(targetPages: EditPdfWorkspacePage[], autoTriggered = false) {
     if (targetPages.length === 0 || pagopaDetecting) return;
@@ -427,48 +579,130 @@ export function EditPdfTool({
         setNotice(
           `Rilevati ${res.recognizedCount} avvisi PagoPA su ${res.totalPages} pagine` +
             (res.aiFallbackCount > 0 ? ` (${res.aiFallbackCount} con fallback AI)` : " (regole Regex)") +
-            ": puoi applicare subito la suddivisione."
+            ": controlla i nomi file ed esporta."
         );
-      } else if (!autoTriggered) {
+      } else {
         setNotice("Nessun avviso PagoPA standard rilevato nelle pagine correnti.");
       }
     } catch (err) {
-      if (!autoTriggered) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setPagopaDetecting(false);
     }
   }
 
-  async function uploadFiles(candidates: File[], insertAtUid?: string, insertPos: "before" | "after" = "after") {
+  async function runAcroformDetect(targetPages: EditPdfWorkspacePage[], autoTriggered = false) {
+    if (targetPages.length === 0 || acroformDetecting) return;
+    setAcroformDetecting(true);
+    if (!autoTriggered) setError("");
+    setNotice("Analisi campi compilabili AcroForm in corso…");
+    try {
+      const resp = await fetch("/api/edit-pdf/acroform/detect", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          pages: targetPages.map(p => ({docId: p.docId, sourcePage: p.sourcePage})),
+          aiFallback: acroformAiFallback,
+          useOcr: true,
+        }),
+      });
+      const payload = await resp.json().catch(() => ({error: "Rilevamento AcroForm non riuscito"}));
+      if (!resp.ok) {
+        throw new Error(payload.error || "Rilevamento AcroForm non riuscito");
+      }
+      const res = payload as EditPdfAcroFormDetectResponse;
+      const byPage = new Map<number, AcroFormField[]>();
+      for (const field of res.fields || []) {
+        const list = byPage.get(field.page) || [];
+        list.push(field);
+        byPage.set(field.page, list);
+      }
+      const nextPages = targetPages.map((pg, idx) => ({
+        ...pg,
+        formFields: byPage.get(idx + 1) || [],
+      }));
+      commitPages(nextPages, !autoTriggered);
+      setAcroformStats({
+        totalFields: res.totalFields || 0,
+        countsBySource: res.countsBySource || {native: 0, heuristic: 0, ai: 0},
+        ocrPages: res.ocrPages || [],
+        aiPages: res.aiPages || [],
+      });
+      const firstPageCount = (byPage.get(1) || []).length;
+      setSelectedFieldIdx(firstPageCount > 0 ? 0 : null);
+      setNotice(
+        res.totalFields > 0
+          ? `Rilevati ${res.totalFields} campi AcroForm (${res.countsBySource?.heuristic || 0} geometrici, ${res.countsBySource?.native || 0} nativi, ${res.countsBySource?.ai || 0} AI).`
+          : "Nessun campo rilevato automaticamente: puoi aggiungerne uno manualmente."
+      );
+    } catch (err) {
+      setNotice("");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAcroformDetecting(false);
+    }
+  }
+
+  async function uploadFilesForMode(
+    mode: Exclude<EditPdfWorkflowMode, "select">,
+    candidates: File[],
+    options?: {
+      insertAtUid?: string;
+      insertPos?: "before" | "after";
+      replaceExisting?: boolean;
+    }
+  ) {
     if (uploading || exporting || candidates.length === 0) return;
+
     const accepted: File[] = [];
     const rejected: string[] = [];
     for (const file of candidates) {
-      if (!/\.(pdf|p7m|docx)$/i.test(file.name)) {
-        rejected.push(`${file.name}: usa file .pdf, .pdf.p7m, .p7m o .docx`);
-        continue;
-      }
-      if (file.size > MAX_PDF_SIZE) {
-        rejected.push(`${file.name}: supera 80 MB`);
-        continue;
-      }
-      accepted.push(file);
+      const reason = validateCandidateForMode(mode, file);
+      if (reason) rejected.push(reason);
+      else accepted.push(file);
+    }
+
+    if (mode === "acroform" && accepted.length > 1) {
+      accepted.splice(1);
     }
 
     if (accepted.length === 0) {
       if (rejected.length) setError(rejected.join(" · "));
+      if (inputEditRef.current) inputEditRef.current.value = "";
+      if (inputPagopaRef.current) inputPagopaRef.current.value = "";
+      if (inputAcroformRef.current) inputAcroformRef.current.value = "";
       return;
     }
 
+    const replaceExisting = Boolean(options?.replaceExisting || workflowMode !== mode);
+
     setUploading(true);
     setError("");
+    setSavedPath("");
     setNotice(`Caricamento di ${accepted.length} file in corso…`);
+
+    let baseDocs = docs;
+    let basePages = pages;
+    if (replaceExisting) {
+      if (docs.length > 0) {
+        await clearServerSession();
+      }
+      baseDocs = [];
+      basePages = [];
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedAnnId("");
+      setEditingAnnId("");
+      setSelectedFieldIdx(null);
+      setAcroformStats(null);
+      setPagopaResult(null);
+      setPagopaNotices([]);
+      setPagopaBannerDismissed(false);
+    }
 
     const uploadedDocs: EditPdfDocMeta[] = [];
     const appendedPages: EditPdfWorkspacePage[] = [];
-    let nextColorIdx = docs.length;
+    let nextColorIdx = baseDocs.length;
 
     try {
       for (const candidate of accepted) {
@@ -492,25 +726,33 @@ export function EditPdfTool({
       }
 
       if (uploadedDocs.length > 0) {
-        const nextDocs = [...docs, ...uploadedDocs];
+        setWorkflowMode(mode);
+        const nextDocs = [...baseDocs, ...uploadedDocs];
         setDocs(nextDocs);
 
         let nextPages: EditPdfWorkspacePage[];
-        if (insertAtUid && pages.some(p => p.uid === insertAtUid)) {
-          const targetIdx = pages.findIndex(p => p.uid === insertAtUid);
-          const pos = insertPos === "after" ? targetIdx + 1 : targetIdx;
-          nextPages = [...pages.slice(0, pos), ...appendedPages, ...pages.slice(pos)];
+        if (
+          !replaceExisting &&
+          options?.insertAtUid &&
+          basePages.some(p => p.uid === options.insertAtUid)
+        ) {
+          const targetIdx = basePages.findIndex(p => p.uid === options.insertAtUid);
+          const pos = options.insertPos === "after" ? targetIdx + 1 : targetIdx;
+          nextPages = [...basePages.slice(0, pos), ...appendedPages, ...basePages.slice(pos)];
         } else {
-          nextPages = [...pages, ...appendedPages];
+          nextPages = [...basePages, ...appendedPages];
         }
-        commitPages(nextPages, pages.length > 0);
+        commitPages(nextPages, basePages.length > 0);
 
-        if (!activePageUid && appendedPages[0]) {
-          setActivePageUid(appendedPages[0].uid);
-          setSelectedUids([appendedPages[0].uid]);
-          setAnchorUid(appendedPages[0].uid);
+        if (replaceExisting || !activePageUid) {
+          if (appendedPages[0]) {
+            setActivePageUid(appendedPages[0].uid);
+            setSelectedUids([appendedPages[0].uid]);
+            setAnchorUid(appendedPages[0].uid);
+          }
         }
-        if (docs.length === 0 && uploadedDocs[0]) {
+
+        if (baseDocs.length === 0 && uploadedDocs[0]) {
           setOutputName(
             uploadedDocs.length === 1
               ? sanitizeStem(uploadedDocs[0].filename)
@@ -530,15 +772,16 @@ export function EditPdfTool({
         const p7mCount = uploadedDocs.filter(d => d.extractedFromP7m).length;
         const docxCount = uploadedDocs.filter(d => d.convertedFromDocx).length;
         setNotice(
-          `Aggiunt${uploadedDocs.length === 1 ? "o" : "i"} ${uploadedDocs.length} file (${appendedPages.length} pagine)` +
+          `Caricat${uploadedDocs.length === 1 ? "o" : "i"} ${uploadedDocs.length} file (${appendedPages.length} pagine)` +
             (p7mCount > 0 ? ` · ${p7mCount} bust${p7mCount === 1 ? "a" : "e"} .p7m sbustat${p7mCount === 1 ? "a" : "e"} automaticamente` : "") +
             (docxCount > 0 ? ` · ${docxCount} Word .docx convertit${docxCount === 1 ? "o" : "i"}` : "") +
             "."
         );
 
-        const hasPagopaHint = uploadedDocs.some(d => Boolean(d.pagopaHint?.suspected || d.pagopaHint?.detected));
-        if (hasPagopaHint) {
-          void runPagopaDetect(nextPages, true);
+        if (mode === "pagopa") {
+          await runPagopaDetect(nextPages, true);
+        } else if (mode === "acroform") {
+          await runAcroformDetect(nextPages, true);
         }
       }
       if (rejected.length) {
@@ -549,7 +792,9 @@ export function EditPdfTool({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
+      if (inputEditRef.current) inputEditRef.current.value = "";
+      if (inputPagopaRef.current) inputPagopaRef.current.value = "";
+      if (inputAcroformRef.current) inputAcroformRef.current.value = "";
     }
   }
 
@@ -576,35 +821,6 @@ export function EditPdfTool({
       setActivePageUid(nextPages[0]?.uid || "");
     }
     setNotice("Documento rimosso dall'area di lavoro.");
-  }
-
-  async function resetWorkspace() {
-    if (uploading || exporting) return;
-    try {
-      await fetch("/api/edit-pdf/remove", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({clearAll: true}),
-      });
-    } catch {
-      // ignora in test
-    }
-    setDocs([]);
-    setPages([]);
-    setUndoStack([]);
-    setRedoStack([]);
-    setActivePageUid("");
-    setSelectedUids([]);
-    setAnchorUid("");
-    setSelectedAnnId("");
-    setEditingAnnId("");
-    setSelectedFieldIdx(null);
-    setAcroformStats(null);
-    setPagopaResult(null);
-    setPagopaNotices([]);
-    setPagopaBannerDismissed(false);
-    setError("");
-    setNotice("");
   }
 
   function handleThumbClick(uid: string, event: React.MouseEvent) {
@@ -641,7 +857,9 @@ export function EditPdfTool({
   }
 
   function moveSelectedStep(direction: -1 | 1) {
-    const moving = selectedUids.length > 0 ? new Set(selectedUids) : (activePage ? new Set([activePage.uid]) : new Set<string>());
+    const moving = selectedUids.length > 0
+      ? new Set(selectedUids)
+      : (activePage ? new Set([activePage.uid]) : new Set<string>());
     if (moving.size === 0) return;
     const indices = pages
       .map((p, idx) => (moving.has(p.uid) ? idx : -1))
@@ -687,7 +905,10 @@ export function EditPdfTool({
     setFileDropActive(false);
 
     if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-      void uploadFiles(Array.from(event.dataTransfer.files), uid, pos);
+      void uploadFilesForMode("edit", Array.from(event.dataTransfer.files), {
+        insertAtUid: uid,
+        insertPos: pos,
+      });
       setDraggedPageUids([]);
       return;
     }
@@ -710,7 +931,11 @@ export function EditPdfTool({
     setNotice("Ordine delle pagine aggiornato.");
   }
 
-  function updatePageAnnotations(pageUid: string, updater: (prev: EditPdfAnnotation[]) => EditPdfAnnotation[], pushHistory = true) {
+  function updatePageAnnotations(
+    pageUid: string,
+    updater: (prev: EditPdfAnnotation[]) => EditPdfAnnotation[],
+    pushHistory = true
+  ) {
     const next = pages.map(p =>
       p.uid === pageUid ? {...p, annotations: updater(p.annotations)} : p
     );
@@ -740,7 +965,8 @@ export function EditPdfTool({
   }
 
   function handleOverlayClick(event: React.MouseEvent<HTMLDivElement>) {
-    if (!activePage || toolMode !== "annotate" || !overlayRef.current) return;
+    if (!activePage || workflowMode !== "edit" || editTab !== "write") return;
+    if (toolMode !== "annotate" || !overlayRef.current) return;
     if (event.target !== overlayRef.current) return;
     const rect = overlayRef.current.getBoundingClientRect();
     const x = (event.clientX - rect.left) / Math.max(rect.width, 1);
@@ -749,7 +975,7 @@ export function EditPdfTool({
   }
 
   function startAnnDrag(ann: EditPdfAnnotation, event: React.PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || workflowMode !== "edit" || editTab !== "write") return;
     if ((event.target as HTMLElement).closest("textarea,button")) return;
     event.stopPropagation();
     setSelectedAnnId(ann.id);
@@ -798,13 +1024,6 @@ export function EditPdfTool({
     );
   }
 
-  function removeAnnotation(annId: string) {
-    if (!activePage) return;
-    updatePageAnnotations(activePage.uid, prev => prev.filter(a => a.id !== annId));
-    if (selectedAnnId === annId) setSelectedAnnId("");
-    if (editingAnnId === annId) setEditingAnnId("");
-  }
-
   function updatePageFormFields(
     pageUid: string,
     updater: (prev: AcroFormField[]) => AcroFormField[],
@@ -814,58 +1033,6 @@ export function EditPdfTool({
       p.uid === pageUid ? {...p, formFields: updater(p.formFields || [])} : p
     );
     commitPages(next, pushHistory);
-  }
-
-  async function handleDetectAcroform() {
-    if (pages.length === 0 || uploading || exporting || acroformDetecting) return;
-    setAcroformDetecting(true);
-    setError("");
-    setNotice("Analisi campi compilabili AcroForm in corso…");
-    try {
-      const resp = await fetch("/api/edit-pdf/acroform/detect", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          pages: pages.map(p => ({docId: p.docId, sourcePage: p.sourcePage})),
-          aiFallback: acroformAiFallback,
-          useOcr: true,
-        }),
-      });
-      const payload = await resp.json().catch(() => ({error: "Rilevamento AcroForm non riuscito"}));
-      if (!resp.ok) {
-        throw new Error(payload.error || "Rilevamento AcroForm non riuscito");
-      }
-      const res = payload as EditPdfAcroFormDetectResponse;
-      const byPage = new Map<number, AcroFormField[]>();
-      for (const field of res.fields || []) {
-        const list = byPage.get(field.page) || [];
-        list.push(field);
-        byPage.set(field.page, list);
-      }
-      const nextPages = pages.map((pg, idx) => ({
-        ...pg,
-        formFields: byPage.get(idx + 1) || [],
-      }));
-      commitPages(nextPages);
-      setAcroformStats({
-        totalFields: res.totalFields || 0,
-        countsBySource: res.countsBySource || {native: 0, heuristic: 0, ai: 0},
-        ocrPages: res.ocrPages || [],
-        aiPages: res.aiPages || [],
-      });
-      const activeCount = (byPage.get(activeIndex + 1) || []).length;
-      setSelectedFieldIdx(activeCount > 0 ? 0 : null);
-      setNotice(
-        res.totalFields > 0
-          ? `Rilevati ${res.totalFields} campi AcroForm (${res.countsBySource?.heuristic || 0} geometrici, ${res.countsBySource?.native || 0} nativi, ${res.countsBySource?.ai || 0} AI).`
-          : "Nessun campo rilevato automaticamente: puoi aggiungerne uno manualmente."
-      );
-    } catch (err) {
-      setNotice("");
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setAcroformDetecting(false);
-    }
   }
 
   function addManualAcroformField() {
@@ -902,7 +1069,7 @@ export function EditPdfTool({
   }
 
   function startFieldDrag(fieldIdx: number, field: AcroFormField, event: React.PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || workflowMode !== "acroform") return;
     if ((event.target as HTMLElement).closest("button")) return;
     event.stopPropagation();
     setSelectedFieldIdx(fieldIdx);
@@ -945,29 +1112,21 @@ export function EditPdfTool({
     fieldDragRef.current = null;
   }
 
-  async function saveDownloadedBlob(blob: Blob, outName: string) {
-    const desktopBridge = (window as any).pdfSuiteDesktop;
-    if (desktopBridge?.saveFile) {
-      const base64 = await blobToBase64(blob);
-      const res = await desktopBridge.saveFile({
-        defaultPath: outName,
-        dataBase64: base64,
-      });
-      if (!res?.cancelled) {
-        setNotice(`File salvato: ${res?.path || outName}`);
-      } else {
-        setNotice("Salvataggio annullato.");
-      }
-    } else {
-      downloadBlob(blob, outName);
-      setNotice(`Esportazione completata: ${outName}`);
+  async function saveDownloadedBlob(blob: Blob, outName: string, title?: string) {
+    const res = await saveBlobWithFeedback(blob, outName, {title});
+    if (res.status === "cancelled") {
+      setNotice(res.notice);
+      return;
     }
+    setSavedPath(res.path);
+    setNotice(res.notice);
   }
 
   async function handleExportAcroform() {
     if (pages.length === 0 || uploading || exporting) return;
     setExporting(true);
     setError("");
+    setSavedPath("");
     setNotice("Generazione PDF editabile AcroForm in corso…");
     try {
       const payload = {
@@ -993,7 +1152,7 @@ export function EditPdfTool({
         resp.headers.get("Content-Disposition"),
         `${sanitizeStem(outputName)}_Editabile.pdf`
       );
-      await saveDownloadedBlob(blob, outName);
+      await saveDownloadedBlob(blob, outName, "Salva PDF editabile (AcroForm)");
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -1002,22 +1161,11 @@ export function EditPdfTool({
     }
   }
 
-  function applyPagopaRanges() {
-    if (pagopaNotices.length === 0) return;
-    const nextRanges: EditPdfSplitRange[] = pagopaNotices.map((n, idx) => ({
-      id: makeId("rng"),
-      name: sanitizeStem(n.stem || n.filename || n.cognome || `Avviso_${idx + 1}`),
-      spec: String(n.page),
-    }));
-    setRanges(nextRanges);
-    setExportMode("split_ranges");
-    setNotice(`Applicata suddivisione PagoPA in ${nextRanges.length} avvisi negli intervalli di esportazione.`);
-  }
-
   async function handlePagopaExport() {
     if (pages.length === 0 || pagopaNotices.length === 0 || uploading || exporting) return;
     setExporting(true);
     setError("");
+    setSavedPath("");
     setNotice("Esportazione singoli avvisi PagoPA in corso…");
     try {
       const resp = await fetch("/api/edit-pdf/pagopa/export", {
@@ -1044,7 +1192,7 @@ export function EditPdfTool({
         resp.headers.get("Content-Disposition"),
         `${sanitizeStem(outputName)}_PagoPA${asPdfa ? "_PDF-A-2b" : ""}.zip`
       );
-      await saveDownloadedBlob(blob, outName);
+      await saveDownloadedBlob(blob, outName, "Salva avvisi PagoPA");
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -1064,7 +1212,7 @@ export function EditPdfTool({
     [ranges, pages.length]
   );
   const allRangesValid =
-    exportMode !== "split_ranges" ||
+    splitMode !== "split_ranges" ||
     (rangeValidations.length > 0 && rangeValidations.every(r => r.parsed.error === "" && r.name.trim().length > 0));
 
   function applySplitByDocumentPreset() {
@@ -1088,17 +1236,36 @@ export function EditPdfTool({
       idx += 1;
     }
     setRanges(nextRanges);
-    setExportMode("split_ranges");
+    setSplitMode("split_ranges");
   }
 
-  async function handleExport() {
+  function addRangeFromSelectedPages() {
+    if (selectedUids.length === 0) return;
+    const pageNums = pages
+      .map((p, idx) => (selectedSet.has(p.uid) ? idx + 1 : -1))
+      .filter(n => n > 0);
+    const spec = compressPageNumbers(pageNums);
+    if (!spec) return;
+    setRanges(prev => [
+      ...prev,
+      {
+        id: makeId("rng"),
+        name: `Estratto_${String(prev.length + 1).padStart(2, "0")}`,
+        spec,
+      },
+    ]);
+    setSplitMode("split_ranges");
+  }
+
+  async function handleExport(mode: "single" | "split_pages" | "split_ranges") {
     if (pages.length === 0 || uploading || exporting) return;
-    if (exportMode === "split_ranges" && !allRangesValid) {
+    if (mode === "split_ranges" && !allRangesValid) {
       setError("Controlla gli intervalli di pagine e i nomi file prima di esportare.");
       return;
     }
     setExporting(true);
     setError("");
+    setSavedPath("");
     setNotice(asPdfa ? "Esportazione e conversione in PDF/A-2b in corso…" : "Generazione del file in corso…");
     try {
       const payload = {
@@ -1107,10 +1274,10 @@ export function EditPdfTool({
           sourcePage: p.sourcePage,
           annotations: p.annotations,
         })),
-        mode: exportMode,
+        mode,
         outputName: sanitizeStem(outputName),
         ranges:
-          exportMode === "split_ranges"
+          mode === "split_ranges"
             ? ranges.map(r => ({name: r.name, spec: r.spec}))
             : undefined,
         pdfa: asPdfa,
@@ -1126,26 +1293,15 @@ export function EditPdfTool({
       }
       const blob = await resp.blob();
       const defaultName =
-        exportMode === "split_pages" || (exportMode === "split_ranges" && ranges.length > 1)
+        mode === "split_pages" || (mode === "split_ranges" && ranges.length > 1)
           ? `${sanitizeStem(outputName)}_pagine.zip`
           : `${sanitizeStem(outputName)}${asPdfa ? "_PDF-A-2b" : ""}.pdf`;
       const outName = filenameFromDisposition(resp.headers.get("Content-Disposition"), defaultName);
-      const desktopBridge = (window as any).pdfSuiteDesktop;
-      if (desktopBridge?.saveFile) {
-        const base64 = await blobToBase64(blob);
-        const res = await desktopBridge.saveFile({
-          defaultPath: outName,
-          dataBase64: base64,
-        });
-        if (!res?.cancelled) {
-          setNotice(`File salvato: ${res?.path || outName}`);
-        } else {
-          setNotice("Salvataggio annullato.");
-        }
-      } else {
-        downloadBlob(blob, outName);
-        setNotice(`Esportazione completata: ${outName}`);
-      }
+      await saveDownloadedBlob(
+        blob,
+        outName,
+        outName.toLowerCase().endsWith(".zip") ? "Salva archivio ZIP" : "Salva documento PDF"
+      );
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
@@ -1165,26 +1321,315 @@ export function EditPdfTool({
       : "100%"
     : `${Math.round(zoom * 100)}%`;
 
+  const headerSubtitle =
+    workflowMode === "edit"
+      ? "Unisci più PDF, riordina o dividi le pagine e inserisci testi o annotazioni con anteprima immediata."
+      : workflowMode === "pagopa"
+        ? "Flusso dedicato agli avvisi PagoPA: rilevamento automatico per destinatario ed esportazione in file singoli."
+        : workflowMode === "acroform"
+          ? "Carica un file .pdf o .docx, verifica i campi rilevati automaticamente e genera il PDF compilabile (AcroForm)."
+          : "Scegli cosa vuoi fare: modificare, unire o dividere file PDF, separare avvisi PagoPA oppure generare un modulo PDF compilabile.";
+
+  function renderZoomAndNavToolbar(options: {showWriteTools: boolean}) {
+    return (
+      <div className="editpdf-stage-toolbar">
+        {options.showWriteTools ? (
+          <div className="editpdf-mode-group">
+            <button
+              type="button"
+              className={`editpdf-mode-btn ${toolMode === "view" ? "active" : ""}`}
+              onClick={() => setToolMode("view")}
+            >
+              Seleziona / Sposta
+            </button>
+            <button
+              type="button"
+              className={`editpdf-mode-btn ${toolMode === "annotate" ? "active" : ""}`}
+              onClick={() => setToolMode("annotate")}
+            >
+              ✎ Scrivi testo
+            </button>
+            {expanded && (
+              <>
+                <button
+                  type="button"
+                  className="btn small light"
+                  onClick={() => addAnnotationAt(0.12, 0.14)}
+                >
+                  + Inserisci testo
+                </button>
+                <button
+                  type="button"
+                  className="btn small light"
+                  disabled={undoStack.length === 0 || exporting}
+                  onClick={handleUndo}
+                  title="Annulla (Ctrl+Z)"
+                >
+                  ↶ Annulla
+                </button>
+                <button
+                  type="button"
+                  className="btn small light"
+                  disabled={redoStack.length === 0 || exporting}
+                  onClick={handleRedo}
+                  title="Ripristina (Ctrl+Y)"
+                >
+                  ↷ Ripristina
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="editpdf-stage-label">
+            Anteprima documento
+          </div>
+        )}
+
+        <div className="editpdf-stage-nav">
+          <button
+            type="button"
+            className="btn small light"
+            disabled={activeIndex <= 0}
+            onClick={() => setActivePageUid(pages[activeIndex - 1].uid)}
+          >
+            ←
+          </button>
+          <span>
+            Pagina {activeIndex + 1} di {pages.length}
+          </span>
+          <button
+            type="button"
+            className="btn small light"
+            disabled={activeIndex >= pages.length - 1}
+            onClick={() => setActivePageUid(pages[activeIndex + 1].uid)}
+          >
+            →
+          </button>
+        </div>
+
+        <div className="tool-zoom">
+          <button
+            type="button"
+            aria-label="Riduci zoom"
+            onClick={() => {
+              setFitPage(false);
+              setZoom(z => Math.max(0.5, +(z - 0.2).toFixed(2)));
+            }}
+          >
+            −
+          </button>
+          <span className="tool-zoom-value">
+            {fitPage ? "Adatta" : `${Math.round(zoom * 100)}%`}
+          </span>
+          <button
+            type="button"
+            aria-label="Aumenta zoom"
+            onClick={() => {
+              setFitPage(false);
+              setZoom(z => Math.min(2.6, +(z + 0.2).toFixed(2)));
+            }}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="tool-zoom-fit"
+            onClick={() => setFitPage(true)}
+          >
+            Adatta
+          </button>
+          {expanded && (
+            <button
+              type="button"
+              className="tool-zoom-fit"
+              onClick={() => {
+                setZoom(1);
+                setFitPage(false);
+              }}
+            >
+              Larghezza
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function renderStageCanvas(mode: "edit" | "pagopa" | "acroform") {
+    const canWrite = mode === "edit" && editTab === "write";
+    const showAnnotations = mode === "edit";
+    const showFormFields = mode === "acroform";
+    return (
+      <div ref={viewportRef} className="editpdf-viewport">
+        {activePage && (
+          <div className="editpdf-canvas-wrap" style={{width: canvasWidthCss}}>
+            <img
+              draggable={false}
+              src={`/api/edit-pdf/doc/${activePage.docId}/page/${activePage.sourcePage}${expanded ? "?hd=1" : ""}`}
+              alt={`Anteprima pagina ${activeIndex + 1} (${activePage.docName})`}
+            />
+            <div
+              ref={overlayRef}
+              className={`editpdf-overlay ${canWrite && toolMode === "annotate" ? "annotate-cursor" : ""}`}
+              aria-label="Area di annotazione pagina"
+              onClick={handleOverlayClick}
+              onDoubleClick={() => {
+                if (canWrite && toolMode === "view" && !expanded) {
+                  openLargeEditor();
+                }
+              }}
+            >
+              {showAnnotations &&
+                activePage.annotations.map(ann => {
+                  const isSel = canWrite && selectedAnnId === ann.id;
+                  const isEditing = canWrite && editingAnnId === ann.id;
+                  const pxFont = Math.max(
+                    9,
+                    (ann.fontSize * stageWidth) / Math.max(activePage.width, 1)
+                  );
+                  return (
+                    <div
+                      key={ann.id}
+                      className={`editpdf-ann-box ${isSel ? "selected" : ""} ${!canWrite ? "readonly" : ""}`}
+                      style={{
+                        left: `${ann.x * 100}%`,
+                        top: `${ann.y * 100}%`,
+                        width: `${ann.width * 100}%`,
+                        minHeight: `${ann.height * 100}%`,
+                        fontSize: `${pxFont}px`,
+                        color: ann.color,
+                        fontWeight: ann.bold ? 700 : 400,
+                        background: ann.background === "none" ? "rgba(255,255,255,0.22)" : ann.background,
+                      }}
+                      onPointerDown={e => startAnnDrag(ann, e)}
+                      onPointerMove={moveAnnDrag}
+                      onPointerUp={endAnnDrag}
+                      onClick={e => {
+                        if (!canWrite) return;
+                        e.stopPropagation();
+                        setSelectedAnnId(ann.id);
+                      }}
+                      onDoubleClick={e => {
+                        if (!canWrite) return;
+                        e.stopPropagation();
+                        setSelectedAnnId(ann.id);
+                        setEditingAnnId(ann.id);
+                      }}
+                    >
+                      {isEditing ? (
+                        <textarea
+                          autoFocus
+                          aria-label="Testo annotazione su pagina"
+                          className="editpdf-ann-input"
+                          value={ann.text}
+                          onChange={e => updateSelectedAnn({text: e.target.value})}
+                          onBlur={() => setEditingAnnId("")}
+                        />
+                      ) : (
+                        <div className="editpdf-ann-text">{ann.text}</div>
+                      )}
+                      {canWrite && (
+                        <button
+                          type="button"
+                          className="editpdf-ann-close"
+                          aria-label="Rimuovi testo"
+                          title="Rimuovi testo"
+                          onClick={e => {
+                            e.stopPropagation();
+                            removeAnnotation(ann.id);
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              {showFormFields &&
+                activeFormFields.map((fld, fIdx) => {
+                  const [fx0, fy0, fx1, fy1] = fld.bbox;
+                  const isSel = selectedFieldIdx === fIdx;
+                  return (
+                    <div
+                      key={`fld_${fIdx}_${fld.label}`}
+                      className={`editpdf-field-box ${isSel ? "selected" : ""} ${fld.source === "ai" ? "source-ai" : ""}`}
+                      style={{
+                        left: `${fx0 * 100}%`,
+                        top: `${fy0 * 100}%`,
+                        width: `${Math.max(2.5, (fx1 - fx0) * 100)}%`,
+                        height: `${Math.max(2.0, (fy1 - fy0) * 100)}%`,
+                      }}
+                      title={`${fld.label} (${fld.fieldType})`}
+                      onPointerDown={e => startFieldDrag(fIdx, fld, e)}
+                      onPointerMove={moveFieldDrag}
+                      onPointerUp={endFieldDrag}
+                      onClick={e => {
+                        e.stopPropagation();
+                        setSelectedFieldIdx(fIdx);
+                      }}
+                    >
+                      <span className="editpdf-field-tag">
+                        {fld.fieldType === "checkbox" ? "☑" : fld.fieldType === "signature" ? "✍" : "▤"} {fld.label}
+                      </span>
+                      <button
+                        type="button"
+                        className="editpdf-ann-close"
+                        aria-label={`Rimuovi campo ${fld.label}`}
+                        title="Rimuovi campo"
+                        onClick={e => {
+                          e.stopPropagation();
+                          removeFormField(fIdx);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="editpdf-page">
       <div className="editpdf-head">
         <div>
-          <div className="eyebrow">STRUMENTI PDF / EDITOR UNIFICATO</div>
+          <div className="eyebrow">STRUMENTI PDF / EDIT PDF</div>
           <h1>Edit PDF</h1>
-          <p>
-            Carica uno o più file PDF, <code>.p7m</code> o <code>.docx</code>, riordina o combina le pagine trascinando le miniature,
-            trasforma moduli in PDF editabili AcroForm, suddividi automaticamente gli avvisi PagoPA ed esporta anche in PDF/A-2b.
-          </p>
+          <p>{headerSubtitle}</p>
         </div>
         <div className="editpdf-head-actions">
-          {pages.length > 0 && (
+          {workflowMode === "edit" && pages.length > 0 && (
             <button
               type="button"
               className="btn light"
               disabled={uploading || exporting}
-              onClick={() => inputRef.current?.click()}
+              onClick={() => inputEditRef.current?.click()}
             >
-              + Aggiungi PDF / .p7m / .docx
+              + Aggiungi PDF
+            </button>
+          )}
+          {workflowMode === "pagopa" && pages.length > 0 && (
+            <button
+              type="button"
+              className="btn light"
+              disabled={uploading || exporting}
+              onClick={() => inputPagopaRef.current?.click()}
+            >
+              + Aggiungi PagoPA
+            </button>
+          )}
+          {workflowMode !== "select" && (
+            <button
+              type="button"
+              className="btn light"
+              disabled={uploading || exporting}
+              onClick={() => void returnToModeSelection()}
+            >
+              ← Cambia modalità
             </button>
           )}
           <button type="button" className="btn light" onClick={onBack}>
@@ -1193,17 +1638,171 @@ export function EditPdfTool({
         </div>
       </div>
 
+      {/* Input dedicati per ciascuna delle 3 modalità */}
       <input
-        ref={inputRef}
+        ref={inputEditRef}
         type="file"
         multiple
-        accept=".pdf,.p7m,.docx,application/pdf,application/pkcs7-mime,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        accept=".pdf,application/pdf"
         className="tool-hidden"
-        aria-label="Carica uno o più file PDF, .p7m o .docx"
-        onChange={e => void uploadFiles(Array.from(e.target.files || []))}
+        aria-label="Carica PDF da editare"
+        onChange={e =>
+          void uploadFilesForMode("edit", Array.from(e.target.files || []), {
+            replaceExisting: workflowMode !== "edit",
+          })
+        }
+      />
+      <input
+        ref={inputPagopaRef}
+        type="file"
+        multiple
+        accept=".pdf,.p7m,application/pdf,application/pkcs7-mime"
+        className="tool-hidden"
+        aria-label="Carica PagoPA da dividere"
+        onChange={e =>
+          void uploadFilesForMode("pagopa", Array.from(e.target.files || []), {
+            replaceExisting: workflowMode !== "pagopa",
+          })
+        }
+      />
+      <input
+        ref={inputAcroformRef}
+        type="file"
+        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="tool-hidden"
+        aria-label="Genera PDF editabile"
+        onChange={e =>
+          void uploadFilesForMode("acroform", Array.from(e.target.files || []), {
+            replaceExisting: true,
+          })
+        }
       />
 
-      {pages.length === 0 ? (
+      {workflowMode === "select" ? (
+        <section className="editpdf-home" aria-label="Scegli modalità Edit PDF">
+          <div className="editpdf-choice-grid">
+            <div
+              className={`editpdf-choice-card ${dragCardMode === "edit" ? "drag-active" : ""}`}
+              onClick={() => {
+                if (!uploading) inputEditRef.current?.click();
+              }}
+              onDragOver={e => {
+                e.preventDefault();
+                if (dragCardMode !== "edit") setDragCardMode("edit");
+              }}
+              onDragLeave={() => setDragCardMode(null)}
+              onDrop={e => {
+                e.preventDefault();
+                setDragCardMode(null);
+                void uploadFilesForMode("edit", Array.from(e.dataTransfer.files || []), {
+                  replaceExisting: true,
+                });
+              }}
+            >
+              <div className="editpdf-choice-top">
+                <span className="editpdf-choice-badge edit">PDF</span>
+                <span className="editpdf-choice-format">Solo file .pdf</span>
+              </div>
+              <h2>Carica PDF da editare</h2>
+              <p>
+                Unisci più PDF, riordina o estrai pagine e scrivi testi o annotazioni direttamente sulle pagine.
+              </p>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={uploading}
+                onClick={e => {
+                  e.stopPropagation();
+                  inputEditRef.current?.click();
+                }}
+              >
+                {uploading ? "Elaborazione…" : "Carica PDF da editare"}
+              </button>
+            </div>
+
+            <div
+              className={`editpdf-choice-card ${dragCardMode === "pagopa" ? "drag-active" : ""}`}
+              onClick={() => {
+                if (!uploading) inputPagopaRef.current?.click();
+              }}
+              onDragOver={e => {
+                e.preventDefault();
+                if (dragCardMode !== "pagopa") setDragCardMode("pagopa");
+              }}
+              onDragLeave={() => setDragCardMode(null)}
+              onDrop={e => {
+                e.preventDefault();
+                setDragCardMode(null);
+                void uploadFilesForMode("pagopa", Array.from(e.dataTransfer.files || []), {
+                  replaceExisting: true,
+                });
+              }}
+            >
+              <div className="editpdf-choice-top">
+                <span className="editpdf-choice-badge pagopa">PagoPA</span>
+                <span className="editpdf-choice-format">File .pdf o .p7m</span>
+              </div>
+              <h2>Carica PagoPA da dividere</h2>
+              <p>
+                Rileva automaticamente gli avvisi PagoPA per destinatario e codice fiscale e dividili in PDF singoli.
+              </p>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={uploading}
+                onClick={e => {
+                  e.stopPropagation();
+                  inputPagopaRef.current?.click();
+                }}
+              >
+                {uploading ? "Elaborazione…" : "Carica PagoPA da dividere"}
+              </button>
+            </div>
+
+            <div
+              className={`editpdf-choice-card ${dragCardMode === "acroform" ? "drag-active" : ""}`}
+              onClick={() => {
+                if (!uploading) inputAcroformRef.current?.click();
+              }}
+              onDragOver={e => {
+                e.preventDefault();
+                if (dragCardMode !== "acroform") setDragCardMode("acroform");
+              }}
+              onDragLeave={() => setDragCardMode(null)}
+              onDrop={e => {
+                e.preventDefault();
+                setDragCardMode(null);
+                void uploadFilesForMode("acroform", Array.from(e.dataTransfer.files || []), {
+                  replaceExisting: true,
+                });
+              }}
+            >
+              <div className="editpdf-choice-top">
+                <span className="editpdf-choice-badge acroform">Form</span>
+                <span className="editpdf-choice-format">File .pdf o .docx</span>
+              </div>
+              <h2>Genera PDF editabile</h2>
+              <p>
+                Carica un modulo PDF o Word, rileva automaticamente i campi compilabili e genera un PDF AcroForm.
+              </p>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={uploading}
+                onClick={e => {
+                  e.stopPropagation();
+                  inputAcroformRef.current?.click();
+                }}
+              >
+                {uploading ? "Elaborazione…" : "Genera PDF editabile"}
+              </button>
+            </div>
+          </div>
+          <p className="editpdf-choice-hint">
+            Trascina i file direttamente su una delle tre schede oppure clicca per selezionare · Max 80 MB per file · Elaborazione 100% locale.
+          </p>
+        </section>
+      ) : pages.length === 0 ? (
         <section
           className={`editpdf-dropzone ${fileDropActive ? "drag-active" : ""}`}
           onDragOver={e => {
@@ -1214,26 +1813,50 @@ export function EditPdfTool({
           onDrop={e => {
             e.preventDefault();
             setFileDropActive(false);
-            void uploadFiles(Array.from(e.dataTransfer.files || []));
+            void uploadFilesForMode(workflowMode, Array.from(e.dataTransfer.files || []), {
+              replaceExisting: workflowMode === "acroform",
+            });
           }}
         >
-          <div className="editpdf-drop-badge">PDF</div>
-          <h2>{uploading ? "Caricamento e sbustamento in corso…" : "Trascina qui PDF, .p7m o .docx"}</h2>
+          <div className="editpdf-drop-badge">
+            {workflowMode === "pagopa" ? "PagoPA" : workflowMode === "acroform" ? "Form" : "PDF"}
+          </div>
+          <h2>
+            {uploading
+              ? "Caricamento in corso…"
+              : workflowMode === "edit"
+                ? "Trascina qui uno o più file .pdf"
+                : workflowMode === "pagopa"
+                  ? "Trascina qui gli avvisi PagoPA (.pdf o .p7m)"
+                  : "Trascina qui il modulo .pdf o .docx"}
+          </h2>
           <p>
-            I file firmati <code>.pdf.p7m</code> / <code>.p7m</code> vengono sbustati in memoria e i file <code>.docx</code>
-            vengono convertiti tramite Word per mostrare subito miniature, anteprime, moduli AcroForm e avvisi PagoPA.
+            {workflowMode === "edit"
+              ? "In questa modalità sono supportati esclusivamente file .pdf."
+              : workflowMode === "pagopa"
+                ? "Le buste firmate .pdf.p7m / .p7m vengono sbustate automaticamente per dividere gli avvisi."
+                : "Il documento viene analizzato automaticamente per rilevare i campi compilabili AcroForm."}
           </p>
           <button
             type="button"
             className="btn primary"
             disabled={uploading}
-            onClick={() => inputRef.current?.click()}
+            onClick={() => {
+              if (workflowMode === "edit") inputEditRef.current?.click();
+              else if (workflowMode === "pagopa") inputPagopaRef.current?.click();
+              else inputAcroformRef.current?.click();
+            }}
           >
-            {uploading ? "Elaborazione…" : "Seleziona file PDF, .p7m o .docx"}
+            {uploading
+              ? "Elaborazione…"
+              : workflowMode === "edit"
+                ? "Seleziona file .pdf"
+                : workflowMode === "pagopa"
+                  ? "Seleziona file PagoPA (.pdf, .p7m)"
+                  : "Seleziona modulo (.pdf, .docx)"}
           </button>
-          <small>Selezione multipla supportata · Max 80 MB per file · Elaborazione 100% locale</small>
         </section>
-      ) : (
+      ) : workflowMode === "edit" ? (
         <>
           <div className="editpdf-docbar">
             <div className="editpdf-doc-chips" aria-label="Documenti caricati">
@@ -1244,9 +1867,6 @@ export function EditPdfTool({
                     <span className="editpdf-doc-dot" style={{background: DOC_COLORS[colorIdx]}}/>
                     <strong>{doc.filename}</strong>
                     <span>({doc.pages} pag.)</span>
-                    {doc.extractedFromP7m && <span className="editpdf-p7m-pill">.p7m sbustato</span>}
-                    {doc.convertedFromDocx && <span className="editpdf-docx-pill">.docx → PDF</span>}
-                    {doc.isScanned && <span className="editpdf-ocr-pill">OCR</span>}
                     <button
                       type="button"
                       className="editpdf-doc-remove"
@@ -1290,49 +1910,39 @@ export function EditPdfTool({
 
           {anySignature && (
             <div className="tool-warning" role="alert">
-              Almeno un file caricato contiene firma digitale o busta <code>.p7m</code>: la modifica o suddivisione crea un nuovo PDF non firmato, mentre i file originali restano intatti.
+              Almeno un file caricato contiene firma digitale: la modifica o suddivisione crea un nuovo PDF non firmato, mentre i file originali restano intatti.
             </div>
           )}
 
-          {pagopaResult?.isPagopaDocument && !pagopaBannerDismissed && (
-            <div className="editpdf-pagopa-banner" role="region" aria-label="Avvisi PagoPA rilevati">
-              <div className="editpdf-pagopa-banner-text">
-                <strong>Avvisi PagoPA rilevati</strong>
-                <span>
-                  {pagopaResult.recognizedCount} di {pagopaResult.totalPages} pagine riconosciute
-                  {" · "}
-                  {pagopaResult.regexCount} Regex
-                  {pagopaResult.aiFallbackCount > 0 ? ` · ${pagopaResult.aiFallbackCount} Fallback AI` : ""}
-                </span>
-              </div>
-              <div className="editpdf-pagopa-banner-actions">
-                <button
-                  type="button"
-                  className="btn small primary"
-                  disabled={exporting || pagopaNotices.length === 0}
-                  onClick={applyPagopaRanges}
-                >
-                  Applica suddivisione
-                </button>
-                <button
-                  type="button"
-                  className="btn small light"
-                  disabled={exporting || pagopaNotices.length === 0}
-                  onClick={() => void handlePagopaExport()}
-                >
-                  Esporta ZIP PagoPA
-                </button>
-                <button
-                  type="button"
-                  className="editpdf-doc-remove"
-                  aria-label="Chiudi avviso PagoPA"
-                  onClick={() => setPagopaBannerDismissed(true)}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="editpdf-tool-tabs" role="tablist" aria-label="Strumenti Edit PDF">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editTab === "merge"}
+              className={`editpdf-tool-tab ${editTab === "merge" ? "active" : ""}`}
+              onClick={() => selectEditTab("merge")}
+            >
+              <span>1</span> Unisci
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editTab === "split"}
+              className={`editpdf-tool-tab ${editTab === "split" ? "active" : ""}`}
+              onClick={() => selectEditTab("split")}
+            >
+              <span>2</span> Dividi
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editTab === "write"}
+              className={`editpdf-tool-tab ${editTab === "write" ? "active" : ""}`}
+              onClick={() => selectEditTab("write")}
+            >
+              <span>3</span> Scrivi
+            </button>
+          </div>
 
           <div className="editpdf-workspace">
             <aside
@@ -1349,14 +1959,14 @@ export function EditPdfTool({
                 if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                   e.preventDefault();
                   setFileDropActive(false);
-                  void uploadFiles(Array.from(e.dataTransfer.files));
+                  void uploadFilesForMode("edit", Array.from(e.dataTransfer.files));
                 }
               }}
             >
               <div className="editpdf-rail-head">
                 <div className="editpdf-rail-title">
-                  <strong>Miniature ({pages.length})</strong>
-                  <span>{selectedUids.length} selezionate</span>
+                  <strong>Pagine ({pages.length})</strong>
+                  <span>{selectedUids.length} sel.</span>
                 </div>
                 <div className="editpdf-rail-tools">
                   <button
@@ -1440,7 +2050,7 @@ export function EditPdfTool({
                             checked={isSelected}
                             onChange={() => toggleThumbCheckbox(pg.uid)}
                           />
-                          <span>Pag. {idx + 1}</span>
+                          <span>{idx + 1}</span>
                         </label>
                         <button
                           type="button"
@@ -1477,150 +2087,425 @@ export function EditPdfTool({
               </div>
 
               <div className="editpdf-rail-foot">
-                Trascina le miniature per riordinare o rilascia qui altri file PDF / .p7m.
+                Trascina per riordinare o rilascia qui altri .pdf.
               </div>
             </aside>
 
-            <section className="editpdf-stage-card" aria-label="Anteprima e annotazioni">
-              <div className="editpdf-stage-toolbar">
-                <div className="editpdf-mode-group">
-                  <button
-                    type="button"
-                    className={`editpdf-mode-btn ${toolMode === "view" ? "active" : ""}`}
-                    onClick={() => setToolMode("view")}
-                  >
-                    Seleziona / Sposta
-                  </button>
-                  <button
-                    type="button"
-                    className={`editpdf-mode-btn ${toolMode === "annotate" ? "active" : ""}`}
-                    onClick={() => setToolMode("annotate")}
-                  >
-                    ✎ Scrivi testo
-                  </button>
-                </div>
+            {expanded && (
+              <div
+                className="tool-editor-backdrop"
+                onClick={() => setExpanded(false)}
+                aria-hidden="true"
+              />
+            )}
 
-                <div className="editpdf-stage-nav">
-                  <button
-                    type="button"
-                    className="btn small light"
-                    disabled={activeIndex <= 0}
-                    onClick={() => setActivePageUid(pages[activeIndex - 1].uid)}
-                  >
-                    ←
-                  </button>
-                  <span>
-                    Pagina {activeIndex + 1} di {pages.length}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn small light"
-                    disabled={activeIndex >= pages.length - 1}
-                    onClick={() => setActivePageUid(pages[activeIndex + 1].uid)}
-                  >
-                    →
-                  </button>
+            <section
+              className={`editpdf-stage-card ${expanded ? "expanded" : ""}`}
+              role={expanded ? "dialog" : undefined}
+              aria-modal={expanded ? true : undefined}
+              aria-label={expanded ? "Editor PDF ingrandito" : "Anteprima e annotazioni"}
+            >
+              <div className="editpdf-stage-head">
+                <div>
+                  <h2>
+                    {editTab === "write"
+                      ? expanded
+                        ? "Scrivi sul PDF — Vista grande"
+                        : "Scrivi sul PDF"
+                      : editTab === "split"
+                        ? "Anteprima pagine da dividere"
+                        : "Anteprima e ordine pagine"}
+                  </h2>
+                  <p>
+                    {editTab === "write"
+                      ? "Attiva «✎ Scrivi testo» e clicca sulla pagina, oppure trascina e fai doppio clic sui riquadri esistenti."
+                      : "Usa le miniature a sinistra per selezionare, riordinare o rimuovere pagine."}
+                  </p>
                 </div>
-
-                <div className="tool-zoom">
+                {editTab === "write" && (
                   <button
                     type="button"
-                    aria-label="Riduci zoom"
-                    onClick={() => {
-                      setFitPage(false);
-                      setZoom(z => Math.max(0.5, +(z - 0.2).toFixed(2)));
-                    }}
+                    className="btn small light tool-expand-button"
+                    onClick={() => (expanded ? setExpanded(false) : openLargeEditor())}
                   >
-                    −
+                    {expanded ? "✕ Chiudi vista grande" : "⛶ Apri editor grande"}
                   </button>
-                  <span className="tool-zoom-value">
-                    {fitPage ? "Adatta" : `${Math.round(zoom * 100)}%`}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Aumenta zoom"
-                    onClick={() => {
-                      setFitPage(false);
-                      setZoom(z => Math.min(2.6, +(z + 0.2).toFixed(2)));
-                    }}
-                  >
-                    +
-                  </button>
-                  <button
-                    type="button"
-                    className="tool-zoom-fit"
-                    onClick={() => setFitPage(true)}
-                  >
-                    Adatta
-                  </button>
-                </div>
+                )}
               </div>
 
-              <div ref={viewportRef} className="editpdf-viewport">
-                {activePage && (
-                  <div className="editpdf-canvas-wrap" style={{width: canvasWidthCss}}>
-                    <img
-                      draggable={false}
-                      src={`/api/edit-pdf/doc/${activePage.docId}/page/${activePage.sourcePage}`}
-                      alt={`Anteprima pagina ${activeIndex + 1} (${activePage.docName})`}
+              {renderZoomAndNavToolbar({showWriteTools: editTab === "write"})}
+
+              {expanded && editTab === "write" && activeAnn && (
+                <div className="editpdf-fullscreen-ann-bar" aria-label="Proprietà testo selezionato">
+                  <input
+                    type="text"
+                    aria-label="Modifica rapida testo selezionato"
+                    value={activeAnn.text}
+                    onChange={e => updateSelectedAnn({text: e.target.value})}
+                  />
+                  <label className="editpdf-inline-opt">
+                    <span>pt</span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={72}
+                      value={activeAnn.fontSize}
+                      onChange={e =>
+                        updateSelectedAnn({
+                          fontSize: clamp(Number(e.target.value) || 12, 6, 72),
+                        })
+                      }
                     />
+                  </label>
+                  <div className="editpdf-color-dots" aria-label="Colore testo">
+                    {ANNOTATION_COLORS.map(c => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        className={`editpdf-color-dot ${activeAnn.color === c.hex ? "active" : ""}`}
+                        style={{background: c.hex}}
+                        title={c.label}
+                        aria-label={`Colore ${c.label}`}
+                        onClick={() => updateSelectedAnn({color: c.hex})}
+                      />
+                    ))}
+                  </div>
+                  <label className="editpdf-inline-opt">
+                    <input
+                      type="checkbox"
+                      checked={activeAnn.bold}
+                      onChange={e => updateSelectedAnn({bold: e.target.checked})}
+                    />
+                    Grassetto
+                  </label>
+                  <label className="editpdf-inline-opt">
+                    <input
+                      type="checkbox"
+                      checked={activeAnn.background !== "none"}
+                      onChange={e =>
+                        updateSelectedAnn({
+                          background: e.target.checked ? "#ffffff" : "none",
+                        })
+                      }
+                    />
+                    Sfondo bianco
+                  </label>
+                  <button
+                    type="button"
+                    className="editpdf-mini-btn danger"
+                    onClick={() => removeAnnotation(activeAnn.id)}
+                  >
+                    Elimina testo
+                  </button>
+                </div>
+              )}
+
+              <div className="editpdf-stage-body">
+                {expanded && (
+                  <nav className="editpdf-expanded-thumbs" aria-label="Navigazione pagine vista grande">
+                    <span className="tool-thumbnails-label">PAGINE</span>
+                    {pages.map((pg, idx) => (
+                      <button
+                        key={pg.uid}
+                        type="button"
+                        className={`tool-thumbnail ${activePage?.uid === pg.uid ? "active" : ""}`}
+                        aria-current={activePage?.uid === pg.uid ? "page" : undefined}
+                        onClick={() => {
+                          setActivePageUid(pg.uid);
+                          setSelectedAnnId("");
+                          setEditingAnnId("");
+                        }}
+                      >
+                        <img
+                          loading="lazy"
+                          src={`/api/edit-pdf/doc/${pg.docId}/page/${pg.sourcePage}?thumb=1`}
+                          alt={`Pagina ${idx + 1}`}
+                        />
+                        <span>Pag. {idx + 1}</span>
+                        {pg.annotations.length > 0 && <b>{pg.annotations.length}</b>}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+
+                {renderStageCanvas("edit")}
+              </div>
+
+              <div className="editpdf-stage-caption">
+                {editTab === "write"
+                  ? toolMode === "annotate"
+                    ? "Clicca in qualsiasi punto della pagina per inserire un riquadro di testo."
+                    : "Trascina i riquadri di testo per spostarli · Doppio clic sul testo per modificare · Doppio clic sulla pagina per aprire l'editor grande."
+                  : "Trascina le miniature a sinistra per riordinare le pagine · Ctrl+Click / Shift+Click per selezione multipla."}
+              </div>
+            </section>
+
+            <aside className="editpdf-sidebar" aria-label="Strumenti e esportazione">
+              {editTab === "merge" && (
+                <>
+                  <div className="editpdf-section">
+                    <div className="editpdf-section-head">
+                      <h2>1. Unisci e accoda PDF</h2>
+                      <button
+                        type="button"
+                        className="btn small light"
+                        disabled={uploading || exporting}
+                        onClick={() => inputEditRef.current?.click()}
+                      >
+                        + Aggiungi PDF
+                      </button>
+                    </div>
                     <div
-                      ref={overlayRef}
-                      className={`editpdf-overlay ${toolMode === "annotate" ? "annotate-cursor" : ""}`}
-                      aria-label="Area di annotazione pagina"
-                      onClick={handleOverlayClick}
+                      className={`editpdf-merge-drop ${fileDropActive ? "drag-active" : ""}`}
+                      onDragOver={e => {
+                        e.preventDefault();
+                        if (!fileDropActive) setFileDropActive(true);
+                      }}
+                      onDragLeave={() => setFileDropActive(false)}
+                      onDrop={e => {
+                        e.preventDefault();
+                        setFileDropActive(false);
+                        void uploadFilesForMode("edit", Array.from(e.dataTransfer.files || []));
+                      }}
                     >
-                      {activePage.annotations.map(ann => {
-                        const isSel = selectedAnnId === ann.id;
-                        const isEditing = editingAnnId === ann.id;
-                        const pxFont = Math.max(
-                          9,
-                          (ann.fontSize * stageWidth) / Math.max(activePage.width, 1)
-                        );
+                      Trascina qui altri file <code>.pdf</code> per accodarli in qualsiasi momento, oppure riordina le miniature a sinistra.
+                    </div>
+                    <div className="editpdf-ann-list">
+                      {docs.map(doc => {
+                        const colorIdx = docColorMap.get(doc.docId) ?? 0;
                         return (
-                          <div
-                            key={ann.id}
-                            className={`editpdf-ann-box ${isSel ? "selected" : ""}`}
-                            style={{
-                              left: `${ann.x * 100}%`,
-                              top: `${ann.y * 100}%`,
-                              width: `${ann.width * 100}%`,
-                              minHeight: `${ann.height * 100}%`,
-                              fontSize: `${pxFont}px`,
-                              color: ann.color,
-                              fontWeight: ann.bold ? 700 : 400,
-                              background: ann.background === "none" ? "rgba(255,255,255,0.22)" : ann.background,
-                            }}
-                            onPointerDown={e => startAnnDrag(ann, e)}
-                            onPointerMove={moveAnnDrag}
-                            onPointerUp={endAnnDrag}
-                            onClick={e => {
-                              e.stopPropagation();
-                              setSelectedAnnId(ann.id);
-                            }}
-                            onDoubleClick={e => {
-                              e.stopPropagation();
-                              setSelectedAnnId(ann.id);
-                              setEditingAnnId(ann.id);
-                            }}
-                          >
-                            {isEditing ? (
-                              <textarea
-                                autoFocus
-                                aria-label="Testo annotazione su pagina"
-                                className="editpdf-ann-input"
-                                value={ann.text}
-                                onChange={e => updateSelectedAnn({text: e.target.value})}
-                                onBlur={() => setEditingAnnId("")}
-                              />
-                            ) : (
-                              <div className="editpdf-ann-text">{ann.text}</div>
-                            )}
+                          <div key={doc.docId} className="editpdf-ann-item">
+                            <span style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                              <span className="editpdf-doc-dot" style={{background: DOC_COLORS[colorIdx]}}/>
+                              {doc.filename} ({doc.pages} pag.)
+                            </span>
                             <button
                               type="button"
-                              className="editpdf-ann-close"
-                              aria-label="Rimuovi testo"
-                              title="Rimuovi testo"
+                              className="editpdf-thumb-del"
+                              aria-label={`Rimuovi ${doc.filename}`}
+                              onClick={() => void removeDocumentFromSession(doc.docId)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="editpdf-section">
+                    <div className="editpdf-section-head">
+                      <h2>Esporta PDF unito</h2>
+                    </div>
+                    <label className="editpdf-field">
+                      Nome file PDF
+                      <input
+                        type="text"
+                        value={outputName}
+                        onChange={e => setOutputName(e.target.value)}
+                      />
+                    </label>
+                    <label className="tool-check" style={{paddingLeft: 0, paddingRight: 0}}>
+                      <input
+                        type="checkbox"
+                        checked={asPdfa}
+                        onChange={e => setAsPdfa(e.target.checked)}
+                      />
+                      <span>Converti anche in PDF/A-2b</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={exporting || uploading || pages.length === 0}
+                      onClick={() => void handleExport("single")}
+                    >
+                      {exporting ? "Esportazione…" : `Scarica PDF${asPdfa ? "/A-2b" : ""}`}
+                    </button>
+                    <SavedPathBanner savedPath={savedPath} />
+                  </div>
+                </>
+              )}
+
+              {editTab === "split" && (
+                <div className="editpdf-section">
+                  <div className="editpdf-section-head">
+                    <h2>2. Dividi ed estrai pagine</h2>
+                  </div>
+
+                  <div className="editpdf-export-tabs" role="radiogroup" aria-label="Modalità divisione">
+                    <button
+                      type="button"
+                      className={`editpdf-export-tab ${splitMode === "split_pages" ? "active" : ""}`}
+                      onClick={() => setSplitMode("split_pages")}
+                    >
+                      <strong>Ogni pagina in file separati</strong>
+                      <small>Genera un archivio ZIP con {pages.length} PDF singoli</small>
+                    </button>
+                    <button
+                      type="button"
+                      className={`editpdf-export-tab ${splitMode === "split_ranges" ? "active" : ""}`}
+                      onClick={() => setSplitMode("split_ranges")}
+                    >
+                      <strong>Per intervalli personalizzati</strong>
+                      <small>Estrai o suddividi in più file (es. 1-3, 4-7)</small>
+                    </button>
+                  </div>
+
+                  {splitMode === "split_pages" ? (
+                    <label className="editpdf-field">
+                      Prefisso file nello ZIP
+                      <input
+                        type="text"
+                        value={outputName}
+                        onChange={e => setOutputName(e.target.value)}
+                      />
+                    </label>
+                  ) : (
+                    <div className="editpdf-ranges">
+                      <div className="editpdf-ann-controls">
+                        <button
+                          type="button"
+                          className="editpdf-mini-btn"
+                          onClick={() =>
+                            setRanges(prev => [
+                              ...prev,
+                              {
+                                id: makeId("rng"),
+                                name: `Parte_${String(prev.length + 1).padStart(2, "0")}`,
+                                spec: `1-${pages.length}`,
+                              },
+                            ])
+                          }
+                        >
+                          + Aggiungi intervallo
+                        </button>
+                        {selectedUids.length > 0 && (
+                          <button
+                            type="button"
+                            className="editpdf-mini-btn"
+                            onClick={addRangeFromSelectedPages}
+                          >
+                            Da selezione ({selectedUids.length})
+                          </button>
+                        )}
+                        {docs.length > 1 && (
+                          <button
+                            type="button"
+                            className="editpdf-mini-btn"
+                            onClick={applySplitByDocumentPreset}
+                          >
+                            1 file per documento
+                          </button>
+                        )}
+                      </div>
+
+                      {rangeValidations.map((rng, idx) => (
+                        <div key={rng.id} className="editpdf-range-card">
+                          <div className="editpdf-range-row">
+                            <input
+                              type="text"
+                              aria-label={`Nome file intervallo ${idx + 1}`}
+                              placeholder="Nome file"
+                              value={rng.name}
+                              onChange={e =>
+                                setRanges(prev =>
+                                  prev.map(item =>
+                                    item.id === rng.id ? {...item, name: e.target.value} : item
+                                  )
+                                )
+                              }
+                            />
+                            <input
+                              type="text"
+                              aria-label={`Pagine intervallo ${idx + 1}`}
+                              placeholder="es. 1-3, 5"
+                              value={rng.spec}
+                              onChange={e =>
+                                setRanges(prev =>
+                                  prev.map(item =>
+                                    item.id === rng.id ? {...item, spec: e.target.value} : item
+                                  )
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="editpdf-thumb-del"
+                              disabled={ranges.length <= 1}
+                              aria-label={`Rimuovi intervallo ${idx + 1}`}
+                              onClick={() =>
+                                setRanges(prev => prev.filter(item => item.id !== rng.id))
+                              }
+                            >
+                              ×
+                            </button>
+                          </div>
+                          <span className={`editpdf-range-status ${rng.parsed.error ? "bad" : ""}`}>
+                            {rng.parsed.error
+                              ? rng.parsed.error
+                              : `${rng.parsed.pages.length} ${rng.parsed.pages.length === 1 ? "pagina" : "pagine"} selezionate`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <label className="tool-check" style={{paddingLeft: 0, paddingRight: 0}}>
+                    <input
+                      type="checkbox"
+                      checked={asPdfa}
+                      onChange={e => setAsPdfa(e.target.checked)}
+                    />
+                    <span>Converti anche in PDF/A-2b</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={exporting || uploading || pages.length === 0 || !allRangesValid}
+                    onClick={() => void handleExport(splitMode)}
+                  >
+                    {exporting
+                      ? "Esportazione…"
+                      : splitMode === "split_pages"
+                        ? `Esporta ${pages.length} PDF in ZIP${asPdfa ? " (PDF/A)" : ""}`
+                        : ranges.length > 1
+                          ? `Esporta ${ranges.length} file in ZIP${asPdfa ? " (PDF/A)" : ""}`
+                          : `Esporta intervallo PDF${asPdfa ? "/A" : ""}`}
+                  </button>
+                  <SavedPathBanner savedPath={savedPath} />
+                </div>
+              )}
+
+              {editTab === "write" && (
+                <>
+                  <div className="editpdf-section">
+                    <div className="editpdf-section-head">
+                      <h2>3. Testo su pagina {activeIndex + 1}</h2>
+                      <button
+                        type="button"
+                        className="btn small light"
+                        onClick={() => addAnnotationAt(0.12, 0.14)}
+                      >
+                        + Inserisci testo
+                      </button>
+                    </div>
+
+                    {activePage && activePage.annotations.length > 0 && (
+                      <div className="editpdf-ann-list">
+                        {activePage.annotations.map((ann, i) => (
+                          <div
+                            key={ann.id}
+                            className={`editpdf-ann-item ${selectedAnnId === ann.id ? "selected" : ""}`}
+                            onClick={() => setSelectedAnnId(ann.id)}
+                          >
+                            <span>
+                              {i + 1}. {ann.text.replace(/\s+/g, " ") || "(vuoto)"}
+                            </span>
+                            <button
+                              type="button"
+                              className="editpdf-thumb-del"
+                              aria-label={`Elimina annotazione ${i + 1}`}
                               onClick={e => {
                                 e.stopPropagation();
                                 removeAnnotation(ann.id);
@@ -1629,322 +2514,356 @@ export function EditPdfTool({
                               ×
                             </button>
                           </div>
-                        );
-                      })}
-                      {activeFormFields.map((fld, fIdx) => {
-                        const [fx0, fy0, fx1, fy1] = fld.bbox;
-                        const isSel = selectedFieldIdx === fIdx;
-                        return (
-                          <div
-                            key={`fld_${fIdx}_${fld.label}`}
-                            className={`editpdf-field-box ${isSel ? "selected" : ""} ${fld.source === "ai" ? "source-ai" : ""}`}
-                            style={{
-                              left: `${fx0 * 100}%`,
-                              top: `${fy0 * 100}%`,
-                              width: `${Math.max(2.5, (fx1 - fx0) * 100)}%`,
-                              height: `${Math.max(2.0, (fy1 - fy0) * 100)}%`,
-                            }}
-                            title={`${fld.label} (${fld.fieldType})`}
-                            onPointerDown={e => startFieldDrag(fIdx, fld, e)}
-                            onPointerMove={moveFieldDrag}
-                            onPointerUp={endFieldDrag}
-                            onClick={e => {
-                              e.stopPropagation();
-                              setSelectedFieldIdx(fIdx);
-                            }}
-                          >
-                            <span className="editpdf-field-tag">
-                              {fld.fieldType === "checkbox" ? "☑" : fld.fieldType === "signature" ? "✍" : "▤"} {fld.label}
-                            </span>
-                            <button
-                              type="button"
-                              className="editpdf-ann-close"
-                              aria-label={`Rimuovi campo ${fld.label}`}
-                              title="Rimuovi campo"
-                              onClick={e => {
-                                e.stopPropagation();
-                                removeFormField(fIdx);
-                              }}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
+                        ))}
+                      </div>
+                    )}
 
+                    {activeAnn ? (
+                      <div className="editpdf-ann-editor">
+                        <label>
+                          Testo annotazione
+                          <textarea
+                            rows={2}
+                            aria-label="Contenuto annotazione selezionata"
+                            value={activeAnn.text}
+                            onChange={e => updateSelectedAnn({text: e.target.value})}
+                          />
+                        </label>
+                        <div className="editpdf-ann-controls">
+                          <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
+                            <span>Dimensione</span>
+                            <input
+                              type="number"
+                              min={6}
+                              max={72}
+                              value={activeAnn.fontSize}
+                              onChange={e =>
+                                updateSelectedAnn({
+                                  fontSize: clamp(Number(e.target.value) || 12, 6, 72),
+                                })
+                              }
+                              style={{width: 60}}
+                            />
+                            <span>pt</span>
+                          </label>
+                          <div className="editpdf-color-dots" aria-label="Colore testo">
+                            {ANNOTATION_COLORS.map(c => (
+                              <button
+                                key={c.hex}
+                                type="button"
+                                className={`editpdf-color-dot ${activeAnn.color === c.hex ? "active" : ""}`}
+                                style={{background: c.hex}}
+                                title={c.label}
+                                aria-label={`Colore ${c.label}`}
+                                onClick={() => updateSelectedAnn({color: c.hex})}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <div className="editpdf-ann-controls">
+                          <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
+                            <input
+                              type="checkbox"
+                              checked={activeAnn.bold}
+                              onChange={e => updateSelectedAnn({bold: e.target.checked})}
+                            />
+                            Grassetto
+                          </label>
+                          <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
+                            <input
+                              type="checkbox"
+                              checked={activeAnn.background !== "none"}
+                              onChange={e =>
+                                updateSelectedAnn({
+                                  background: e.target.checked ? "#ffffff" : "none",
+                                })
+                              }
+                            />
+                            Sfondo bianco
+                          </label>
+                        </div>
+                      </div>
+                    ) : (
+                      <small style={{color: "#748b7e", fontSize: 11}}>
+                        Usa «✎ Scrivi testo», «+ Inserisci testo» oppure «⛶ Apri editor grande» per scrivere comodamente sul PDF.
+                      </small>
+                    )}
+                  </div>
+
+                  <div className="editpdf-section">
+                    <div className="editpdf-section-head">
+                      <h2>Esporta PDF annotato</h2>
+                    </div>
+                    <label className="editpdf-field">
+                      Nome file PDF
+                      <input
+                        type="text"
+                        value={outputName}
+                        onChange={e => setOutputName(e.target.value)}
+                      />
+                    </label>
+                    <label className="tool-check" style={{paddingLeft: 0, paddingRight: 0}}>
+                      <input
+                        type="checkbox"
+                        checked={asPdfa}
+                        onChange={e => setAsPdfa(e.target.checked)}
+                      />
+                      <span>Converti anche in PDF/A-2b</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={exporting || uploading || pages.length === 0}
+                      onClick={() => void handleExport("single")}
+                    >
+                      {exporting ? "Esportazione…" : `Scarica PDF${asPdfa ? "/A-2b" : ""}`}
+                    </button>
+                    <SavedPathBanner savedPath={savedPath} />
+                  </div>
+                </>
+              )}
+            </aside>
+          </div>
+        </>
+      ) : workflowMode === "pagopa" ? (
+        <>
+          <div className="editpdf-docbar">
+            <div className="editpdf-doc-chips" aria-label="Documenti PagoPA caricati">
+              {docs.map(doc => {
+                const colorIdx = docColorMap.get(doc.docId) ?? 0;
+                return (
+                  <div key={doc.docId} className="editpdf-doc-chip" title={doc.originalFilename || doc.filename}>
+                    <span className="editpdf-doc-dot" style={{background: DOC_COLORS[colorIdx]}}/>
+                    <strong>{doc.filename}</strong>
+                    <span>({doc.pages} pag.)</span>
+                    {doc.extractedFromP7m && <span className="editpdf-p7m-pill">.p7m sbustato</span>}
+                    <button
+                      type="button"
+                      className="editpdf-doc-remove"
+                      title={`Rimuovi ${doc.filename}`}
+                      aria-label={`Rimuovi documento ${doc.filename}`}
+                      onClick={() => void removeDocumentFromSession(doc.docId)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="editpdf-docbar-actions">
+              <button
+                type="button"
+                className="btn small light"
+                disabled={uploading || exporting}
+                onClick={() => void resetWorkspace()}
+              >
+                Svuota tutto
+              </button>
+            </div>
+          </div>
+
+          {anySignature && (
+            <div className="tool-warning" role="alert">
+              Almeno un file caricato contiene firma digitale o busta <code>.p7m</code>: la suddivisione crea nuovi PDF non firmati per ciascun destinatario, mentre i file originali restano intatti.
+            </div>
+          )}
+
+          {pagopaResult?.isPagopaDocument && !pagopaBannerDismissed && (
+            <div className="editpdf-pagopa-banner" role="region" aria-label="Avvisi PagoPA rilevati">
+              <div className="editpdf-pagopa-banner-text">
+                <strong>Avvisi PagoPA rilevati</strong>
+                <span>
+                  {pagopaResult.recognizedCount} di {pagopaResult.totalPages} pagine riconosciute
+                  {" · "}
+                  {pagopaResult.regexCount} Regex
+                  {pagopaResult.aiFallbackCount > 0 ? ` · ${pagopaResult.aiFallbackCount} Fallback AI` : ""}
+                </span>
+              </div>
+              <div className="editpdf-pagopa-banner-actions">
+                <button
+                  type="button"
+                  className="btn small primary"
+                  disabled={exporting || pagopaNotices.length === 0}
+                  onClick={() => void handlePagopaExport()}
+                >
+                  Esporta ZIP PagoPA
+                </button>
+                <button
+                  type="button"
+                  className="editpdf-doc-remove"
+                  aria-label="Chiudi avviso PagoPA"
+                  onClick={() => setPagopaBannerDismissed(true)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="editpdf-dedicated-workspace">
+            <section className="editpdf-stage-card" aria-label="Anteprima avviso PagoPA">
+              {renderZoomAndNavToolbar({showWriteTools: false})}
+              {renderStageCanvas("pagopa")}
               <div className="editpdf-stage-caption">
-                {toolMode === "annotate"
-                  ? "Clicca in qualsiasi punto della pagina per inserire un riquadro di testo."
-                  : "Trascina i riquadri di testo per spostarli · Doppio clic per modificare · Ctrl+Click / Shift+Click sulle miniature per selezione multipla."}
+                Seleziona una riga a destra per controllare l'anteprima del relativo avviso PagoPA.
               </div>
             </section>
 
-            <aside className="editpdf-sidebar" aria-label="Strumenti testo ed esportazione">
+            <aside className="editpdf-sidebar" aria-label="Avvisi PagoPA">
               <div className="editpdf-section">
                 <div className="editpdf-section-head">
-                  <h2>Testo su pagina {activeIndex + 1}</h2>
+                  <h2>Avvisi PagoPA ({pagopaNotices.length})</h2>
                   <button
                     type="button"
                     className="btn small light"
-                    onClick={() => addAnnotationAt(0.12, 0.14)}
+                    disabled={pagopaDetecting || uploading || exporting || pages.length === 0}
+                    onClick={() => void runPagopaDetect(pages, false)}
                   >
-                    + Inserisci testo
+                    {pagopaDetecting ? "Scansione…" : "Rileva PagoPA"}
                   </button>
                 </div>
 
-                {activePage && activePage.annotations.length > 0 && (
-                  <div className="editpdf-ann-list">
-                    {activePage.annotations.map((ann, i) => (
-                      <div
-                        key={ann.id}
-                        className={`editpdf-ann-item ${selectedAnnId === ann.id ? "selected" : ""}`}
-                        onClick={() => setSelectedAnnId(ann.id)}
-                      >
-                        <span>
-                          {i + 1}. {ann.text.replace(/\s+/g, " ") || "(vuoto)"}
-                        </span>
-                        <button
-                          type="button"
-                          className="editpdf-thumb-del"
-                          aria-label={`Elimina annotazione ${i + 1}`}
-                          onClick={e => {
-                            e.stopPropagation();
-                            removeAnnotation(ann.id);
+                <label style={{display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#415f51"}}>
+                  <input
+                    type="checkbox"
+                    checked={pagopaAiFallback}
+                    onChange={e => setPagopaAiFallback(e.target.checked)}
+                  />
+                  Fallback AI per layout non standard
+                </label>
+
+                {pagopaNotices.length > 0 ? (
+                  <>
+                    <div className="editpdf-pagopa-list">
+                      {pagopaNotices.map(n => (
+                        <div
+                          key={`pagopa_${n.page}`}
+                          className={`editpdf-pagopa-row ${activeIndex + 1 === n.page ? "active" : ""}`}
+                          onClick={() => {
+                            const pg = pages[n.page - 1];
+                            if (pg) setActivePageUid(pg.uid);
                           }}
                         >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {activeAnn ? (
-                  <div className="editpdf-ann-editor">
-                    <label>
-                      Testo annotazione
-                      <textarea
-                        rows={2}
-                        aria-label="Contenuto annotazione selezionata"
-                        value={activeAnn.text}
-                        onChange={e => updateSelectedAnn({text: e.target.value})}
-                      />
-                    </label>
-                    <div className="editpdf-ann-controls">
-                      <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
-                        <span>Dimensione</span>
-                        <input
-                          type="number"
-                          min={6}
-                          max={72}
-                          value={activeAnn.fontSize}
-                          onChange={e =>
-                            updateSelectedAnn({
-                              fontSize: clamp(Number(e.target.value) || 12, 6, 72),
-                            })
-                          }
-                          style={{width: 60}}
-                        />
-                        <span>pt</span>
-                      </label>
-                      <div className="editpdf-color-dots" aria-label="Colore testo">
-                        {ANNOTATION_COLORS.map(c => (
-                          <button
-                            key={c.hex}
-                            type="button"
-                            className={`editpdf-color-dot ${activeAnn.color === c.hex ? "active" : ""}`}
-                            style={{background: c.hex}}
-                            title={c.label}
-                            aria-label={`Colore ${c.label}`}
-                            onClick={() => updateSelectedAnn({color: c.hex})}
+                          <div className="editpdf-pagopa-row-top">
+                            <strong>Pag. {n.page}</strong>
+                            <span className={`editpdf-src-badge ${n.source === "ai" ? "ai" : n.recognized ? "ok" : "warn"}`}>
+                              {n.source === "ai"
+                                ? "AI"
+                                : n.source === "regex"
+                                  ? "Regex"
+                                  : n.source === "regex_relaxed"
+                                    ? "Regex ~"
+                                    : "Verifica"}
+                            </span>
+                            <span className={`editpdf-cf-pill ${n.cfCheck === "match" ? "ok" : "warn"}`}>
+                              {n.cfCheck === "match" ? "CF OK" : "Verifica CF"}
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            aria-label={`Nome file avviso pagina ${n.page}`}
+                            value={n.stem}
+                            onClick={e => e.stopPropagation()}
+                            onChange={e =>
+                              updatePagopaNotice(n.page, {
+                                stem: e.target.value,
+                                filename: `${sanitizeStem(e.target.value)}.pdf`,
+                              })
+                            }
                           />
-                        ))}
-                      </div>
+                          {n.destinatario && (
+                            <small title={n.codiceFiscale}>{n.destinatario}</small>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                    <div className="editpdf-ann-controls">
-                      <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
-                        <input
-                          type="checkbox"
-                          checked={activeAnn.bold}
-                          onChange={e => updateSelectedAnn({bold: e.target.checked})}
-                        />
-                        Grassetto
-                      </label>
-                      <label style={{flexDirection: "row", alignItems: "center", gap: 6}}>
-                        <input
-                          type="checkbox"
-                          checked={activeAnn.background !== "none"}
-                          onChange={e =>
-                            updateSelectedAnn({
-                              background: e.target.checked ? "#ffffff" : "none",
-                            })
-                          }
-                        />
-                        Sfondo bianco
-                      </label>
-                    </div>
-                  </div>
+
+                    <label className="tool-check" style={{paddingLeft: 0, paddingRight: 0}}>
+                      <input
+                        type="checkbox"
+                        checked={asPdfa}
+                        onChange={e => setAsPdfa(e.target.checked)}
+                      />
+                      <span>Converti anche in PDF/A-2b</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={exporting || uploading || pagopaNotices.length === 0}
+                      onClick={() => void handlePagopaExport()}
+                    >
+                      {exporting ? "Esportazione…" : "Esporta avvisi PagoPA (ZIP + CSV)"}
+                    </button>
+                    <SavedPathBanner savedPath={savedPath} />
+                  </>
                 ) : (
                   <small style={{color: "#748b7e", fontSize: 11}}>
-                    Usa «✎ Scrivi testo» o «+ Inserisci testo» per scrivere direttamente sulla pagina con anteprima immediata.
+                    {pagopaDetecting
+                      ? "Analisi automatica degli avvisi PagoPA in corso…"
+                      : "Premi «Rileva PagoPA» per analizzare le pagine e suddividere gli avvisi per destinatario."}
                   </small>
                 )}
               </div>
-
-              <div className="editpdf-section">
-                <div className="editpdf-section-head">
-                  <h2>Esportazione e Split</h2>
-                </div>
-
-                <div className="editpdf-export-tabs" role="radiogroup" aria-label="Modalità esportazione">
-                  <button
-                    type="button"
-                    className={`editpdf-export-tab ${exportMode === "single" ? "active" : ""}`}
-                    onClick={() => setExportMode("single")}
-                  >
-                    <strong>PDF unico (Unisci / Riordina)</strong>
-                    <small>Esporta tutte le {pages.length} pagine in un solo documento</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={`editpdf-export-tab ${exportMode === "split_pages" ? "active" : ""}`}
-                    onClick={() => setExportMode("split_pages")}
-                  >
-                    <strong>Dividi: ogni pagina in file separati</strong>
-                    <small>Genera un archivio ZIP con {pages.length} PDF singoli</small>
-                  </button>
-                  <button
-                    type="button"
-                    className={`editpdf-export-tab ${exportMode === "split_ranges" ? "active" : ""}`}
-                    onClick={() => setExportMode("split_ranges")}
-                  >
-                    <strong>Dividi per intervalli personalizzati</strong>
-                    <small>Estrai o suddividi in più file (es. 1-3, 4-7)</small>
-                  </button>
-                </div>
-
-                {exportMode !== "split_ranges" ? (
-                  <label className="editpdf-field">
-                    {exportMode === "single" ? "Nome file PDF" : "Prefisso file nello ZIP"}
-                    <input
-                      type="text"
-                      value={outputName}
-                      onChange={e => setOutputName(e.target.value)}
-                    />
-                  </label>
-                ) : (
-                  <div className="editpdf-ranges">
-                    <div className="editpdf-ann-controls">
-                      <button
-                        type="button"
-                        className="editpdf-mini-btn"
-                        onClick={() =>
-                          setRanges(prev => [
-                            ...prev,
-                            {
-                              id: makeId("rng"),
-                              name: `Parte_${String(prev.length + 1).padStart(2, "0")}`,
-                              spec: `1-${pages.length}`,
-                            },
-                          ])
-                        }
-                      >
-                        + Aggiungi intervallo
-                      </button>
-                      {docs.length > 1 && (
-                        <button
-                          type="button"
-                          className="editpdf-mini-btn"
-                          onClick={applySplitByDocumentPreset}
-                        >
-                          1 file per documento
-                        </button>
-                      )}
-                    </div>
-
-                    {rangeValidations.map((rng, idx) => (
-                      <div key={rng.id} className="editpdf-range-card">
-                        <div className="editpdf-range-row">
-                          <input
-                            type="text"
-                            aria-label={`Nome file intervallo ${idx + 1}`}
-                            placeholder="Nome file"
-                            value={rng.name}
-                            onChange={e =>
-                              setRanges(prev =>
-                                prev.map(item =>
-                                  item.id === rng.id ? {...item, name: e.target.value} : item
-                                )
-                              )
-                            }
-                          />
-                          <input
-                            type="text"
-                            aria-label={`Pagine intervallo ${idx + 1}`}
-                            placeholder="es. 1-3, 5"
-                            value={rng.spec}
-                            onChange={e =>
-                              setRanges(prev =>
-                                prev.map(item =>
-                                  item.id === rng.id ? {...item, spec: e.target.value} : item
-                                )
-                              )
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="editpdf-thumb-del"
-                            disabled={ranges.length <= 1}
-                            aria-label={`Rimuovi intervallo ${idx + 1}`}
-                            onClick={() =>
-                              setRanges(prev => prev.filter(item => item.id !== rng.id))
-                            }
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <span className={`editpdf-range-status ${rng.parsed.error ? "bad" : ""}`}>
-                          {rng.parsed.error
-                            ? rng.parsed.error
-                            : `${rng.parsed.pages.length} ${rng.parsed.pages.length === 1 ? "pagina" : "pagine"} selezionate`}
-                        </span>
-                      </div>
-                    ))}
+            </aside>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="editpdf-docbar">
+            <div className="editpdf-doc-chips" aria-label="Modulo caricato">
+              {docs.map(doc => {
+                const colorIdx = docColorMap.get(doc.docId) ?? 0;
+                return (
+                  <div key={doc.docId} className="editpdf-doc-chip" title={doc.originalFilename || doc.filename}>
+                    <span className="editpdf-doc-dot" style={{background: DOC_COLORS[colorIdx]}}/>
+                    <strong>{doc.filename}</strong>
+                    <span>({doc.pages} pag.)</span>
+                    {doc.convertedFromDocx && <span className="editpdf-docx-pill">.docx → PDF</span>}
+                    {doc.isScanned && <span className="editpdf-ocr-pill">OCR</span>}
                   </div>
-                )}
+                );
+              })}
+            </div>
+            <div className="editpdf-docbar-actions">
+              <button
+                type="button"
+                className="btn small light"
+                disabled={uploading || exporting || acroformDetecting}
+                onClick={() => inputAcroformRef.current?.click()}
+              >
+                Cambia file (.pdf / .docx)
+              </button>
+              <button
+                type="button"
+                className="btn small light"
+                disabled={undoStack.length === 0 || exporting}
+                onClick={handleUndo}
+              >
+                ↶ Annulla
+              </button>
+              <button
+                type="button"
+                className="btn small light"
+                disabled={redoStack.length === 0 || exporting}
+                onClick={handleRedo}
+              >
+                ↷ Ripristina
+              </button>
+            </div>
+          </div>
 
-                <label className="tool-check" style={{paddingLeft: 0, paddingRight: 0}}>
-                  <input
-                    type="checkbox"
-                    checked={asPdfa}
-                    onChange={e => setAsPdfa(e.target.checked)}
-                  />
-                  <span>Converti anche in PDF/A-2b</span>
-                </label>
-
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={exporting || uploading || pages.length === 0 || !allRangesValid}
-                  onClick={() => void handleExport()}
-                >
-                  {exporting
-                    ? "Esportazione…"
-                    : exportMode === "split_pages"
-                      ? `Esporta ${pages.length} PDF in ZIP${asPdfa ? " (PDF/A)" : ""}`
-                      : exportMode === "split_ranges"
-                        ? ranges.length > 1
-                          ? `Esporta ${ranges.length} file in ZIP${asPdfa ? " (PDF/A)" : ""}`
-                          : `Esporta intervallo PDF${asPdfa ? "/A" : ""}`
-                        : `Scarica PDF${asPdfa ? "/A-2b" : ""}`}
-                </button>
+          <div className="editpdf-dedicated-workspace">
+            <section className="editpdf-stage-card" aria-label="Anteprima campi modulo">
+              {renderZoomAndNavToolbar({showWriteTools: false})}
+              {renderStageCanvas("acroform")}
+              <div className="editpdf-stage-caption">
+                Trascina i riquadri verdi per riposizionare i campi AcroForm o clicca su un campo per modificarne etichetta e tipo.
               </div>
+            </section>
 
-              <div className="editpdf-section" aria-label="PDF Editabile AcroForm">
+            <aside className="editpdf-sidebar" aria-label="PDF Editabile AcroForm">
+              <div className="editpdf-section">
                 <div className="editpdf-section-head">
                   <h2>PDF Editabile (AcroForm)</h2>
                   <button
@@ -1962,7 +2881,7 @@ export function EditPdfTool({
                     type="button"
                     className="btn small light"
                     disabled={acroformDetecting || uploading || exporting || pages.length === 0}
-                    onClick={() => void handleDetectAcroform()}
+                    onClick={() => void runAcroformDetect(pages, false)}
                   >
                     {acroformDetecting ? "Analisi…" : "Rileva campi modulo"}
                   </button>
@@ -2060,110 +2979,30 @@ export function EditPdfTool({
                   </div>
                 ) : (
                   <small style={{color: "#748b7e", fontSize: 11}}>
-                    Rileva automaticamente caselle, <code>___</code>, checkbox <code>☐</code> e campi firma/data su PDF, <code>.p7m</code> o <code>.docx</code>.
+                    {acroformDetecting
+                      ? "Rilevamento automatico dei campi compilabili in corso…"
+                      : "Puoi modificare i campi rilevati o aggiungerne di nuovi con «+ Aggiungi campo»."}
                   </small>
                 )}
+
+                <label className="editpdf-field">
+                  Nome file di output
+                  <input
+                    type="text"
+                    value={outputName}
+                    onChange={e => setOutputName(e.target.value)}
+                  />
+                </label>
 
                 <button
                   type="button"
-                  className="btn light"
-                  disabled={exporting || uploading || totalAcroformFields === 0}
+                  className="btn primary"
+                  disabled={exporting || uploading || acroformDetecting || totalAcroformFields === 0}
                   onClick={() => void handleExportAcroform()}
                 >
-                  Esporta PDF Editabile (AcroForm)
+                  {exporting ? "Generazione…" : "Esporta PDF Editabile (AcroForm)"}
                 </button>
-              </div>
-
-              <div className="editpdf-section" aria-label="Avvisi PagoPA">
-                <div className="editpdf-section-head">
-                  <h2>Avvisi PagoPA</h2>
-                  <button
-                    type="button"
-                    className="btn small light"
-                    disabled={pagopaDetecting || uploading || exporting || pages.length === 0}
-                    onClick={() => void runPagopaDetect(pages, false)}
-                  >
-                    {pagopaDetecting ? "Scansione…" : "Rileva PagoPA"}
-                  </button>
-                </div>
-
-                <label style={{display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#415f51"}}>
-                  <input
-                    type="checkbox"
-                    checked={pagopaAiFallback}
-                    onChange={e => setPagopaAiFallback(e.target.checked)}
-                  />
-                  Fallback AI per layout non standard
-                </label>
-
-                {pagopaNotices.length > 0 ? (
-                  <>
-                    <div className="editpdf-pagopa-list">
-                      {pagopaNotices.map(n => (
-                        <div
-                          key={`pagopa_${n.page}`}
-                          className={`editpdf-pagopa-row ${activeIndex + 1 === n.page ? "active" : ""}`}
-                          onClick={() => {
-                            const pg = pages[n.page - 1];
-                            if (pg) setActivePageUid(pg.uid);
-                          }}
-                        >
-                          <div className="editpdf-pagopa-row-top">
-                            <strong>Pag. {n.page}</strong>
-                            <span className={`editpdf-src-badge ${n.source === "ai" ? "ai" : n.recognized ? "ok" : "warn"}`}>
-                              {n.source === "ai"
-                                ? "AI"
-                                : n.source === "regex"
-                                  ? "Regex"
-                                  : n.source === "regex_relaxed"
-                                    ? "Regex ~"
-                                    : "Verifica"}
-                            </span>
-                            <span className={`editpdf-cf-pill ${n.cfCheck === "match" ? "ok" : "warn"}`}>
-                              {n.cfCheck === "match" ? "CF OK" : "Verifica CF"}
-                            </span>
-                          </div>
-                          <input
-                            type="text"
-                            aria-label={`Nome file avviso pagina ${n.page}`}
-                            value={n.stem}
-                            onClick={e => e.stopPropagation()}
-                            onChange={e =>
-                              updatePagopaNotice(n.page, {
-                                stem: e.target.value,
-                                filename: `${sanitizeStem(e.target.value)}.pdf`,
-                              })
-                            }
-                          />
-                          {n.destinatario && (
-                            <small title={n.codiceFiscale}>{n.destinatario}</small>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="editpdf-ann-controls">
-                      <button
-                        type="button"
-                        className="editpdf-mini-btn"
-                        onClick={applyPagopaRanges}
-                      >
-                        Applica negli intervalli
-                      </button>
-                      <button
-                        type="button"
-                        className="btn small primary"
-                        disabled={exporting || uploading}
-                        onClick={() => void handlePagopaExport()}
-                      >
-                        Esporta avvisi PagoPA (ZIP + CSV)
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <small style={{color: "#748b7e", fontSize: 11}}>
-                    Riconosce automaticamente gli avvisi PagoPA da PDF o <code>.p7m</code> e propone la suddivisione per destinatario.
-                  </small>
-                )}
+                <SavedPathBanner savedPath={savedPath} />
               </div>
             </aside>
           </div>

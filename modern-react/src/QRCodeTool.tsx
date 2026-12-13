@@ -1,4 +1,5 @@
 import * as React from "react";
+import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 
 type LogoSource = "none" | "preloaded" | "upload";
 
@@ -44,7 +45,10 @@ export function QRCodeTool({
   const [preloadedAvailable, setPreloadedAvailable] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [savedPath, setSavedPath] = React.useState("");
   const [previewUrl, setPreviewUrl] = React.useState("");
+  const [previewBlob, setPreviewBlob] = React.useState<Blob | null>(null);
   const [generatedSize, setGeneratedSize] = React.useState(500);
   const [generatedUrl, setGeneratedUrl] = React.useState("");
   const [hasGeneratedOnce, setHasGeneratedOnce] = React.useState(false);
@@ -127,6 +131,8 @@ export function QRCodeTool({
 
     setBusy(true);
     setError("");
+    setNotice("");
+    setSavedPath("");
     try {
       const resp = await fetch("/api/qr/generate", {
         method: "POST",
@@ -150,6 +156,7 @@ export function QRCodeTool({
       }
       previewUrlRef.current = nextUrl;
       setPreviewUrl(nextUrl);
+      setPreviewBlob(blob);
       setGeneratedSize(qrSize);
       setGeneratedUrl(normalizeDisplayUrl(trimmed));
       setHasGeneratedOnce(true);
@@ -161,14 +168,24 @@ export function QRCodeTool({
     }
   };
 
-  const handleDownload = () => {
-    if (!previewUrl) return;
-    const a = document.createElement("a");
-    a.href = previewUrl;
-    a.download = `QR_${generatedSize}px.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  const handleDownload = async () => {
+    if (!previewUrl || !previewBlob) return;
+    setError("");
+    setSavedPath("");
+    try {
+      const saveRes = await saveBlobWithFeedback(previewBlob, `QR_${generatedSize}px.png`, {
+        title: "Salva QR Code (.png)",
+      });
+      if (saveRes.status === "cancelled") {
+        setNotice(saveRes.notice);
+        return;
+      }
+      setSavedPath(saveRes.path);
+      setNotice(saveRes.notice);
+    } catch (err: any) {
+      setNotice("");
+      setError(err?.message || "Errore durante il salvataggio del QR Code.");
+    }
   };
 
   const logoStatusText =
@@ -391,7 +408,7 @@ export function QRCodeTool({
               type="button"
               className="btn primary"
               disabled={!previewUrl || busy}
-              onClick={handleDownload}
+              onClick={() => void handleDownload()}
             >
               Salva QRCode (.png)
             </button>
@@ -401,8 +418,18 @@ export function QRCodeTool({
                 : "Genera prima il QR Code per abilitare il download PNG."}
             </small>
           </div>
+          <SavedPathBanner savedPath={savedPath} />
         </section>
       </div>
+
+      {notice && (
+        <div className="tool-message" role="status">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} aria-label="Chiudi messaggio">
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }
