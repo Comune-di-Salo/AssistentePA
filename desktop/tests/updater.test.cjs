@@ -161,3 +161,28 @@ test('evaluateVersionPolicy e checkVersionPolicy bloccano versioni inferiori a m
   assert.equal(remoteCheck.minRequiredVersion, '0.15.0-beta.8');
   assert.equal(remoteCheck.source, 'github');
 });
+
+test('installer.iss usa chiusura rapida Get-Process e PrepareMainExeForReplace anti-lock code 5', () => {
+  const issPath = path.resolve(__dirname, '..', '..', 'installer.iss');
+  const iss = fs.readFileSync(issPath, 'utf8');
+
+  const killMatch = iss.match(/procedure KillProcessesInDir[\s\S]*?^end;/m);
+  assert.ok(killMatch, 'Procedura KillProcessesInDir non trovata in installer.iss');
+  const killBody = killMatch[0];
+  assert.ok(killBody.includes('Get-Process'), 'KillProcessesInDir deve usare Get-Process per evitare ritardi WMI');
+  assert.ok(!killBody.includes('Get-CimInstance'), 'KillProcessesInDir non deve usare Get-CimInstance');
+  assert.ok(killBody.includes('taskkill /F /PID'), 'KillProcessesInDir deve mantenere taskkill /F /PID');
+  assert.ok(!/taskkill[^\r\n]*\/T\b/i.test(killBody), 'KillProcessesInDir non deve mai usare /T');
+
+  const prepExeMatch = iss.match(/procedure PrepareMainExeForReplace[\s\S]*?^end;/m);
+  assert.ok(prepExeMatch, 'Procedura PrepareMainExeForReplace non trovata in installer.iss');
+  const prepExeBody = prepExeMatch[0];
+  assert.ok(prepExeBody.includes('IsPathInsideAllowedDir'), 'PrepareMainExeForReplace deve verificare IsPathInsideAllowedDir');
+  assert.ok(prepExeBody.includes('RenameFile'), 'PrepareMainExeForReplace deve spostare l exe con RenameFile');
+
+  const prepInstallMatch = iss.match(/function PrepareToInstall[\s\S]*?^end;/m);
+  assert.ok(prepInstallMatch, 'Funzione PrepareToInstall non trovata in installer.iss');
+  assert.ok(prepInstallMatch[0].includes('PrepareMainExeForReplace'), 'PrepareToInstall deve chiamare PrepareMainExeForReplace');
+
+  assert.ok(/Type:\s*files;\s*Name:\s*"\{app\}\\\*\.old"/i.test(iss), 'installer.iss deve pulire i residui *.old');
+});
