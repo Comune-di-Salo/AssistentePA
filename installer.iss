@@ -4,7 +4,7 @@
 ; disinstallazione automatica della precedente versione "PDF Suite" dello stesso canale.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.14.2"
+  #define MyAppVersion "0.15.0"
 #endif
 
 #ifndef AppChannel
@@ -81,11 +81,15 @@ Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\web"
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engine"
 
 [UninstallDelete]
-; Alla disinstallazione completa rimuove anche la cartella dati locale del canale
-; (config.json con chiavi API e preferenze, prompt .md personalizzati, cache Electron
-; e tutti i modelli AI/OCR scaricati), senza toccare l'altro canale Stabile/Beta né i PDF utente.
-Type: filesandordirs; Name: "{userappdata}\{#MyAppName}"
-Type: filesandordirs; Name: "{app}"
+; Alla disinstallazione rimuove ESCLUSIVAMENTE i file binari dell'applicazione dentro {app}
+; (i file installati sono già rimossi tramite il log standard di Inno Setup; qui si ripuliscono
+; solo le sottocartelle binarie note e {app} viene eliminata solo se vuota).
+; NON tocca MAI %APPDATA% (config.json, prompt .md personalizzati, modelli) né cartelle utente/SharePoint/OneDrive.
+Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend"
+Type: filesandordirs; Name: "{app}\resources\ghostscript"
+Type: dirifempty; Name: "{app}\resources\bin"
+Type: dirifempty; Name: "{app}\resources"
+Type: dirifempty; Name: "{app}"
 
 [Files]
 Source: "release\win-unpacked\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -99,6 +103,85 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
+function NormalizeDirForGuard(const DirPath: String): String;
+var
+  S: String;
+begin
+  S := Trim(DirPath);
+  if S = '' then
+  begin
+    Result := '';
+    Exit;
+  end;
+  StringChangeEx(S, '/', '\', True);
+  S := RemoveBackslashUnlessRoot(S);
+  Result := LowerCase(S);
+end;
+
+function HasPathTraversal(const DirPath: String): Boolean;
+var
+  S: String;
+begin
+  S := NormalizeDirForGuard(DirPath);
+  Result :=
+    (S = '..') or
+    (Pos('\..\', S) > 0) or
+    (Copy(S, 1, 3) = '..\') or
+    ((Length(S) >= 3) and (Copy(S, Length(S) - 2, 3) = '\..'));
+end;
+
+function IsForbiddenRootOrSystemDir(const DirPath: String): Boolean;
+var
+  Norm: String;
+  ProtectedDirs: array[0..11] of String;
+  I: Integer;
+begin
+  Norm := NormalizeDirForGuard(DirPath);
+  if (Norm = '') or (Length(Norm) <= 3) or HasPathTraversal(Norm) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  ProtectedDirs[0] := NormalizeDirForGuard(ExpandConstant('{win}'));
+  ProtectedDirs[1] := NormalizeDirForGuard(ExpandConstant('{sys}'));
+  ProtectedDirs[2] := NormalizeDirForGuard(ExpandConstant('{autopf}'));
+  ProtectedDirs[3] := NormalizeDirForGuard(ExpandConstant('{commonpf}'));
+  ProtectedDirs[4] := NormalizeDirForGuard(ExpandConstant('{userpf}'));
+  ProtectedDirs[5] := NormalizeDirForGuard(ExpandConstant('{userappdata}'));
+  ProtectedDirs[6] := NormalizeDirForGuard(ExpandConstant('{localappdata}'));
+  ProtectedDirs[7] := NormalizeDirForGuard(ExpandConstant('{userdocs}'));
+  ProtectedDirs[8] := NormalizeDirForGuard(ExpandConstant('{userdesktop}'));
+  ProtectedDirs[9] := NormalizeDirForGuard(GetEnv('USERPROFILE'));
+  ProtectedDirs[10] := NormalizeDirForGuard(GetEnv('APPDATA'));
+  ProtectedDirs[11] := NormalizeDirForGuard(GetEnv('LOCALAPPDATA'));
+
+  for I := 0 to 11 do
+  begin
+    if (ProtectedDirs[I] <> '') and (Norm = ProtectedDirs[I]) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+
+  Result := False;
+end;
+
+function IsPathInsideAllowedDir(const CandidatePath, AllowedRoot: String): Boolean;
+var
+  CandNorm, RootNorm: String;
+begin
+  Result := False;
+  if IsForbiddenRootOrSystemDir(AllowedRoot) then Exit;
+  CandNorm := NormalizeDirForGuard(CandidatePath);
+  RootNorm := NormalizeDirForGuard(AllowedRoot);
+  if (CandNorm = '') or (RootNorm = '') or HasPathTraversal(CandNorm) then Exit;
+  Result :=
+    (CandNorm = RootNorm) or
+    (Pos(AddBackslash(RootNorm), AddBackslash(CandNorm)) = 1);
+end;
+
 procedure KillProcessesInDir(TargetDir: String);
 var
   SafeDir: String;
@@ -108,21 +191,22 @@ begin
   if (TargetDir = '') or (not DirExists(TargetDir)) then Exit;
   { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
     anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
-    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta)
-    e attendendo la loro effettiva terminazione. }
+    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta
+    e senza usare /T, che durante un aggiornamento in-app ucciderebbe l'albero
+    dello stesso installer lanciato come figlio dell'app Electron). }
   SafeDir := AddBackslash(TargetDir);
   StringChangeEx(SafeDir, '''', '''''', True);
   PsParams :=
     '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
     '$dir = ''' + SafeDir + '''; ' +
-    'for ($i = 0; $i -lt 6; $i++) { ' +
+    'for ($i = 0; $i -lt 10; $i++) { ' +
     '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
     '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
     '  }); ' +
     '  if ($procs.Count -eq 0) { break }; ' +
     '  foreach ($p in $procs) { ' +
     '    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; ' +
-    '    & taskkill /F /T /PID $p.ProcessId 2>$null | Out-Null ' +
+    '    & taskkill /F /PID $p.ProcessId 2>$null | Out-Null ' +
     '  }; ' +
     '  Start-Sleep -Milliseconds 600 ' +
     '}"';
@@ -151,16 +235,26 @@ begin
   end;
 
   if RegQueryStringValue(RootKey, SubKey, 'InstallLocation', LegacyDir) then
-    KillProcessesInDir(LegacyDir);
+  begin
+    if (not IsForbiddenRootOrSystemDir(LegacyDir)) and
+       (not IsPathInsideAllowedDir(LegacyDir, ExpandConstant('{userappdata}'))) and
+       (Pos('pdf suite', LowerCase(ExtractFileName(RemoveBackslashUnlessRoot(LegacyDir)))) > 0) then
+      KillProcessesInDir(LegacyDir)
+    else
+      LegacyDir := '';
+  end;
 
-  if RegQueryStringValue(RootKey, SubKey, 'UninstallString', UninstStr) then
+  if (LegacyDir <> '') and RegQueryStringValue(RootKey, SubKey, 'UninstallString', UninstStr) then
   begin
     UninstExe := RemoveQuotes(Trim(UninstStr));
-    if (UninstExe <> '') and FileExists(UninstExe) then
+    if (UninstExe <> '') and FileExists(UninstExe) and
+       (Pos('unins', LowerCase(ExtractFileName(UninstExe))) = 1) and
+       (LowerCase(ExtractFileExt(UninstExe)) = '.exe') and
+       IsPathInsideAllowedDir(ExtractFileDir(UninstExe), LegacyDir) then
     begin
       Exec(UninstExe, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
       Sleep(800);
-      if (LegacyDir <> '') and DirExists(LegacyDir) then
+      if DirExists(LegacyDir) then
         RemoveDir(LegacyDir);
     end;
   end;
@@ -175,19 +269,18 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  UserDataDir: String;
+  AppDir: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    { Chiude eventuali processi residui Electron/Python di questo canale prima di eliminare file e modelli }
-    KillProcessesInDir(ExpandConstant('{app}'));
-    Sleep(400);
-  end
-  else if CurUninstallStep = usPostUninstall then
-  begin
-    UserDataDir := ExpandConstant('{userappdata}\{#MyAppName}');
-    if DirExists(UserDataDir) then
-      DelTree(UserDataDir, True, True, True);
+    // Chiude eventuali processi residui Electron/Python di questo canale nella sola cartella di installazione.
+    // %APPDATA%, config.json, modelli scaricati e cartelle SharePoint/OneDrive restano intatti.
+    AppDir := ExpandConstant('{app}');
+    if not IsForbiddenRootOrSystemDir(AppDir) then
+    begin
+      KillProcessesInDir(AppDir);
+      Sleep(400);
+    end;
   end;
 end;
 

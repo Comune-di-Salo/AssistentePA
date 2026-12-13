@@ -1,8 +1,8 @@
 {
   "name": "assistente-pa-desktop",
   "productName": "Assistente PA",
-  "version": "0.14.2",
-  "description": "Assistente PA: flussi documentali d'ufficio, Trasparenza PA, Rizzo PII, PDF/A-2b e QR Code Generator",
+  "version": "0.15.0",
+  "description": "Assistente PA: funzioni d'ufficio, Trasparenza PA, Rizzo PII, PDF/A-2b, QR Code Generator e Calendario condiviso",
   "author": "Comune di Salò",
   "private": true,
   "main": "main.cjs",
@@ -43,6 +43,10 @@
       {
         "from": "../dist/ghostscript",
         "to": "ghostscript"
+      },
+      {
+        "from": "../version.json",
+        "to": "version.json"
       }
     ],
     "win": {

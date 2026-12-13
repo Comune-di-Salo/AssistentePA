@@ -1,0 +1,6 @@
+{
+  "schema_version": 2,
+  "min_required_version": "0.15.0-beta.8",
+  "reason": "Aggiornamento obbligatorio: nuovo schema eventi JSON con profilo operatore (created_by/updated_by), normalizzazione sale e controlli di sicurezza SharePoint.",
+  "updated_at": "2026-12-13"
+}

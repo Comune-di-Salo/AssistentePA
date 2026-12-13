@@ -5,6 +5,99 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0] - 2026-12-13
+### Rilascio Stabile: Dashboard Home, Calendario condiviso SharePoint, OCR/Edit PDF e disinstallazione sicura
+- **Dashboard Home, Profilo Operatore e Controlli di Sicurezza Avvio**: nuova schermata iniziale con riepilogo operativo, tracciamento autore (`created_by`/`updated_by`), validazione fisica percorsi all'avvio e migrazioni idempotenti dei dati.
+- **Calendario condiviso SharePoint**: gestione multi-utente con vista Calendario, Tabella mese, Prossimi 30 giorni ed Elenco, filtri rapidi sale (Centro Sociale, Biblioteca, Sala Provveditori, Fossa Piazza V. Emanuele II), campi obbligatori condizionali, barra avvertimenti con notifica ANC, import da PDF/DOCX e 5 file SharePoint sempre aggiornati (DOCX/XLSX/PDF).
+- **OCR locale, Modifica PDF, AcroForm e PagoPA**: nuovi strumenti integrati per OCR su PDF/immagini, editing PDF, gestione moduli compilabili e avvisi PagoPA.
+- **Aggiornamento automatico e disinstallazione sicura solo binari**: rimosso `taskkill /T` dall'installer per evitare auto-terminazione durante gli aggiornamenti in-app, disinstallazione limitata ai soli binari con guardie sui percorsi (preservando `%APPDATA%`, configurazioni e modelli) e blocco preventivo di salvataggio percorsi calendario dentro `{app}` o `%APPDATA%`.
+
+---
+
+## [0.15.0-beta.9] - 2026-12-13
+### Sicurezza disinstallazione solo binari e blocco percorsi calendario
+- **Disinstallazione limitata ai soli binari (`installer.iss`)**: rimossa qualsiasi eliminazione da `%APPDATA%` (preservando `config.json`, prompt `.md` personalizzati e modelli scaricati) e sostituita la cancellazione ricorsiva generica di `{app}` con pulizia mirata delle sole sottocartelle binarie note e rimozione di `{app}` solo se vuota.
+- **Guardie esplicite sui percorsi (`installer.iss`)**: introdotte le verifiche `IsForbiddenRootOrSystemDir` e `IsPathInsideAllowedDir` su ogni operazione di disinstallazione e sulla pulizia legacy di `PDF Suite`, mantenendo l'invariante senza `taskkill /T`.
+- **Blocco preventivo percorsi calendario (`engine/calendar_tools.py`)**: impedito il salvataggio di cartelle del calendario (`rootDir`, `spaceReportsDir`, `centroSocialeSecondaryDir`) dentro `{app}` o `%APPDATA%`.
+- **Test e UI allineati**: aggiornati i messaggi informativi di disinstallazione in `desktop/main.cjs` e `modern-react/src/App.tsx` e aggiunti test automatici di regressione in `desktop/tests/updater.test.cjs` e `tests/test_calendar_tools.py`.
+
+---
+
+## [0.15.0-beta.7] - 2026-12-09
+### Fix aggiornamento automatico Windows (auto-updater Beta/Stabile)
+- **Corretto il blocco dell'aggiornamento automatico in-app**: rimosso il flag `/T` da `taskkill` nella procedura `KillProcessesInDir` di `installer.iss`, che terminava l'intero albero di processi figli di `Assistente PA Beta.exe` includendo l'installer stesso durante gli aggiornamenti automatici.
+- **Chiusura app e download installer più affidabili**: nascosta subito la finestra prima dell'avvio dell'installer con chiusura rapida del processo Electron, aggiunto backpressure sullo stream di scrittura del setup e aumentato il timeout di download a 10 minuti.
+- **Test di regressione**: aggiunto controllo automatico su `installer.iss` nella suite `desktop/tests/updater.test.cjs` per impedire il reinserimento di `taskkill /T`.
+
+---
+
+## [0.15.0-beta.6] - 2026-12-09
+### Calendario: filtri rapidi predefiniti (Centro Sociale, Biblioteca, Sala Provveditori)
+- **Filtri rapidi per gruppo di spazi**: aggiunti nella barra del Calendario (attivi su *Prossimi 30 giorni*, *Tabella mese*, *Elenco* e *Calendario*) i pulsanti rapidi **Tutti gli spazi**, **Centro Sociale** *(filtra insieme tutte le 6 sale del Centro Sociale)*, **Biblioteca** *(filtra insieme Auditorium, Spazio Bimbi e Salotto Cultura)* e **Sala Provveditori** *(inclusi eventuali eventi con Sala Provveditori come piano B pioggia)*.
+
+---
+
+## [0.15.0-beta.5] - 2026-12-09
+### Calendario: Fossa Piazza Vittorio Emanuele II, campi obbligatori condizionali, Organizzatore rapido, tag ANC e barra Avvertimenti
+- **Nuovo luogo aggiunto automaticamente**: inserito **Fossa Piazza Vittorio Emanuele II** nel catalogo spazi (con aggiornamento automatico anche sulle cartelle SharePoint già configurate).
+- **Campi obbligatori condizionali (Confermato vs Da confermare)**:
+  - Per gli eventi **Confermati** sono obbligatori: **Titolo evento**, **Data inizio**, **Data fine**, **Ora inizio**, **Ora fine** *(o almeno una fascia oraria per gli eventi prolungati)*, **Spazio / Sala**, **Tipologia**, **Inquadramento amministrativo**, **Visibilità** e **Organizzatore**.
+  - Per gli eventi **Da confermare** sono obbligatori solo: **Titolo evento**, **Data inizio**, **Data fine**, **Spazio / Sala** e **Note interne ufficio**.
+  - **Importazione massiva senza blocchi**: gli eventi importati da PDF/DOCX che non hanno ancora tutti i dati vengono comunque caricati e segnalati automaticamente tra i **Dati mancanti** così puoi completarli con calma.
+- **Organizzatore con menu rapido**: menu a tendina con **Comune**, **Fondazione** e **Altro** (scegliendo *Altro* compare il campo dedicato per specificare l'ente o l'associazione).
+- **ANC – pulsanti rapidi aggiornati**: sotto *Note per ANC* sono disponibili i 4 tag rapidi **Solo apertura**, **Solo chiusura**, **Apertura e chiusura sala** e **Presidio evento**.
+- **Nuova barra Avvertimenti in cima al Calendario**:
+  - **Eventi ancora da confermare** (elenco apribile con accesso diretto alla scheda).
+  - **Richieste ANC da notificare** con pulsante **1 clic «✓ Notificato ad ANC»** (salvato su SharePoint per tutto il gruppo: una volta segnato come fatto non ricompare più).
+  - **Eventi con dati mancanti** (con dettaglio esatto dei campi da completare e filtro rapido nella barra superiore).
+- **Promemoria canale Stabile**: il pulsante **«Elimina tutti gli eventi (BETA)»** rimane esclusivamente sulla Beta e **non** va portato in Stabile (`main`).
+
+---
+
+## [0.15.0-beta.4] - 2026-12-09
+### Calendario: 5 file sempre aggiornati in SharePoint e nuova impaginazione orizzontale ad alta leggibilità
+- **Tutti e 5 i file sempre aggiornati nella cartella SharePoint**: ad ogni salvataggio o clic su **«↻ Aggiorna i 5 file SharePoint»** vengono generati e mantenuti sincronizzati nella cartella eventi tutti i 5 file scaricabili:
+  1. `Calendario_Eventi.xlsx` (**Excel**)
+  2. `Calendario_Eventi.docx` (**Word DOCX**)
+  3. `Calendario_Eventi_uso_interno.pdf` (**PDF uso interno**)
+  4. `Calendario_Eventi_pubblico.pdf` (**PDF pubblico**, con i soli eventi confermati e aperti al pubblico)
+  5. `Calendario_Eventi_ANC.pdf` (**PDF ANC**, filtrato sulle sole richieste ANC)
+- **Nuova impaginazione a 6 colonne e testo molto più leggibile (A4 orizzontale)**: ridisegnati DOCX, PDF uso interno, PDF pubblico, PDF ANC, Excel e tabelle dell'app (*Prossimi 30 giorni* e *Tabella mese*) con l'ordine colonne: **Data** *(mese, giorno settimana, numero giorno grande)* → **Orario (dalle – alle)** → **Evento, descrizione e luogo** → **Tag** → **ANC** → **Note**, con caratteri più grandi, contrasto elevato e 1 riga allineata per ogni evento.
+- **Promemoria canale Stabile**: il pulsante di cancellazione massiva **«Elimina tutti gli eventi (BETA)»** rimane strettamente confinato alla versione Beta e **non** deve essere portato nel canale Stabile (`main`).
+
+---
+
+## [0.15.0-beta.3] - 2026-12-09
+### Pulsante rapido «Elimina tutti gli eventi (BETA)» nel Calendario
+- **Cancellazione massiva solo in Beta**: aggiunto nella barra superiore del Calendario il pulsante rosso **«🗑 Elimina tutti gli eventi (BETA)»** (con conferma e aggiornamento immediato dei file SharePoint) per azzerare il calendario in un solo clic durante i test. La funzione è disattivata e nascosta sia nell'interfaccia sia nel backend nelle build del canale Stabile.
+
+---
+
+## [0.15.0-beta.2] - 2026-12-09
+### Calendario: sale Biblioteca e Centro Sociale dettagliate, ricerca spazio con «Altro» anti-doppione e pulizia doppioni
+- **Catalogo spazi aggiornato (con migrazione automatica)**:
+  - **Biblioteca** suddivisa in **Biblioteca Auditorium**, **Biblioteca Spazio Bimbi** e **Biblioteca Salotto Cultura**.
+  - **Centro Sociale** suddiviso in **Centro Sociale Sala CONFERENZE**, **Centro Sociale Saletta di ritrovo**, **Centro Sociale Saletta Bar**, **Centro Sociale Palestra**, **Centro Sociale Segreteria** e **Centro Sociale Locale adiacente alla segreteria**.
+- **Campo spazio con autocompletamento rapido + opzione «Altro» con controllo doppioni**: sostituiti i lunghi menu a tendina con un campo in cui inizi a scrivere e compaiono subito i suggerimenti filtrati. Scegliendo **«Altro»** compare il campo obbligatorio per specificare il nuovo spazio (con opzione per salvarlo nel catalogo condiviso), ma se inserisci uno spazio già esistente (anche con piccole differenze di maiuscole o preposizioni) l'app ti avvisa subito e ti permette di selezionare quello già presente.
+- **Classificazione a 3 scelte + Tag opzionali + Regolarizzazione automatica testi**: separati **Tipologia** (*Evento / Manifestazione*, *Incontro / Conferenza / Autore*, *Corso / Laboratorio*, *Mostra / Rassegna*, *Assemblea / Riunione*, *Matrimonio civile*, *Riunione condominiale*, *Logistica / Allestimento / Viabilità*, *Festività*), **Inquadramento amministrativo** (*Iniziativa comunale*, *Patrocinata*, *Terzi / Concessione spazio*, *Uso interno*) e **Visibilità** (*Aperto al pubblico* vs *Privato / Chiuso*, usata per filtrare il *PDF pubblico*), con tag rapidi opzionali e normalizzazione automatica di maiuscole/minuscole, spazi e sigle (più tasto *«Regolarizza testi esistenti»* nelle Impostazioni).
+- **Richiesta ANC dedicata + File ANC filtrato**: spunta **Richiesta ANC** con campo **Note per ANC** condizionale e generazione del file dedicato con le **sole richieste ANC** (aggiornato in SharePoint come `*_ANC.pdf` e scaricabile in PDF ed Excel).
+- **Eventi prolungati / continuativi** *(mercatini di Natale, pista di pattinaggio, mostre)*: spunta dedicata per eventi su più giorni con 3 fasce orarie differenziate (**Lun–Ven**, **Sabato**, **Domenica e festivi** con calendario festività italiane integrato + note eccezioni). Compaiono in una fascia compatta in cima al periodo/mese (e in DOCX/PDF) con segnaposto automatici di **Apertura** e **Chiusura** sui due giorni estremi e una sola riga pulita in Excel.
+- **Vista predefinita «Prossimi 30 giorni» e nuovo ordine viste**: all'apertura il calendario mostra subito la tabella dei prossimi 30 giorni a partire da oggi (con divisori mensili e badge `OGGI`), seguita da **Tabella mese**, **Elenco** e infine **Calendario** a griglia; pulsante download rinominato in **PDF uso interno**.
+- **Pulizia doppioni in 1 clic e importatore più preciso**: pulsante **«Pulisci doppioni»** nella barra conflitti, pulsanti **Apri 1° / Apri 2° / Elimina doppione** su ogni riga di sovrapposizione, deduplica normalizzata nell'importazione PDF/DOCX e pulsante **«Svuota calendario»** nelle Impostazioni.
+
+---
+
+## [0.15.0-beta.1] - 2026-12-09
+### Rinomina «Funzioni» e nuovo strumento Calendario condiviso SharePoint (DOCX, Excel, PDF)
+- **Sezione «Funzioni» al posto di «Ruoli»**: rinominata in tutta l'interfaccia (barra laterale, Home, ricerca, Impostazioni e Guida rapida) la sezione dedicata alle aree operative dell'ufficio (**Trasparenza**, **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre**, **Manifestazioni**).
+- **Nuovo strumento «Calendario» nella sezione STRUMENTI**:
+  - **Architettura sicura a cartella unica SharePoint/OneDrive**: ogni utente autorizzato seleziona sul PC la cartella SharePoint del proprio gruppo Microsoft 365. L'app crea automaticamente la sottocartella tecnica `_dati_calendario/` con **1 file JSON per singolo evento** (anti-conflitto OneDrive) e il catalogo spazi/colori `spazi.json`, rilevando automaticamente eventuali permessi in **sola lettura**. Nessun dato del calendario viene salvato nell'app o su GitHub.
+  - **Gestione completa e controllo conflitti**: vista **Calendario mensile** (con spostamento drag & drop tra giorni), vista **Tabella mese** (4 colonne con colonna destra `ANC / Servizi`) e vista **Elenco**, supporto eventi multi-giorno e ricorrenti settimanali, piano B pioggia, codici colore per sala, stato `Da confermare` in rosso e rilevamento automatico delle sovrapposizioni sugli spazi interni.
+  - **Export sempre aggiornati su SharePoint e download diretto**: aggiornamento automatico o su richiesta di **DOCX** (con copertina e stemma Città di Salò, badge bozza interna, colori sale e colonna ANC), **Excel (.xlsx)** (con filtri automatici e foglio Riepilogo) e **PDF** (sia bozza interna ufficio sia versione pubblica pulita).
+  - **Popolamento iniziale da PDF / DOCX**: importatore integrato con anteprima e deduplica per caricare gli eventi esistenti dal calendario 2026–2027 direttamente nella cartella SharePoint del proprio gruppo.
+
+---
+
 ## [0.14.2] - 2026-12-09
 ### Disinstallazione completa (inclusi chiavi API, impostazioni e modelli AI/OCR)
 - **Pulizia completa alla disinstallazione dell'app**: disinstallando **Assistente PA** (o **Assistente PA Beta**), il disinstallatore chiude eventuali processi residui del canale scelto e rimuove completamente sia la cartella del programma sia la cartella dati locale `%APPDATA%\Assistente PA` (`%APPDATA%\Assistente PA Beta` per la beta), eliminando quindi anche tutte le chiavi API salvate (`config.json`), i prompt `.md` personalizzati, la cache e gli eventuali modelli AI/OCR scaricati, senza toccare l'altro canale né i documenti PDF dell'utente.

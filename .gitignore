@@ -16,9 +16,19 @@ desktop/build/*.ico
 desktop/build/*.png
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 .env
 .env.*
 !.env.example
 *.exe
 *.zip
+
+# Modelli ONNX, cache locali, log e backup dati calendario
+*.onnx
+*.onnx_data
+*.log
+*.bak
+_dati_calendario/
+_backup_eventi/
+ai_cache/

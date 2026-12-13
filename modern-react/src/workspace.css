@@ -291,6 +291,7 @@
 
 /* QR Code Generator integrato */
 .homeToolCard.teal .homeToolIcon{background:#e6f6f4;color:#0f766e}
+.homeToolCard.indigo .homeToolIcon{background:#eef1ff;color:#4f46e5}
 .qrWorkspace{display:grid;grid-template-columns:minmax(340px,.95fr) minmax(320px,1.05fr);gap:18px;align-items:start}
 .qrCard{background:#fff;border:1px solid #dce8e2;border-radius:18px;padding:22px 24px;box-shadow:0 5px 22px #163d3307;display:flex;flex-direction:column;gap:18px}
 .qrSection{display:flex;flex-direction:column;gap:7px}
@@ -328,6 +329,326 @@
 .qrPreviewStage img{max-width:min(100%,320px);max-height:320px;width:auto;height:auto;border-radius:10px;background:#fff;padding:8px;box-shadow:0 10px 26px #14382f1f}
 .qrPreviewEmpty{text-align:center;display:flex;flex-direction:column;gap:6px;max-width:300px;color:#688078}
 .qrPreviewEmpty strong{font-size:15px;color:#27443a}
+
+/* Calendario condiviso SharePoint */
+.calWorkspace{display:flex;flex-direction:column;gap:14px}
+.calBanner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:12px;font-size:12.5px;font-weight:700}
+.calBanner.ok{background:#e9f8f1;border:1px solid #b5e3ce;color:#115e4b}
+.calBanner.warn{background:#fff8eb;border:1px solid #f5d08a;color:#92400e}
+.calBanner.error{background:#fff1ef;border:1px solid #f0c4be;color:#9b2c24}
+.calSetupCard{background:#fff;border:1px solid #d7e5de;border-radius:20px;padding:26px 28px;box-shadow:0 6px 24px #163d3308;display:flex;flex-direction:column;gap:18px}
+.calSetupHead{display:flex;flex-direction:column;gap:8px}
+.calSetupPill{align-self:flex-start;font-size:10px;font-weight:900;letter-spacing:1.1px;padding:4px 10px;border-radius:99px;background:#eef1ff;color:#4338ca;border:1px solid #c7d2fe}
+.calSetupHead h2{font-size:22px;color:#1e3a32;margin:0}
+.calSetupHead p{font-size:13px;line-height:1.65;color:#546e65;max-width:780px}
+.calSetupHead code{background:#eef5f1;color:#146858;padding:1px 6px;border-radius:6px;font-size:12px}
+.calSetupForm{display:flex;flex-direction:column;gap:10px}
+.calFolderRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.calFolderRow input{flex:1;min-width:260px;height:42px;border-radius:11px;border:1px solid #cadcd3;padding:0 13px;font-size:13px;color:#1a332b;background:#fbfdfb}
+.calSetupHints{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.calSetupHints>div{background:#f7fbf9;border:1px solid #dfece6;border-radius:14px;padding:14px 15px}
+.calSetupHints strong{display:block;font-size:13px;color:#1e3a32;margin-bottom:5px}
+.calSetupHints p{font-size:12px;line-height:1.55;color:#5b746b;margin:0}
+.calStatusStrip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fff;border:1px solid #dce8e2;border-radius:14px}
+.calStatusLeft,.calStatusRight{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calPermPill{font-size:11px;font-weight:800;padding:4px 10px;border-radius:99px}
+.calPermPill.rw{background:#e7f7ef;color:#0f6b53;border:1px solid #b4e4cf}
+.calPermPill.ro{background:#fef3c7;color:#92400e;border:1px solid #f5d08a}
+.calPathText{font-size:12px;color:#476158;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calMetaStamp{font-size:11.5px;color:#668077}
+.calDownloadGroup{display:flex;gap:6px;flex-wrap:wrap}
+.calConflictBar{background:#fff8eb;border:1px solid #f5cf86;border-radius:14px;padding:10px 14px;color:#854d0e;font-size:12.5px}
+.calConflictHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.calConflictList{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
+.calConflictList li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.calToolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #dce8e2;border-radius:14px;padding:10px 12px}
+.calViewTabs{display:inline-flex;background:#f1f6f3;border-radius:10px;padding:3px;gap:3px}
+.calViewTabs button{border:none;background:transparent;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:800;color:#4d675e;cursor:pointer}
+.calViewTabs button.active{background:#fff;color:#146858;box-shadow:0 2px 6px #153c3312}
+.calMonthNav{display:flex;align-items:center;gap:8px}
+.calMonthTitle{min-width:155px;text-align:center;font-size:15px;color:#1e3a32}
+.calFilters{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.calSearchInput,.calFilters select{height:34px;border-radius:9px;border:1px solid #d0e0d8;padding:0 10px;font-size:12px;color:#1e3a32;background:#fbfdfc}
+.calSearchInput{min-width:165px}
+.calQuickSpaceBar{width:100%;display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #e6efea}
+.calQuickSpaceLabel{font-size:11.5px;font-weight:800;color:#4a675d;margin-right:2px}
+.calQuickSpaceBtn{display:inline-flex;align-items:center;gap:6px;border:1px solid #cdded5;background:#f7fbf9;color:#1e3a32;border-radius:99px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+.calQuickSpaceBtn:hover{background:#edf7f3;border-color:#9bcab7}
+.calQuickSpaceBtn.active{background:#147b73;border-color:#147b73;color:#fff;box-shadow:0 2px 8px #147b7329}
+.calQuickSpaceDot{width:9px;height:9px;border-radius:50%;border:1px solid #00000033;flex-shrink:0}
+.calAncCheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#27443a;cursor:pointer}
+.calGridWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #153d3408}
+.calGridHead{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#f4f8f6;border-bottom:1px solid #dce8e2}
+.calGridHead>div{padding:8px 10px;font-size:11px;font-weight:900;letter-spacing:.7px;text-transform:uppercase;color:#4a675d;text-align:center}
+.calGridBody{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calCell{min-height:112px;border-right:1px solid #e6efea;border-bottom:1px solid #e6efea;padding:6px;display:flex;flex-direction:column;gap:4px;background:#fff;transition:background .12s}
+.calCell:nth-child(7n){border-right:none}
+.calCell.muted{background:#f9fbfa;opacity:.62}
+.calCell.sunday{background:#fbfcfd}
+.calCell.holiday{background:#eef0f3}
+.calCell.today{box-shadow:inset 0 0 0 2px #147b73}
+.calCell.dragOver{background:#e7f7f2;box-shadow:inset 0 0 0 2px #147b73}
+.calCellTop{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.calCellNum{font-size:12px;font-weight:800;color:#254238}
+.calCellAdd{border:none;background:#edf6f2;color:#137360;border-radius:6px;width:20px;height:20px;font-weight:900;cursor:pointer;opacity:.35;line-height:1}
+.calCell:hover .calCellAdd,.calCellAdd:focus{opacity:1}
+.calCellEvents{display:flex;flex-direction:column;gap:4px}
+.calEvChip{border:1px solid #dde8e2;border-left:4px solid #147b73;background:#fbfdfc;border-radius:8px;padding:4px 6px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;font-size:11px;color:#1e332b;transition:transform .1s,box-shadow .1s}
+.calEvChip:hover{transform:translateY(-1px);box-shadow:0 3px 10px #153c3314}
+.calEvChip.draft{border-color:#f3b4b4;background:#fff5f5;color:#b91c1c}
+.calEvChip.cancelled{opacity:.55;text-decoration:line-through}
+.calEvChip.conflict{box-shadow:0 0 0 1.5px #d97706}
+.calEvChipTop{display:flex;gap:4px;align-items:baseline;line-height:1.25}
+.calEvChipTop b{font-size:10px;flex-shrink:0}
+.calEvChipTitle{font-weight:700;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.calEvChipMeta{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.calSpaceDot,.calSpacePill{font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:5px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.calAncTag{font-size:9.5px;font-weight:900;padding:1px 5px;border-radius:5px;background:#1e3a8a;color:#fff}
+.calConflictTag{font-size:10px;font-weight:900;color:#b45309}
+.calDragHint{font-size:11px;color:#6b837a;padding:8px 12px;margin:0;background:#f8fbf9;border-top:1px solid #e6efea}
+.calTableWrap{background:#fff;border:1px solid #c9dcd3;border-radius:16px;overflow:auto}
+.calMonthTable{width:100%;border-collapse:collapse;font-size:13.5px;color:#0f172a}
+.calMonthTable th{background:#1e3a8a;color:#fff;padding:10px 11px;text-align:left;border-bottom:1px solid #1e3a8a;font-size:12.5px;font-weight:800;letter-spacing:.3px}
+.calMonthTable tr.calTablePeriodRow th{background:#f7ebd2;color:#1e3a8a;font-size:14.5px;font-weight:900;letter-spacing:.4px;border-bottom:1px solid #dfd3ba}
+.calMonthTable td{border-bottom:1px solid #dce8e2;border-right:1px solid #e6efea;padding:9px 10px;vertical-align:top}
+.calMonthTable td:last-child{border-right:none}
+.calMonthTable tr.calEmptyDayRow td{padding:5px 10px;color:#64748b}
+.calMonthTable tr.calEventRow{cursor:pointer;transition:background .1s}
+.calMonthTable tr.calEventRow:hover td{background:#f3faf7}
+.calMonthTable tr.holiday td{background:#e5e7eb}
+.calMonthTable tr.sunday td{background:#f8fafc}
+.calMonthTable tr.draftRow td{background:#fef2f2}
+.calMonthTable tr.draftRow .calEvTitleBig,.calMonthTable tr.draftRow .calTimeMain,.calMonthTable tr.draftRow .calTableEvSub{color:#b91c1c}
+.calMonthTable tr.cancelled td{opacity:.55;text-decoration:line-through}
+.calMonthTable tr.todayRow td{background:#eefaf6}
+.calMonthTable tr.calMonthDividerRow td{background:#e8f1ee;color:#1e3a8a;font-size:12.5px;font-weight:900;letter-spacing:.8px;padding:7px 11px}
+.calTodayPill{display:inline-block;margin-top:3px;font-size:9px;font-weight:900;letter-spacing:.6px;background:#147b73;color:#fff;border-radius:4px;padding:2px 5px}
+.calMonthTable .colDate{width:118px;min-width:108px}
+.calMonthTable .colTime{width:148px;min-width:130px}
+.calMonthTable .colEvents{min-width:290px}
+.calMonthTable .colTags{width:148px;min-width:128px}
+.calMonthTable .colAnc{width:158px;min-width:135px}
+.calMonthTable .colNotes{width:165px;min-width:140px}
+.calDateBlock{display:flex;flex-direction:column;gap:1px;line-height:1.15}
+.calDateMonth{font-size:10.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.4px}
+.calDateWd{font-size:12.5px;font-weight:700;color:#1e293b}
+.calDateNum{font-size:21px;font-weight:900;color:#0f172a;line-height:1.1}
+.calDateWd.sun,.calDateNum.sun,.calDateWdSm.sun,.calDateNumSm.sun{color:#b91c1c}
+.calDateCompact{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;font-size:12px}
+.calDateMonthSm{font-size:10px;font-weight:800;color:#64748b}
+.calDateWdSm{font-size:12px;color:#475569}
+.calDateNumSm{font-size:13.5px;font-weight:800;color:#334155}
+.calTimeMain{font-size:13.5px;font-weight:800;color:#0f172a;line-height:1.3}
+.calTimeOpen{font-size:12px;color:#334155;margin-top:3px}
+.calEvCell{display:flex;flex-direction:column;gap:4px}
+.calTableEvHead{font-size:14.5px;line-height:1.3;color:#0f172a}
+.calEvTitleBig{font-size:15px;font-weight:800;color:#0f172a}
+.calEvSpanLine{font-size:12px;font-weight:700;color:#1e4e79}
+.calTableEvSub{font-size:13px;color:#1e293b;white-space:pre-line;line-height:1.4}
+.calTableEvOrg{font-size:12.5px;font-style:italic;color:#334155}
+.calTableEvPlaceRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
+.calSpacePillBig{font-size:12.5px;font-weight:800;padding:3px 8px;border-radius:6px;display:inline-block}
+.calTableEvBadges{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.calTagCellList{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calSpanTag,.calBackupTag,.calCatTag{font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:#e2e8f0;color:#1e293b}
+.calCatTag{background:#dbeafe;color:#1e3a8a}
+.calHashTag{font-size:11.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#ccfbf1;color:#115e59}
+.calPrivTag{font-size:11.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#fee2e2;color:#991b1b}
+.calWeddingBadge{font-size:11px;font-weight:900;padding:2px 7px;border-radius:6px;background:#cbd5e1;color:#0f172a}
+.calCloseBadge{font-size:11px;font-weight:900;padding:2px 7px;border-radius:6px;background:#dc2626;color:#fff}
+.calDraftBadge{font-size:11px;font-weight:900;padding:3px 7px;border-radius:6px;background:#dc2626;color:#fff;display:inline-block}
+.calTableEmptyAdd{border:none;background:transparent;color:#64748b;font-size:12px;cursor:pointer;padding:2px 0}
+.calTableEmptyAdd:hover{color:#147b73}
+.calAncCell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calTableAnc{font-size:13px;font-weight:800;color:#1e3a8a;line-height:1.35}
+.calNotesCell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.calNoteBody{font-size:12.5px;color:#1e293b;line-height:1.35;white-space:pre-line}
+.calListWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.calListBulkBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;background:#f4f8f6;border:1px solid #d5e5dd;border-radius:12px}
+.calSelectAllLabel{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;color:#1e3a32;cursor:pointer}
+.calListSelCount{font-size:12px;color:#476158}
+.calListBulkActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.calListBulkActions select{height:32px;border-radius:8px;border:1px solid #cdded5;padding:0 8px;font-size:12px;color:#1e3a32;background:#fff}
+.calEmptyList{text-align:center;padding:34px 16px;color:#627b72}
+.calListGrid{display:flex;flex-direction:column;gap:8px}
+.calListCard{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border-radius:12px;border:1px solid #dfe9e4;background:#fbfdfc}
+.calListCard:hover{border-color:#9bcab7;background:#fff}
+.calListCard.selected{border-color:#147b73;background:#f2faf7;box-shadow:0 0 0 1px #147b7326}
+.calListCard.draft{border-color:#f3b4b4;background:#fff6f6;color:#b91c1c}
+.calListCheckCol{display:flex;align-items:center;justify-content:center;padding-top:3px}
+.calListCardBody{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:start;text-align:left;border:none;background:transparent;padding:0;cursor:pointer;width:100%;color:inherit}
+.calListDate{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#2c4a40}
+.calListMain{display:flex;flex-direction:column;gap:5px}
+.calListMain p{margin:0;font-size:12px;color:#5a746a}
+.calModal{width:min(760px,95vw);max-height:90vh;overflow-y:auto}
+.calFormGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.calField{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:800;color:#213d34}
+.calField.full,.full{grid-column:1 / -1}
+.calField input,.calField select,.calField textarea{border:1px solid #cdded5;border-radius:10px;padding:8px 10px;font-size:13px;color:#1a332b;background:#fbfdfc;font-family:inherit}
+.calQuickChips{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+.calQuickChips button{border:1px solid #cfe0d8;background:#f3f9f6;color:#165e4d;border-radius:99px;padding:2px 8px;font-size:10.5px;font-weight:800;cursor:pointer}
+.calModalActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.calModalRightActions{display:flex;gap:8px;margin-left:auto}
+.calImportDropzone{margin:14px 0;padding:14px;border:2px dashed #c8ddd3;border-radius:12px;background:#f8fbf9;display:flex;flex-direction:column;gap:6px;transition:border-color .14s,background .14s}
+.calImportDropzone.dragOver{border-color:#147b73;background:#eaf7f3}
+.calImportPicker{margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.calImportDropHint{font-size:11px;color:#5a746a}
+.calImportPreviewBox{border:1px solid #dce8e2;border-radius:12px;padding:12px;background:#f8fbf9;display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.calImportBadges{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.calImportBadge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;background:#e8f3ee;color:#145646;border:1px solid #c9e2d8}
+.calImportBadge.ai{background:#eef2ff;color:#3730a3;border-color:#c7d2fe}
+.calImportBadge.ocr{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.calImportBadge.p7m{background:#ecfeff;color:#155e75;border-color:#a5f3fc}
+.calTimeMachineLayout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;margin:12px 0;min-height:240px}
+.calTmTimeline{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;padding-right:4px}
+.calTmItem{border:1px solid #d7e6df;background:#f8fbf9;border-radius:10px;padding:9px 10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;color:#1e3a32}
+.calTmItem:hover{border-color:#9bcab7;background:#fff}
+.calTmItem.active{border-color:#147b73;background:#e9f7f2;box-shadow:0 0 0 1px #147b7333}
+.calTmItemTop{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px}
+.calTmItemMeta{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:#547066}
+.calTmExpiryPill{font-size:10px;font-weight:800;padding:2px 6px;border-radius:99px;background:#fef3c7;color:#92400e}
+.calTmDetail{border:1px solid #dce8e2;border-radius:12px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:10px;min-width:0}
+.calTmDetailHead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid #e6efea;padding-bottom:8px}
+.calTmDetailHead strong{display:block;font-size:13.5px;color:#1e3a32}
+.calTmDetailHead small{font-size:11.5px;color:#5a746a}
+.calTmEventList{max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:5px}
+.calTmEventRow{display:grid;grid-template-columns:120px minmax(0,1fr) 150px;gap:8px;align-items:center;font-size:11.5px;padding:6px 8px;border-radius:8px;background:#f8fbf9;border:1px solid #e6efea}
+.calTmEventRow strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calTmEventRow small{color:#547066;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.calOtherHint{font-size:11.5px;color:#4f6960;line-height:1.35}
+.calImportReason{font-size:11.5px;color:#3f5b52;margin:0}
+.calImportWarnings{background:#fffbeb;border:1px solid #f5d08a;border-radius:9px;padding:8px 10px;font-size:11.5px;color:#854d0e;display:flex;flex-direction:column;gap:3px}
+.calImportStats{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:#234237}
+.calImportFilters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 10px;background:#fff;border:1px solid #e1ece6;border-radius:10px;font-size:12px}
+.calImportFilters input[type=text],.calImportFilters input[type=date]{height:30px;border:1px solid #cdded5;border-radius:8px;padding:0 8px;font-size:12px;color:#1a332b;background:#fbfdfc}
+.calImportFilters label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:#27473c}
+.calImportBulkBtns{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.calImportList{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.calImportRow{display:grid;grid-template-columns:22px 136px minmax(0,1fr) 130px 92px auto;gap:8px;font-size:11.5px;padding:6px 8px;background:#fff;border:1px solid #e4eee9;border-radius:8px;align-items:center}
+.calImportRow.cancelled{opacity:.72;background:#fafafa}
+.calImportRowTitle{display:flex;flex-direction:column;gap:2px;min-width:0}
+.calImportRowTitle strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calImportRowMeta{font-size:10.5px;color:#5a746a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calSpacesEditor{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.calSpacesList{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.calSpaceEditRow,.calSpaceAddRow{display:grid;grid-template-columns:42px minmax(0,1fr) 160px auto;gap:8px;align-items:center}
+.calSpaceEditRow input[type=color],.calSpaceAddRow input[type=color]{width:38px;height:34px;border:1px solid #cfe0d8;border-radius:8px;padding:2px;background:#fff}
+.calSpaceEditRow input:not([type=color]),.calSpaceEditRow select,.calSpaceAddRow input:not([type=color]),.calSpaceAddRow select{height:34px;border:1px solid #cfe0d8;border-radius:8px;padding:0 8px;font-size:12.5px}
+.calConflictHeadActions,.calConflictRowBtns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.calSpaceCombo{position:relative;display:flex;flex-direction:column;gap:6px}
+.calSpaceCombo.compact{min-width:190px;max-width:240px}
+.calSpaceComboInputWrap{position:relative;display:flex;align-items:center}
+.calSpaceComboInputWrap input{width:100%;padding-right:28px !important}
+.calSpaceCombo.compact .calSpaceComboInputWrap input{height:34px;border-radius:9px;border:1px solid #d0e0d8;padding:0 26px 0 10px;font-size:12px;color:#1e3a32;background:#fbfdfc}
+.calSpaceComboSwatch{position:absolute;left:9px;width:10px;height:10px;border-radius:50%;border:1px solid #00000022;pointer-events:none}
+.calSpaceComboSwatch+input{padding-left:26px !important}
+.calSpaceComboClear{position:absolute;right:6px;border:none;background:transparent;color:#6c847b;font-size:12px;cursor:pointer;padding:2px 4px;line-height:1}
+.calSpaceComboClear:hover{color:#1e3a32}
+.calSpaceComboMenu{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:40;background:#fff;border:1px solid #c7dad0;border-radius:12px;box-shadow:0 12px 28px #153c331e;max-height:240px;overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:2px}
+.calSpaceComboOpt{display:flex;align-items:center;gap:8px;width:100%;border:none;background:transparent;text-align:left;padding:7px 9px;border-radius:8px;font-size:12.5px;color:#1d3930;cursor:pointer}
+.calSpaceComboOpt:hover,.calSpaceComboOpt.selected{background:#edf7f3;color:#106655;font-weight:700}
+.calSpaceComboOpt.muted{color:#6a8279}
+.calSpaceComboOpt.otherOpt{border-top:1px dashed #d7e5de;margin-top:3px;padding-top:8px;color:#4338ca;font-weight:800}
+.calSpaceComboDot{width:11px;height:11px;border-radius:50%;flex-shrink:0;border:1px solid #00000022}
+.calSpaceComboName{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calSpaceComboDom{font-size:10px;color:#6e867d;flex-shrink:0}
+.calSpaceComboEmpty{padding:8px 10px;font-size:12px;color:#6f867d;font-style:italic}
+.calOtherSpaceBox{background:#f7fbf9;border:1px solid #d4e5dd;border-radius:11px;padding:10px 11px;display:flex;flex-direction:column;gap:8px}
+.calOtherLabel{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:800;color:#213d34}
+.calOtherLabel input{height:36px;border:1px solid #c8dbd2;border-radius:9px;padding:0 10px;font-size:12.5px;background:#fff}
+.calSpaceDupWarn{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#fff2f0;border:1px solid #f0c2bc;color:#9b2c24;border-radius:9px;padding:8px 10px;font-size:12px}
+.calOtherSaveRow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.calOtherSaveRow input[type=color]{width:32px;height:28px;border:1px solid #c8dbd2;border-radius:7px;padding:2px;background:#fff}
+.calExtendedStrip{background:linear-gradient(180deg,#f2f7ff 0%,#ffffff 100%);border:1px solid #c9dcf7;border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.calExtendedStripTitle{font-size:11px;font-weight:900;letter-spacing:.7px;text-transform:uppercase;color:#1e40af}
+.calExtendedStripList{display:flex;flex-direction:column;gap:6px}
+.calExtendedCard{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid #d7e4f8;border-left:4px solid #2563eb;border-radius:10px;padding:8px 11px;cursor:pointer}
+.calExtendedCard:hover{border-color:#93c5fd;background:#f8fbff}
+.calExtendedCard.draft{border-left-color:#dc2626;background:#fff7f7;color:#b91c1c}
+.calExtendedCardTop{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px}
+.calExtendedSched{font-size:11.5px;color:#415b76}
+.calOpenBadge{font-size:9.5px;font-weight:900;padding:2px 6px;border-radius:6px;background:#147b73;color:#fff;display:inline-block}
+.calExtendedToggleBox{background:#f3f7ff;border:1px solid #cdddf6;border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.calExtendedToggleBox small{font-size:11px;color:#4f6985}
+.calScheduleBox{background:#f8fbfa;border:1px solid #d5e5dd;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.calScheduleHead{font-size:12px;color:#1e3a32}
+.calScheduleRow{display:grid;grid-template-columns:150px minmax(0,1fr) 16px minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px;font-weight:700;color:#27443a}
+.calScheduleRow input[type=time]{border:1px solid #cdded5;border-radius:9px;padding:6px 8px;font-size:12.5px;background:#fff}
+.calAncDlBtn{border-color:#bfd0f5 !important;color:#1e3a8a !important;background:#f0f5ff !important}
+.calAncDlBtn:hover:not(:disabled){background:#e2ecff !important}
+.calVisToggle{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.calVisToggle button{border:1px solid #cdded5;background:#fbfdfc;color:#476158;border-radius:10px;padding:8px 10px;font-size:12px;font-weight:800;cursor:pointer}
+.calVisToggle button.active.public{background:#e7f7ef;border-color:#147b73;color:#0e5f4b}
+.calVisToggle button.active.private{background:#f1f5f9;border-color:#475569;color:#1e293b}
+.calVisToggle button:disabled{opacity:.55;cursor:not-allowed}
+.calTagRow{display:flex;flex-wrap:wrap;gap:5px}
+.calTagBtn{border:1px solid #cfe0d8;background:#f7fbf9;color:#335348;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer}
+.calTagBtn.active{background:#147b73;border-color:#147b73;color:#fff}
+.calTagAddRow{display:flex;gap:6px;margin-top:4px}
+.calTagAddRow input{flex:1;height:34px;padding:0 10px;font-size:12px}
+.calAncBox{background:#f0f5ff;border:1px solid #c7d7f8;border-radius:12px;padding:11px 13px;display:flex;flex-direction:column;gap:9px}
+.calAncNotifCheck{margin-top:6px;font-size:11.5px;color:#1e3a8a}
+.calAncTopRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.calAncNotifOk{font-size:10px;font-weight:800;padding:1px 6px;border-radius:99px;background:#dcfce7;color:#166534}
+.calAncNotifWait{font-size:10px;font-weight:800;padding:1px 6px;border-radius:99px;background:#fef3c7;color:#92400e}
+.calIncompleteBadge{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#ffedd5;color:#9a3412;border:1px solid #fdba74;display:inline-block}
+.calReqInfoBanner{background:#f0f7ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.4}
+.calReqInfoBanner.draft{background:#fffbeb;border-color:#fde68a;color:#92400e}
+.calOrganizerRow{display:flex;flex-direction:column;gap:7px}
+.calAlertsWrap{background:#fff;border:1px solid #d5e4dd;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:10px;box-shadow:0 3px 12px #153c3309}
+.calAlertsRow{display:flex;flex-wrap:wrap;gap:8px}
+.calAlertPill{display:inline-flex;align-items:center;gap:8px;border-radius:10px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;border:1px solid transparent;transition:transform .1s,box-shadow .1s}
+.calAlertPill:hover{transform:translateY(-1px);box-shadow:0 3px 8px #0f172a12}
+.calAlertPill.draft{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+.calAlertPill.draft.open{background:#fee2e2;border-color:#f87171}
+.calAlertPill.anc{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+.calAlertPill.anc.open{background:#dbeafe;border-color:#60a5fa}
+.calAlertPill.incomplete{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.calAlertPill.incomplete.open{background:#ffedd5;border-color:#fb923c}
+.calAlertDrawer{border-top:1px solid #e6efea;padding-top:9px;display:flex;flex-direction:column;gap:7px}
+.calAlertDrawerTitle{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.4px;color:#334155}
+.calAlertList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto}
+.calAlertList li{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f8fbfa;border:1px solid #e2ece7;border-radius:10px;padding:7px 10px;font-size:12.5px}
+.calAlertItemMain{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.calAlertDate{font-weight:800;color:#1e3a8a;background:#e0e7ff;padding:2px 6px;border-radius:6px;font-size:11.5px}
+.calAlertSub{color:#475569;font-size:12px}
+.calAlertNote{color:#991b1b;font-size:12px;font-style:italic}
+.calAlertAncNote{color:#1e3a8a;font-size:12px;font-weight:700}
+.calAlertMissing{color:#9a3412;font-size:12px;font-weight:700}
+.opModalBackdrop{z-index:120}
+.opModalCard{width:min(540px,94vw)}
+.opLocalNotice{background:#eef8f4;border:1px solid #c3e2d5;color:#145848;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.45;margin-top:12px}
+.opSettingsRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.opProfileBadge{display:inline-flex;align-items:center;gap:6px;background:#ebf7f0;border:1px solid #c7e3d4;color:#146854;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700}
+.calListAuthorFilterBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:#f8fbf9;border:1px solid #dce8e2;border-radius:12px}
+.calListAuthorFilterBar select{height:32px;border-radius:8px;border:1px solid #cdded5;padding:0 8px;font-size:12px;color:#1e3a32;background:#fff}
+.calAuthorQuickPills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.calListAuditMeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#4a665d;margin-top:3px}
+.calListAuditMeta strong{color:#1c3d33}
+.calEventAuditBox{background:#f5f9f7;border:1px solid #d5e4dd;border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:12px;color:#355349}
+.calEventAuditRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.calEventAuditRow strong{color:#14382d}
+.safetyModalBackdrop{z-index:135}
+.safetyBlockedBackdrop{z-index:150}
+.safetyModalCard{width:min(620px,95vw)}
+.safetyBlockedCard{border:2px solid #dc2626}
+.safetyWarnBox{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-top:12px}
+.safetyProgressBox{margin-top:12px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:#334155}
+.safetyPathsForm{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.safetyPathItem{border:1px solid #dce7e1;background:#f8fbf9;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.safetyPathHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:#15362c}
+.safetyOptionalTag{font-size:10.5px;font-weight:800;text-transform:uppercase;background:#e2e8f0;color:#475569;padding:2px 7px;border-radius:99px}
+.safetyPathReason{font-size:12px;color:#9a3412;line-height:1.4}
+.safetyPathInputRow{display:flex;gap:8px;align-items:center}
+.safetyPathInputRow input{flex:1;height:36px;border-radius:9px;border:1px solid #cbd9d2;padding:0 10px;font-size:12.5px;background:#fff}
+.safetyDisableOpt{margin:2px 0 0;font-size:12px}
+.safetyResidueList{list-style:none;margin:14px 0 0;padding:0;max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.safetyResidueItem{border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:4px}
+.safetyResidueMain{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#0f172a}
+.safetyResidueLoc{font-size:11px;font-weight:700;background:#e0f2fe;color:#075985;padding:2px 8px;border-radius:99px}
+.safetyResidueReason{font-size:11.5px;color:#475569;line-height:1.35}
+.calEventAuditRow small{font-size:11px;color:#5c766d}
+@media(max-width:960px){.calSetupHints{grid-template-columns:1fr}.calFormGrid{grid-template-columns:1fr}.calScheduleRow{grid-template-columns:110px minmax(0,1fr) 14px minmax(0,1fr)}.opSettingsRow{grid-template-columns:1fr}}
 .qrPreviewEmpty span{font-size:12px;line-height:1.55}
 .qrEncodedUrl{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#5c756c;background:#f4f8f6;border:1px solid #e1ebe6;border-radius:10px;padding:8px 11px;overflow:hidden}
 .qrEncodedUrl span{flex-shrink:0;font-weight:800}

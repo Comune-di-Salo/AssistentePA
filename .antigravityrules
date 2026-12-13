@@ -1,0 +1,15 @@
+# Regole Operative Permanenti — Assistente PA
+
+- **REGOLA 0 (STOP SU AMBIGUITÀ)**: Se incontri requisiti ambigui, scelte architetturali dubbie o conflitti nel codice, fermati immediatamente e chiedi conferma all'utente prima di intervenire.
+
+- **REGOLA 1 (MAPPA PROGETTO)**: Prima di cercare file nel repository, leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini un file, aggiorna `PROJECT_MAP.md` mantenendolo sotto le 70 righe prima di chiudere il turno.
+
+- **REGOLA 2 (SKILL DI DOMINIO)**: Se modifichi moduli PDF/OCR leggi prima `docs/skills/pdf_engine.md`; se modifichi il Calendario leggi prima `docs/skills/calendar_sync.md`; se aggiungi chiamate AI leggi prima `docs/skills/ai_orchestrator.md`.
+
+- **REGOLA 3 (LETTURA MIRATA E DIFF)**: Non leggere interi file sopra le 300 righe se serve una sola funzione; usa sempre patch/edit parziali invece di riscrivere file interi.
+
+- **REGOLA 4 (ARCHITETTURA PULITA)**: Mantieni separati lo strato deterministico puro (`core/` o servizi dedicati), l'adapter AI centralizzato e i componenti UI.
+
+- **REGOLA 5 (VERIFICA SILENZIOSA)**: Prima di chiudere un task, esegui `scripts/health_check` (o check statico rapido) senza avviare server né stampare log verbosi.
+
+- **REGOLA 6 (RILASCI E COMPATIBILITÀ)**: Prima di qualsiasi commit, rilascio o modifica agli schemi dati/cartelle condivise, leggi `docs/skills/release_protocol.md` e applica i controlli di versione, migrazione e sicurezza su SharePoint (`dev` / `origin/dev` corrisponde al canale `beta` su GitHub; non esiste un ramo `beta` separato e `main` non va toccato senza conferma).

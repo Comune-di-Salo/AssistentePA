@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('pdfSuiteDesktop', {
   installUpdate: () => ipcRenderer.invoke('pdfsuite:install-update'),
   uninstallApp: () => ipcRenderer.invoke('pdfsuite:uninstall-app'),
   openExternal: (url) => ipcRenderer.invoke('pdfsuite:open-external', url),
+  selectFolder: (defaultPath) => ipcRenderer.invoke('pdfsuite:select-folder', defaultPath),
+  openFolder: (targetPath) => ipcRenderer.invoke('pdfsuite:open-folder', targetPath),
+  saveFile: (options) => ipcRenderer.invoke('pdfsuite:save-file', options),
   onUpdateState: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);

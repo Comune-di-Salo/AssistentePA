@@ -110,6 +110,7 @@ jobs:
         run: |
           $required = @(
             'server.py',
+            'version.json',
             'requirements.txt',
             'installer.iss',
             'modern-react/package.json',
@@ -131,10 +132,13 @@ jobs:
             'engine/pii_ocr.py',
             'engine/pii_engine.py',
             'engine/qr_tools.py',
+            'engine/calendar_tools.py',
+            'engine/startup_safety.py',
             'engine/assets/comune_salo_logo.png',
             'engine/docmd/__init__.py',
             'modern-react/src/PDFTools.tsx',
             'modern-react/src/QRCodeTool.tsx',
+            'modern-react/src/CalendarTool.tsx',
             'modern-react/src/TrasparenzaWorkspace.tsx',
             'modern-react/src/AffidamentiWorkspace.tsx',
             'modern-react/src/MarkdownView.tsx',
@@ -150,6 +154,7 @@ jobs:
             'tests/test_api_tools.py',
             'tests/test_pii_and_trasparenza.py',
             'tests/test_qr_tools.py',
+            'tests/test_calendar_tools.py',
             'tests/fixtures/ESEMPIO_15_PAGINE_SENZA_DATI.pdf'
           )
           foreach ($file in $required) {
@@ -262,6 +267,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Test Trasparenza PA e Rizzo PII falliti' }
           python tests/test_qr_tools.py
           if ($LASTEXITCODE -ne 0) { throw 'Test QR Code Generator falliti' }
+          python tests/test_calendar_tools.py
+          if ($LASTEXITCODE -ne 0) { throw 'Test Calendario condiviso falliti' }
 
       - name: 11 - Genera e verifica il backend Python EXE
         if: steps.version.outputs.should_release == 'true'
@@ -282,6 +289,20 @@ jobs:
             '--hidden-import', 'pii_ocr',
             '--hidden-import', 'pii_engine',
             '--hidden-import', 'qr_tools',
+            '--hidden-import', 'calendar_tools',
+            '--hidden-import', 'calendar_importers',
+            '--hidden-import', 'calendar_exporters',
+            '--hidden-import', 'calendar_space_reports',
+            '--hidden-import', 'ocr_tools',
+            '--hidden-import', 'pdf_editor',
+            '--hidden-import', 'pdf_acroform',
+            '--hidden-import', 'pdf_pagopa',
+            '--hidden-import', 'core',
+            '--hidden-import', 'core.schemas',
+            '--hidden-import', 'core.p7m',
+            '--hidden-import', 'core.ai_adapter',
+            '--hidden-import', 'startup_safety',
+            '--hidden-import', 'openpyxl',
             '--hidden-import', 'qrcode',
             '--hidden-import', 'PIL',
             '--hidden-import', 'PIL.Image',
@@ -291,6 +312,7 @@ jobs:
             '--hidden-import', 'docmd.layout',
             '--hidden-import', 'docmd.text',
             '--hidden-import', 'docmd.table',
+            '--hidden-import', 'docmd.formula',
             '--hidden-import', 'docmd.reading_order',
             '--hidden-import', 'docmd.common',
             '--hidden-import', 'pyclipper',
@@ -300,6 +322,7 @@ jobs:
             '--collect-all', 'tokenizers',
             '--add-data', 'engine;engine',
             '--add-data', 'web;web',
+            '--add-data', 'version.json;.',
             'server.py'
           )
           & python -m PyInstaller @arguments
@@ -432,15 +455,15 @@ jobs:
           ($notesLines -join "`n") | Set-Content -Path $notesFile -Encoding UTF8
 
           if ("${{ steps.version.outputs.release_exists }}" -eq "true") {
-            gh release upload $tag $setupFile --clobber
+            gh release upload $tag $setupFile version.json --clobber
             gh release edit $tag --notes-file $notesFile
           } elseif ($channel -eq "beta") {
-            gh release create $tag $setupFile `
+            gh release create $tag $setupFile version.json `
               --title "Assistente PA Beta v$ver" `
               --prerelease `
               --notes-file $notesFile
           } else {
-            gh release create $tag $setupFile `
+            gh release create $tag $setupFile version.json `
               --title "Assistente PA v$ver" `
               --notes-file $notesFile
           }

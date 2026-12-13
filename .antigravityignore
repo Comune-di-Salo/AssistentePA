@@ -1,0 +1,35 @@
+# Dipendenze e ambienti locali
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Build, pacchetti ed eseguibili
+dist/
+build/
+release/
+releases/
+web/
+*.exe
+*.zip
+
+# Git e segreti locali
+.git/
+.env
+.env.*
+
+# Modelli, binari, documenti, log e backup
+*.onnx
+*.onnx_data
+*.pdf
+*.docx
+*.xlsx
+*.p7m
+*.log
+*.bak
+
+# Dati locali e backup JSON del calendario
+_dati_calendario/
+_backup_eventi/

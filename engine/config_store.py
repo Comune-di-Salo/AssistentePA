@@ -70,6 +70,81 @@ PROVIDER_CATALOG: dict[str, dict] = {
 
 DEFAULT_PA_EXCLUDED_TAGS = ["AMOUNT", "DATE", "TIME", "DOCID", "ORG"]
 
+DEFAULT_DASHBOARD_SECTIONS: tuple[str, ...] = (
+    "calendario",
+    "trasparenza",
+    "affidamenti5k",
+    "spazi",
+    "palestre",
+    "manifestazioni",
+)
+VALID_DASHBOARD_SIZES: tuple[str, ...] = ("compact", "normal", "wide")
+_OPERATOR_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+
+
+def is_valid_operator_email(email: str) -> bool:
+    """Verifica minima di validità del formato email dell'operatore."""
+    return bool(_OPERATOR_EMAIL_RE.fullmatch(str(email or "").strip()))
+
+
+def normalize_operator_profile(raw: dict | None) -> dict:
+    """Normalizza i dati locali dell'operatore (Nome, Cognome, Email) senza credenziali."""
+    src = raw if isinstance(raw, dict) else {}
+    first_name = re.sub(r"\s+", " ", str(src.get("first_name") or src.get("firstName") or "")).strip()[:80]
+    last_name = re.sub(r"\s+", " ", str(src.get("last_name") or src.get("lastName") or "")).strip()[:80]
+    email = str(src.get("email") or "").strip().lower()[:160]
+    full_name = f"{first_name} {last_name}".strip()
+    configured = bool(first_name and last_name and is_valid_operator_email(email))
+    return {
+        "first_name": first_name,
+        "last_name": last_name,
+        "email": email,
+        "full_name": full_name,
+        "configured": configured,
+    }
+
+
+def normalize_dashboard_prefs(raw: dict | None) -> dict:
+    """Normalizza ordine, visibilità e dimensioni delle sezioni della Dashboard Home."""
+    src = raw if isinstance(raw, dict) else {}
+    valid_set = set(DEFAULT_DASHBOARD_SECTIONS)
+
+    order: list[str] = []
+    seen_order: set[str] = set()
+    raw_order = src.get("order")
+    if isinstance(raw_order, (list, tuple)):
+        for item in raw_order:
+            sec_id = str(item or "").strip()
+            if sec_id in valid_set and sec_id not in seen_order:
+                seen_order.add(sec_id)
+                order.append(sec_id)
+    for sec_id in DEFAULT_DASHBOARD_SECTIONS:
+        if sec_id not in seen_order:
+            seen_order.add(sec_id)
+            order.append(sec_id)
+
+    hidden: list[str] = []
+    seen_hidden: set[str] = set()
+    raw_hidden = src.get("hidden")
+    if isinstance(raw_hidden, (list, tuple)):
+        for item in raw_hidden:
+            sec_id = str(item or "").strip()
+            if sec_id in valid_set and sec_id not in seen_hidden:
+                seen_hidden.add(sec_id)
+                hidden.append(sec_id)
+
+    raw_sizes = src.get("sizes") if isinstance(src.get("sizes"), dict) else {}
+    sizes: dict[str, str] = {}
+    for sec_id in DEFAULT_DASHBOARD_SECTIONS:
+        val = str(raw_sizes.get(sec_id) or "normal").strip().lower()
+        sizes[sec_id] = val if val in VALID_DASHBOARD_SIZES else "normal"
+
+    return {
+        "order": order,
+        "hidden": hidden,
+        "sizes": sizes,
+    }
+
 _LOCK = Lock()
 _MIGRATED_DIRS: set[str] = set()
 
@@ -305,6 +380,20 @@ def _default_config() -> dict:
         "ocr_preset": "balanced",
         "ocr_redact_seals": False,
         "pii_excluded_tags": [],
+        "calendar_root_dir": "",
+        "calendar_file_prefix": "Calendario_Eventi",
+        "calendar_auto_export": True,
+        "calendar_doc_title": "CALENDARIO EVENTI",
+        "calendar_doc_subtitle": "",
+        "calendar_doc_banner": "BOZZA INTERNA UFFICIO – non divulgare",
+        "calendar_entity_name": "Città di Salò",
+        "calendar_space_reports_dir": "",
+        "calendar_centro_sociale_secondary_dir": "",
+        "dashboard_layout": normalize_dashboard_prefs(None),
+        "operator_profile": {"first_name": "", "last_name": "", "email": ""},
+        "migrated_to_version": "",
+        "migrated_roots": {},
+        "ignored_legacy_residues": [],
     }
 
 
@@ -357,6 +446,34 @@ def _normalize_loaded_config(raw_cfg: dict) -> dict:
 
     cfg["ai_models"] = cleaned_models
     cfg["gemini_models"] = list(cleaned_models)
+    cfg["dashboard_layout"] = normalize_dashboard_prefs(cfg.get("dashboard_layout"))
+    op_norm = normalize_operator_profile(cfg.get("operator_profile"))
+    cfg["operator_profile"] = {
+        "first_name": op_norm["first_name"],
+        "last_name": op_norm["last_name"],
+        "email": op_norm["email"],
+    }
+    cfg["migrated_to_version"] = str(cfg.get("migrated_to_version") or "").strip()[:40]
+    raw_roots = cfg.get("migrated_roots")
+    cleaned_roots: dict[str, str] = {}
+    if isinstance(raw_roots, dict):
+        for rk, rv in raw_roots.items():
+            k_str = str(rk or "").strip()
+            v_str = str(rv or "").strip()[:40]
+            if k_str and v_str:
+                cleaned_roots[k_str] = v_str
+    cfg["migrated_roots"] = cleaned_roots
+
+    raw_ignored = cfg.get("ignored_legacy_residues")
+    cleaned_ignored: list[str] = []
+    seen_ignored: set[str] = set()
+    if isinstance(raw_ignored, (list, tuple)):
+        for item in raw_ignored:
+            val = str(item or "").strip()
+            if val and val not in seen_ignored:
+                seen_ignored.add(val)
+                cleaned_ignored.append(val)
+    cfg["ignored_legacy_residues"] = cleaned_ignored
     return cfg
 
 
@@ -516,6 +633,58 @@ def save_config(patch: dict) -> dict:
         if "pii_excluded_tags" in patch and isinstance(patch["pii_excluded_tags"], list):
             cfg["pii_excluded_tags"] = [str(t).strip().upper() for t in patch["pii_excluded_tags"] if str(t).strip()]
 
+        # 6. Impostazioni Calendario condiviso (cartella locale SharePoint/OneDrive)
+        if "calendar_root_dir" in patch:
+            cfg["calendar_root_dir"] = str(patch["calendar_root_dir"] or "").strip()
+        if "calendar_file_prefix" in patch:
+            raw_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(patch["calendar_file_prefix"] or "").strip()).strip(" .")
+            cfg["calendar_file_prefix"] = raw_prefix[:80] or "Calendario_Eventi"
+        if "calendar_auto_export" in patch:
+            cfg["calendar_auto_export"] = bool(patch["calendar_auto_export"])
+        if "calendar_doc_title" in patch:
+            cfg["calendar_doc_title"] = str(patch["calendar_doc_title"] or "").strip()[:120] or "CALENDARIO EVENTI"
+        if "calendar_doc_subtitle" in patch:
+            cfg["calendar_doc_subtitle"] = str(patch["calendar_doc_subtitle"] or "").strip()[:80]
+        if "calendar_doc_banner" in patch:
+            cfg["calendar_doc_banner"] = str(patch["calendar_doc_banner"] or "").strip()[:160]
+        if "calendar_entity_name" in patch:
+            cfg["calendar_entity_name"] = str(patch["calendar_entity_name"] or "").strip()[:120] or "Città di Salò"
+        if "calendar_space_reports_dir" in patch:
+            cfg["calendar_space_reports_dir"] = str(patch["calendar_space_reports_dir"] or "").strip()
+        if "calendar_centro_sociale_secondary_dir" in patch:
+            cfg["calendar_centro_sociale_secondary_dir"] = str(patch["calendar_centro_sociale_secondary_dir"] or "").strip()
+
+        if "dashboard_layout" in patch:
+            cfg["dashboard_layout"] = normalize_dashboard_prefs(patch.get("dashboard_layout"))
+
+        if "operator_profile" in patch:
+            op_norm = normalize_operator_profile(patch.get("operator_profile"))
+            cfg["operator_profile"] = {
+                "first_name": op_norm["first_name"],
+                "last_name": op_norm["last_name"],
+                "email": op_norm["email"],
+            }
+
+        if "migrated_to_version" in patch:
+            cfg["migrated_to_version"] = str(patch.get("migrated_to_version") or "").strip()[:40]
+        if "migrated_roots" in patch and isinstance(patch.get("migrated_roots"), dict):
+            cleaned_roots: dict[str, str] = {}
+            for rk, rv in patch["migrated_roots"].items():
+                k_str = str(rk or "").strip()
+                v_str = str(rv or "").strip()[:40]
+                if k_str and v_str:
+                    cleaned_roots[k_str] = v_str
+            cfg["migrated_roots"] = cleaned_roots
+        if "ignored_legacy_residues" in patch and isinstance(patch.get("ignored_legacy_residues"), (list, tuple)):
+            cleaned_ignored: list[str] = []
+            seen_ignored: set[str] = set()
+            for item in patch["ignored_legacy_residues"]:
+                val = str(item or "").strip()
+                if val and val not in seen_ignored:
+                    seen_ignored.add(val)
+                    cleaned_ignored.append(val)
+            cfg["ignored_legacy_residues"] = cleaned_ignored
+
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         return cfg
@@ -603,4 +772,45 @@ def get_public_config() -> dict:
         "ocrPreset": cfg.get("ocr_preset", "balanced"),
         "ocrRedactSeals": bool(cfg.get("ocr_redact_seals", False)),
         "piiExcludedTags": cfg.get("pii_excluded_tags") or [],
+        "operatorProfile": normalize_operator_profile(cfg.get("operator_profile")),
+        "migratedToVersion": str(cfg.get("migrated_to_version") or ""),
     }
+
+
+def get_operator_profile() -> dict:
+    """Restituisce il profilo operatore locale configurato su questo PC."""
+    cfg = load_config()
+    return normalize_operator_profile(cfg.get("operator_profile"))
+
+
+def save_operator_profile(raw: dict | None, *, validate: bool = True) -> dict:
+    """Valida e salva il profilo operatore locale in `config.json` sul singolo PC."""
+    norm = normalize_operator_profile(raw)
+    if validate:
+        if not norm["first_name"]:
+            raise ValueError("Inserisci il nome dell'operatore.")
+        if not norm["last_name"]:
+            raise ValueError("Inserisci il cognome dell'operatore.")
+        if not is_valid_operator_email(norm["email"]):
+            raise ValueError("Inserisci un indirizzo email valido (es. nome.cognome@comune.salo.bs.it).")
+    save_config({
+        "operator_profile": {
+            "first_name": norm["first_name"],
+            "last_name": norm["last_name"],
+            "email": norm["email"],
+        }
+    })
+    return norm
+
+
+def get_dashboard_prefs() -> dict:
+    """Restituisce le preferenze normalizzate della Dashboard Home."""
+    cfg = load_config()
+    return normalize_dashboard_prefs(cfg.get("dashboard_layout"))
+
+
+def save_dashboard_prefs(raw: dict | None) -> dict:
+    """Salva e restituisce le preferenze normalizzate della Dashboard Home."""
+    normalized = normalize_dashboard_prefs(raw)
+    save_config({"dashboard_layout": normalized})
+    return normalized

@@ -11,7 +11,17 @@ import pymupdf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "engine"))
-from document_tools import convert_pdfa, redact_pdf
+import io
+import zipfile
+from document_tools import (
+    _validate_pdfa_verapdf,
+    convert_docx_to_pdf_bytes,
+    convert_pdfa,
+    is_docx_bytes,
+    is_docx_filename,
+    redact_pdf,
+)
+from core.p7m import build_test_p7m
 
 
 class DocumentToolsTests(unittest.TestCase):
@@ -131,6 +141,100 @@ class DocumentToolsTests(unittest.TestCase):
         self.assertTrue(report["preflight"])
         with pymupdf.open(stream=redacted_pdfa, filetype="pdf") as converted:
             self.assertNotIn("INFORMAZIONE_RISERVATA", converted[0].get_text())
+
+    def test_verapdf_validation_compliant_noncompliant_and_missing_fallback(self):
+        pdf_out = Path(self.work.name) / "out_pdfa.pdf"
+        pdf_out.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+        with mock.patch("document_tools._verapdf_binary", return_value=None):
+            self.assertIsNone(_validate_pdfa_verapdf(pdf_out))
+
+        ok_xml = '<report><jobs><job><validationReport profileName="PDF/A-2B" isCompliant="true"/></job></jobs></report>'
+        with (
+            mock.patch("document_tools._verapdf_binary", return_value="verapdf.bat"),
+            mock.patch("document_tools.subprocess.run", return_value=mock.Mock(returncode=0, stdout=ok_xml, stderr="")),
+        ):
+            res = _validate_pdfa_verapdf(pdf_out)
+            self.assertEqual(res["validated"], True)
+            self.assertEqual(res["validator"], "verapdf")
+
+        fail_xml = (
+            '<report><jobs><job><validationReport profileName="PDF/A-2B" isCompliant="false">'
+            '<details><rule status="failed"><description>Font non incorporato</description></rule></details>'
+            '</validationReport></jobs></report>'
+        )
+        with (
+            mock.patch("document_tools._verapdf_binary", return_value="verapdf.bat"),
+            mock.patch("document_tools.subprocess.run", return_value=mock.Mock(returncode=1, stdout=fail_xml, stderr="")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Font non incorporato"):
+                _validate_pdfa_verapdf(pdf_out)
+
+    def test_docx_to_pdf_word_com_fallback_libreoffice_and_errors(self):
+        self.assertTrue(is_docx_filename("Atto.docx"))
+        self.assertTrue(is_docx_filename("Atto.docx.p7m"))
+        self.assertFalse(is_docx_filename("Atto.pdf"))
+
+        with self.assertRaisesRegex(ValueError, "Word"):
+            convert_docx_to_pdf_bytes(b"non-un-docx", "finto.docx")
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("[Content_Types].xml", "<Types/>")
+            zf.writestr("word/document.xml", "<w:document/>")
+        docx_bytes = buf.getvalue()
+        self.assertTrue(is_docx_bytes(docx_bytes))
+
+        def fake_writer(_in_path, out_path):
+            Path(out_path).write_bytes(b"%PDF-1.4\n%%EOF\n")
+            return True
+
+        with (
+            mock.patch("document_tools._convert_docx_word_win32com", return_value=False),
+            mock.patch("document_tools._convert_docx_word_powershell", side_effect=fake_writer),
+        ):
+            pdf_bytes, engine = convert_docx_to_pdf_bytes(docx_bytes, "Relazione.docx")
+            self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4"))
+            self.assertEqual(engine, "word_com")
+
+        with (
+            mock.patch("document_tools._convert_docx_word_win32com", return_value=False),
+            mock.patch("document_tools._convert_docx_word_powershell", return_value=False),
+            mock.patch("document_tools._convert_docx_libreoffice", side_effect=fake_writer),
+        ):
+            pdf_bytes, engine = convert_docx_to_pdf_bytes(docx_bytes, "Relazione.docx")
+            self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4"))
+            self.assertEqual(engine, "libreoffice")
+
+        with (
+            mock.patch("document_tools._convert_docx_word_win32com", return_value=False),
+            mock.patch("document_tools._convert_docx_word_powershell", return_value=False),
+            mock.patch("document_tools._convert_docx_libreoffice", return_value=False),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Word e LibreOffice"):
+                convert_docx_to_pdf_bytes(docx_bytes, "Relazione.docx")
+
+    def test_convert_pdfa_unwraps_p7m_and_applies_verapdf_status(self):
+        p7m_path = Path(self.work.name) / "atto_firmato.pdf.p7m"
+        p7m_path.write_bytes(build_test_p7m(self.file.read_bytes()))
+        fake_icc = Path(self.work.name) / "fake_srgb.icc"
+        fake_icc.write_bytes(b"ICC")
+
+        def fake_gs_run(_cmd, cwd=None, **_kwargs):
+            (Path(cwd) / "archivio_pdfa2b.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with (
+            mock.patch("document_tools._gs_binary", return_value="gswin64c.exe"),
+            mock.patch("document_tools._icc_profile", return_value=fake_icc),
+            mock.patch("document_tools.subprocess.run", side_effect=fake_gs_run),
+            mock.patch("document_tools._preflight_pdfa", return_value={"format": "PDF/A-2b", "pages": 1, "preflight": True, "validated": False, "validator": "preflight"}),
+            mock.patch("document_tools._validate_pdfa_verapdf", return_value={"validated": True, "validator": "verapdf", "details": "OK"}),
+        ):
+            out_bytes, report = convert_pdfa(p7m_path)
+            self.assertTrue(out_bytes.startswith(b"%PDF-1.4"))
+            self.assertTrue(report["validated"])
+            self.assertEqual(report["validator"], "verapdf")
 
 
 if __name__ == "__main__":
