@@ -9,24 +9,15 @@ import {TrasparenzaWorkspace} from "./TrasparenzaWorkspace";
 import {AffidamentiWorkspace} from "./AffidamentiWorkspace";
 import {QRCodeTool} from "./QRCodeTool";
 import {CalendarTool} from "./CalendarTool";
-import type {AiConfig, DownloadProgress, OfficeRole, PiiStatus, PiiSuggestResponse, TrasparenzaSession, UploadMeta} from "./types";
+import {OcrTool} from "./OcrTool";
+import {EditPdfTool} from "./EditPdfTool";
+import {DashboardHome} from "./DashboardHome";
+import {OperatorProfileModal, isValidOperatorEmail} from "./OperatorProfileModal";
+import {LegacyResiduesModal, MissingPathsModal, VersionBlockedModal} from "./StartupSafetyModals";
+import type {AiConfig, DownloadProgress, OfficeRole, OperatorProfile, PiiStatus, PiiSuggestResponse, StartupSafetyReport, TrasparenzaSession, UploadMeta, VersionPolicyStatus} from "./types";
 import pkg from "../package.json";
 
-type Group = {
-  id: string;
-  label: string;
-  name: string;
-  start: number | string;
-  end: number | string;
-  review: boolean;
-  note: string;
-  recognized: boolean;
-  first: string;
-  last: string;
-  cf: string;
-};
-type Mode = "moduli" | "pagopa" | "manuale";
-type Screen = "home" | "role-trasparenza" | "role-area" | "upload" | "review" | "settings" | "help" | "tools" | "qr" | "calendar";
+type Screen = "home" | "role-trasparenza" | "role-area" | "edit-pdf" | "settings" | "help" | "tools" | "qr" | "calendar" | "ocr";
 
 const ROLE_LABELS: Record<OfficeRole, string> = {
   trasparenza: "Trasparenza",
@@ -72,6 +63,7 @@ const glyphs: Record<string, string> = {
   qrcode: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M6 6h1v1H6z M17 6h1v1h-1z M6 17h1v1H6z M14 14h3v3h-3z M18 18h3v3h-3z M14 20h2 M20 14h1v2",
   handshake: "M2 8.5c2.2.8 5 .9 8 .5 M2 14.5l2.5.4 M22 8.5c-2.2.8-3.6.7-5 0-2-1.2-4.2-.8-6.2.8L7.5 11.8c-.7.7-.4 1.9.6 2 1 .1 2.2-.6 3.4-1.6l4 3.5c.8.7-.2 2-1.2 1.3l-1-.8c.7.9-.3 2.2-1.3 1.4l-.8-.7c.7.9-.3 2.2-1.4 1.3 M22 14.5l-4.5.7 M6.5 14.5l4.2 4",
   external: "M14 4h6v6 M10 14L20 4 M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5",
+  ocr: "M4 7V5a1 1 0 0 1 1-1h2 M17 4h2a1 1 0 0 1 1 1v2 M20 17v2a1 1 0 0 1-1 1h-2 M7 20H5a1 1 0 0 1-1-1v-2 M7 12h10 M7 9h6 M7 15h8",
 };
 function Icon({name, size = 18}: {name: string; size?: number}) {
   return (
@@ -81,45 +73,6 @@ function Icon({name, size = 18}: {name: string; size?: number}) {
   );
 }
 
-const normalize = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
-function cfPart(s: string, first: boolean): string {
-  const all = normalize(s), c = all.replace(/[AEIOU]/g, ""), v = all.replace(/[^AEIOU]/g, "");
-  return ((first && c.length >= 4 ? c[0] + c[2] + c[3] : c) + v + "XXX").slice(0, 3);
-}
-function identity(g: Group): "missing" | "format" | "mismatch" | "match" {
-  if (!g.first.trim() || !g.last.trim() || !g.cf.trim()) return "missing";
-  const cf = g.cf.toUpperCase().replace(/\s/g, "");
-  if (!/^[A-Z0-9]{16}$/.test(cf)) return "format";
-  return cf.slice(0, 6) === cfPart(g.last, false) + cfPart(g.first, true) ? "match" : "mismatch";
-}
-function sanitizeName(x: string): string {
-  return String(x || "").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim().slice(0, 120);
-}
-function validate(groups: Group[], total: number) {
-  const owns = Array.from({length: total}, () => [] as Group[]);
-  let malformed = groups.length === 0;
-  const used = new Set<string>();
-  let dupNames = false;
-  groups.forEach(g => {
-    const a = Number(g.start), b = Number(g.end);
-    const stem = sanitizeName(g.name).toLocaleLowerCase("it");
-    if (!stem || !Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > total || a > b) malformed = true;
-    if (used.has(stem)) dupNames = true;
-    used.add(stem);
-    if (Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b <= total && a <= b) {
-      for (let i = a; i <= b; i++) owns[i - 1].push(g);
-    }
-  });
-  const gaps = owns.flatMap((a, i) => a.length === 0 ? [i + 1] : []);
-  const overlaps = owns.flatMap((a, i) => a.length > 1 ? [i + 1] : []);
-  return {owns, gaps, overlaps, malformed, dupNames, valid: !malformed && !dupNames && !gaps.length && !overlaps.length};
-}
-function contiguousFirstGap(gaps: number[]) {
-  if (!gaps.length) return null;
-  let end = gaps[0];
-  while (gaps.includes(end + 1)) end++;
-  return {start: gaps[0], end};
-}
 async function jsonFetch(url: string, options?: RequestInit) {
   const r = await fetch(url, options);
   const body = await r.json().catch(() => ({error: "Risposta non valida"}));
@@ -161,6 +114,9 @@ const defaultUpdateState = {
   currentVersion: FALLBACK_VERSION,
   channel: FALLBACK_CHANNEL,
   remoteVersion: null as string | null,
+  minRequiredVersion: null as string | null,
+  minRequiredReason: "",
+  updateRequired: false,
   releaseUrl: DEFAULT_RELEASES_URL,
   notes: "",
   progress: null as number | null,
@@ -181,30 +137,15 @@ const emptyTrasparenzaSession: TrasparenzaSession = {
 const seedState = {
   activeRole: null as OfficeRole | null,
   screen: "home" as Screen,
-  mode: "moduli" as Mode,
   tool: "redact" as PDFTool,
   toolInstanceKey: 0,
   redactHandoffFile: null as UploadMeta | null,
   redactHandoffPii: null as PiiSuggestResponse | null,
   trasparenzaSession: emptyTrasparenzaSession,
-  search: "",
-  filename: "",
-  fileMeta: null as any,
-  groups: [] as Group[],
-  original: [] as Group[],
-  history: [] as Group[][],
-  selected: "",
-  page: 1,
   version: 0,
   busy: false,
   error: "",
   notice: "",
-  identityOpen: "",
-  newName: "Nuovo_documento",
-  showAdd: false,
-  full: false,
-  exportOpen: false,
-  csv: true,
   appInfo: defaultDesktopInfo,
   updateState: defaultUpdateState,
   updateDismissed: false,
@@ -213,11 +154,17 @@ const seedState = {
   uninstallingModel: null as "ner" | "ocr" | null,
   settingsApiKey: "",
   settingsModels: "",
+  operatorProfile: null as OperatorProfile | null,
+  opFirstName: "",
+  opLastName: "",
+  opEmail: "",
+  opSaving: false,
+  opError: "",
+  startupSafety: null as StartupSafetyReport | null,
   isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
 };
 
 export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
-  fileInput: any;
   unsubscribeUpdates: any;
   piiPollTimer: number | null;
   networkPollTimer: number | null;
@@ -227,7 +174,6 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       ...seedState,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
     };
-    this.fileInput = {current: null};
     this.unsubscribeUpdates = null;
     this.piiPollTimer = null;
     this.networkPollTimer = null;
@@ -262,6 +208,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     window.addEventListener("online", this.handleBrowserOnline);
     window.addEventListener("offline", this.handleBrowserOffline);
     this.checkNetworkStatus(false);
+    this.loadOperatorProfile();
+    this.loadStartupSafety();
     this.networkPollTimer = window.setInterval(() => {
       this.checkNetworkStatus(false);
     }, 20000);
@@ -347,21 +295,111 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     }
   };
 
+  loadOperatorProfile = async () => {
+    try {
+      const res = await fetch("/api/config/operator");
+      if (!res || !res.ok) return null;
+      const profile = (await res.json()) as OperatorProfile;
+      if (typeof profile?.configured !== "boolean") return null;
+      this.setState({
+        operatorProfile: profile,
+        opFirstName: profile.first_name || "",
+        opLastName: profile.last_name || "",
+        opEmail: profile.email || "",
+        opError: "",
+      });
+      return profile;
+    } catch {
+      return null;
+    }
+  };
+
+  loadStartupSafety = async () => {
+    try {
+      const res = await fetch("/api/startup/safety");
+      if (!res || !res.ok) return null;
+      const report = (await res.json()) as StartupSafetyReport;
+      if (!report || !report.paths || !report.versionPolicy) return null;
+      this.setState({startupSafety: report});
+      return report;
+    } catch {
+      return null;
+    }
+  };
+
   loadSettingsPanels = async () => {
     try {
-      const [cfgRes, piiRes] = await Promise.all([
+      const [cfgRes, piiRes, opRes] = await Promise.all([
         fetch("/api/config/ai"),
         fetch("/api/pii/status"),
+        fetch("/api/config/operator"),
       ]);
       const aiConfig = cfgRes.ok ? await cfgRes.json() : null;
       const piiStatus = piiRes.ok ? await piiRes.json() : null;
+      const opJson = opRes && opRes.ok ? await opRes.json() : null;
+      const profile: OperatorProfile | null =
+        typeof opJson?.configured === "boolean"
+          ? opJson
+          : typeof aiConfig?.operatorProfile?.configured === "boolean"
+            ? aiConfig.operatorProfile
+            : this.state.operatorProfile;
       this.setState({
         aiConfig,
         piiStatus,
         settingsModels: (aiConfig?.aiModels || aiConfig?.geminiModels || []).join(", "),
+        ...(profile
+          ? {
+              operatorProfile: profile,
+              opFirstName: profile.first_name || "",
+              opLastName: profile.last_name || "",
+              opEmail: profile.email || "",
+            }
+          : {}),
       }, () => this.syncPiiPolling(piiStatus));
     } catch {
       // ignora in test senza mock backend
+    }
+  };
+
+  handleOperatorProfileSaved = (profile: OperatorProfile, message = "") => {
+    this.setState({
+      operatorProfile: profile,
+      opFirstName: profile.first_name || "",
+      opLastName: profile.last_name || "",
+      opEmail: profile.email || "",
+      opError: "",
+      ...(message ? {notice: message, error: ""} : {}),
+    });
+  };
+
+  saveOperatorProfileSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const fn = this.state.opFirstName.replace(/\s+/g, " ").trim();
+    const ln = this.state.opLastName.replace(/\s+/g, " ").trim();
+    const em = this.state.opEmail.trim().toLowerCase();
+    if (!fn) {
+      this.setState({opError: "Inserisci il tuo nome."});
+      return;
+    }
+    if (!ln) {
+      this.setState({opError: "Inserisci il tuo cognome."});
+      return;
+    }
+    if (!isValidOperatorEmail(em)) {
+      this.setState({opError: "Inserisci un indirizzo email valido (es. nome.cognome@comune.salo.bs.it)."});
+      return;
+    }
+    this.setState({opSaving: true, opError: ""});
+    try {
+      const saved = (await jsonFetch("/api/config/operator", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({first_name: fn, last_name: ln, email: em}),
+      })) as OperatorProfile;
+      this.setState({opSaving: false});
+      this.handleOperatorProfileSaved(saved, "Profilo operatore aggiornato nelle impostazioni locali di questo PC.");
+    } catch (err: any) {
+      this.setState({opSaving: false, opError: err?.message || String(err)});
     }
   };
 
@@ -606,38 +644,41 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       screen: role === "trasparenza" ? "role-trasparenza" : "role-area",
       error: "",
       notice: "",
-      full: false,
     });
   };
 
   returnToRoleOrHome = () => {
     const {activeRole} = this.state;
     if (activeRole === "trasparenza") {
-      this.setState({screen: "role-trasparenza", notice: "", error: "", full: false});
+      this.setState({screen: "role-trasparenza", notice: "", error: ""});
       return;
     }
     if (activeRole) {
-      this.setState({screen: "role-area", notice: "", error: "", full: false});
+      this.setState({screen: "role-area", notice: "", error: ""});
       return;
     }
     this.goHome();
   };
 
-  goHome = () => this.setState({activeRole: null, screen: "home", notice: "", error: "", full: false});
+  goHome = () => this.setState({activeRole: null, screen: "home", notice: "", error: ""});
 
-  switchMode = (mode: Mode) => this.setState(prev => ({
-    ...seedState,
-    activeRole: prev.activeRole,
-    trasparenzaSession: prev.trasparenzaSession,
-    appInfo: prev.appInfo,
-    updateState: prev.updateState,
-    updateDismissed: prev.updateDismissed,
-    piiStatus: prev.piiStatus,
-    isOnline: prev.isOnline,
-    mode,
-    screen: "upload",
-    version: prev.version + 1,
-  }));
+  openEditPdfTool = () =>
+    this.setState(prev => ({
+      ...seedState,
+      activeRole: prev.activeRole,
+      trasparenzaSession: prev.trasparenzaSession,
+      appInfo: prev.appInfo,
+      updateState: prev.updateState,
+      updateDismissed: prev.updateDismissed,
+      piiStatus: prev.piiStatus,
+      operatorProfile: prev.operatorProfile,
+      opFirstName: prev.opFirstName,
+      opLastName: prev.opLastName,
+      opEmail: prev.opEmail,
+      isOnline: prev.isOnline,
+      screen: "edit-pdf",
+      version: prev.version + 1,
+    }));
 
   openTool = (tool: PDFTool, handoffFile: UploadMeta | null = null, handoffPii: PiiSuggestResponse | null = null) =>
     this.setState(prev => ({
@@ -648,6 +689,10 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       updateState: prev.updateState,
       updateDismissed: prev.updateDismissed,
       piiStatus: prev.piiStatus,
+      operatorProfile: prev.operatorProfile,
+      opFirstName: prev.opFirstName,
+      opLastName: prev.opLastName,
+      opEmail: prev.opEmail,
       isOnline: prev.isOnline,
       tool,
       toolInstanceKey: prev.toolInstanceKey + 1,
@@ -666,6 +711,10 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       updateState: prev.updateState,
       updateDismissed: prev.updateDismissed,
       piiStatus: prev.piiStatus,
+      operatorProfile: prev.operatorProfile,
+      opFirstName: prev.opFirstName,
+      opLastName: prev.opLastName,
+      opEmail: prev.opEmail,
       isOnline: prev.isOnline,
       screen: "qr",
       version: prev.version + 1,
@@ -680,8 +729,30 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
       updateState: prev.updateState,
       updateDismissed: prev.updateDismissed,
       piiStatus: prev.piiStatus,
+      operatorProfile: prev.operatorProfile,
+      opFirstName: prev.opFirstName,
+      opLastName: prev.opLastName,
+      opEmail: prev.opEmail,
       isOnline: prev.isOnline,
       screen: "calendar",
+      version: prev.version + 1,
+    }));
+
+  openOcrTool = () =>
+    this.setState(prev => ({
+      ...seedState,
+      activeRole: prev.activeRole,
+      trasparenzaSession: prev.trasparenzaSession,
+      appInfo: prev.appInfo,
+      updateState: prev.updateState,
+      updateDismissed: prev.updateDismissed,
+      piiStatus: prev.piiStatus,
+      operatorProfile: prev.operatorProfile,
+      opFirstName: prev.opFirstName,
+      opLastName: prev.opLastName,
+      opEmail: prev.opEmail,
+      isOnline: prev.isOnline,
+      screen: "ocr",
       version: prev.version + 1,
     }));
 
@@ -691,116 +762,6 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     }));
   };
 
-  async receiveFile(file: File | null) {
-    if (!file) return;
-    this.setState({busy: true, error: "", notice: ""});
-    try {
-      const array = await file.arrayBuffer();
-      const response = await jsonFetch("/api/upload", {
-        method: "POST",
-        headers: {"Content-Type": "application/pdf", "X-Pdf-Name": encodeURIComponent(file.name)},
-        body: array,
-      });
-      this.setState(
-        {filename: response.filename, fileMeta: response, groups: [], original: [], history: [], selected: "", page: 1, busy: false, screen: "upload", version: this.state.version + 1},
-        () => this.analyze()
-      );
-    } catch (e: any) {
-      this.setState({error: e.message || String(e), busy: false});
-    }
-  }
-  analyze = async () => {
-    if (!this.state.fileMeta || this.state.busy) return;
-    this.setState({busy: true, error: "", notice: "Analisi in corso. Il riconoscimento delle scansioni può richiedere alcuni secondi."});
-    try {
-      const result = await jsonFetch("/api/analyze", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({mode: this.state.mode}),
-      });
-      const gs: Group[] = result.segments;
-      this.setState({
-        groups: gs,
-        original: JSON.parse(JSON.stringify(gs)),
-        history: [],
-        selected: gs[0]?.id || "",
-        page: Number(gs[0]?.start) || 1,
-        screen: "review",
-        busy: false,
-        notice: `Analisi completata: ${gs.length} documenti individuati.`,
-      });
-    } catch (e: any) {
-      this.setState({error: e.message || String(e), busy: false, notice: ""});
-    }
-  };
-  audit = () => validate(this.state.groups, this.state.fileMeta?.pages || 0);
-  current = () => this.state.groups.find(g => g.id === this.state.selected) || this.state.groups[0];
-  select = (g: Group) => this.setState({selected: g.id, page: Number(g.start) || 1, identityOpen: ""});
-  change = (id: string, key: keyof Group, value: any) => {
-    const history = this.state.history.concat([JSON.parse(JSON.stringify(this.state.groups))]).slice(-30);
-    const groups = this.state.groups.map(g => g.id !== id ? g : {...g, [key]: value});
-    this.setState({groups, history, notice: "", error: ""});
-  };
-  undo = () => {
-    const history = this.state.history.slice();
-    const last = history.pop();
-    if (last) this.setState({groups: last, history, notice: "Ultima modifica annullata."});
-  };
-  reset = () => {
-    const groups = JSON.parse(JSON.stringify(this.state.original));
-    this.setState({groups, history: [], selected: groups[0]?.id || "", page: Number(groups[0]?.start) || 1, notice: "Risultati iniziali ripristinati.", showAdd: false});
-  };
-  delete = (id: string) => {
-    const g = this.state.groups.find(x => x.id === id);
-    if (!g) return;
-    if (!window.confirm(`Eliminare «${g.label}» dall'elenco? Le pagine ${g.start}-${g.end} torneranno disponibili. Il PDF originale resterà invariato.`)) return;
-    const history = this.state.history.concat([JSON.parse(JSON.stringify(this.state.groups))]).slice(-30);
-    const groups = this.state.groups.filter(x => x.id !== id);
-    this.setState({groups, history, selected: this.state.selected === id ? (groups[0]?.id || "") : this.state.selected, notice: "Gruppo eliminato. Ora puoi riassegnare le pagine libere."});
-  };
-  add = () => {
-    const gap = contiguousFirstGap(this.audit().gaps);
-    if (!gap) {this.setState({showAdd: false}); return;}
-    const name = sanitizeName(this.state.newName);
-    if (!name) {this.setState({error: "Inserisci un nome per il nuovo documento."}); return;}
-    if (this.state.groups.some(g => sanitizeName(g.name).toLowerCase() === name.toLowerCase())) {
-      this.setState({error: "Esiste già un documento con questo nome."}); return;
-    }
-    const g: Group = {id: "new" + Date.now(), label: "Altro documento", name, start: gap.start, end: gap.end, recognized: false, review: true, note: "Gruppo aggiunto manualmente.", first: "", last: "", cf: ""};
-    const groups = this.state.groups.concat([g]).sort((a, b) => Number(a.start) - Number(b.start));
-    this.setState({groups, history: this.state.history.concat([JSON.parse(JSON.stringify(this.state.groups))]).slice(-30), showAdd: false, selected: g.id, page: Number(g.start), notice: `Creato nuovo documento: pagine ${gap.start}–${gap.end}.`, newName: "Nuovo_documento", error: ""});
-  };
-  page = (step: number) => {
-    const page = Math.min(this.state.fileMeta?.pages || 1, Math.max(1, this.state.page + step));
-    const selected = this.audit().owns[page - 1]?.[0]?.id || this.state.selected;
-    this.setState({page, selected});
-  };
-  navigatePage = (page: number) => {
-    const selected = this.audit().owns[page - 1]?.[0]?.id || this.state.selected;
-    this.setState({page, selected});
-  };
-  export = async () => {
-    const {groups, csv} = this.state;
-    const check = this.audit();
-    if (!check.valid) return;
-    this.setState({busy: true, error: ""});
-    try {
-      const response = await fetch("/api/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({groups, csv})});
-      if (!response.ok) {const data = await response.json().catch(() => ({error: "Esportazione non riuscita"})); throw Error(data.error);}
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "Assistente_PA_Documenti.zip";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      this.setState({busy: false, exportOpen: false, notice: `Archivio ZIP generato con ${groups.length} PDF e ${csv ? "indice CSV" : "senza indice CSV"}.`});
-    } catch (e: any) {
-      this.setState({busy: false, error: e.message || String(e)});
-    }
-  };
   route = (screen: Screen) => {
     this.setState({screen, error: "", notice: ""}, () => {
       if (screen === "settings") this.loadSettingsPanels();
@@ -808,7 +769,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   };
 
   renderRail() {
-    const {activeRole, screen, mode, tool} = this.state;
+    const {activeRole, screen, tool} = this.state;
     const roleItems: Array<{id: OfficeRole; label: string; title: string; icon: string; locked?: boolean}> = [
       {id: "trasparenza", label: "Trasparenza", title: "Trasparenza", icon: "scale"},
       {id: "affidamenti5k", label: "Affidamenti < 5k", title: "Affidamenti diretti < 5k", icon: "briefcase", locked: true},
@@ -819,6 +780,15 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     const inRoleScreen = screen === "role-trasparenza" || screen === "role-area";
     return (
       <aside className="rail" aria-label="Barra degli strumenti laterale">
+        <button
+          type="button"
+          className={`railHomeBtn ${screen === "home" ? "active" : ""}`}
+          title="Dashboard"
+          onClick={this.goHome}
+        >
+          <Icon name="home" size={17}/><span>Dashboard</span>
+        </button>
+
         {activeRole && (
           <div className={`railRoleHeader ${activeRole !== "trasparenza" ? "affidamenti" : ""}`}>
             <small>FUNZIONE ATTIVA</small>
@@ -851,17 +821,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <button type="button" className={screen === "tools" && tool === "pdfa" ? "active" : ""} title="Converti in PDF/A" onClick={() => this.openTool("pdfa")}>
             <Icon name="archive" size={17}/><span>Converti in PDF/A</span>
           </button>
+          <button type="button" className={screen === "ocr" ? "active" : ""} title="OCR" onClick={this.openOcrTool}>
+            <Icon name="ocr" size={17}/><span>OCR</span>
+          </button>
           <button type="button" className={screen === "tools" && tool === "redact" ? "active" : ""} title="Oscura dati" onClick={() => this.openTool("redact")}>
             <Icon name="redact" size={17}/><span>Oscura dati</span>
           </button>
-          <button type="button" className={["upload", "review"].includes(screen) && mode === "moduli" ? "active" : ""} title="Dividi moduli" onClick={() => this.switchMode("moduli")}>
-            <Icon name="files" size={17}/><span>Dividi moduli</span>
-          </button>
-          <button type="button" className={["upload", "review"].includes(screen) && mode === "pagopa" ? "active" : ""} title="Separa avvisi pagoPA" onClick={() => this.switchMode("pagopa")}>
-            <Icon name="users" size={17}/><span>Separa pagoPA</span>
-          </button>
-          <button type="button" className={["upload", "review"].includes(screen) && mode === "manuale" ? "active" : ""} title="Dividi per pagine" onClick={() => this.switchMode("manuale")}>
-            <Icon name="scissors" size={17}/><span>Dividi per pagine</span>
+          <button type="button" className={screen === "edit-pdf" ? "active" : ""} title="Edit PDF" onClick={this.openEditPdfTool}>
+            <Icon name="edit" size={17}/><span>Edit PDF</span>
           </button>
           <button type="button" className={screen === "qr" ? "active" : ""} title="QR Code Generator" onClick={this.openQrTool}>
             <Icon name="qrcode" size={17}/><span>QR Code Generator</span>
@@ -884,331 +851,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   }
 
   renderHome() {
-    const roles = [
-      {
-        id: "trasparenza" as OfficeRole,
-        badge: "D.LGS. 33/2013 · AI + PDF/A + RIZZO PII",
-        name: "Trasparenza",
-        desc: "Assistente completo per Amministrazione Trasparente: carica un atto per verificare se va pubblicato, dove agganciarlo, se è già PDF/A e se contiene dati personali da anonimizzare.",
-        features: ["Base normativa .md", "Chat guidata AI", "Controllo PDF/A", "Rizzo PII + Strumenti PDF"],
-        cls: "",
-        icon: "scale",
-        locked: false,
-      },
-      {
-        id: "affidamenti5k" as OfficeRole,
-        badge: "IN SVILUPPO · BLOCCATO",
-        name: "Affidamenti diretti < 5k",
-        desc: "Area dedicata agli affidamenti diretti sotto i 5.000 €. Questa funzione è in sviluppo e attualmente bloccata.",
-        features: [],
-        cls: "affidamenti locked",
-        icon: "briefcase",
-        locked: true,
-      },
-      {
-        id: "spazi" as OfficeRole,
-        badge: "IN SVILUPPO · BLOCCATO",
-        name: "Gestione spazi",
-        desc: "Area dedicata a sale civiche e concessioni di spazi comunali. Questa funzione è in sviluppo e attualmente bloccata.",
-        features: [],
-        cls: "spazi locked",
-        icon: "building",
-        locked: true,
-      },
-      {
-        id: "palestre" as OfficeRole,
-        badge: "IN SVILUPPO · BLOCCATO",
-        name: "Gestione palestre",
-        desc: "Area dedicata a palestre e impianti sportivi. Questa funzione è in sviluppo e attualmente bloccata.",
-        features: [],
-        cls: "palestre locked",
-        icon: "activity",
-        locked: true,
-      },
-      {
-        id: "manifestazioni" as OfficeRole,
-        badge: "IN SVILUPPO · BLOCCATO",
-        name: "Manifestazioni",
-        desc: "Area dedicata a patrocini, autorizzazioni ed eventi. Questa funzione è in sviluppo e attualmente bloccata.",
-        features: [],
-        cls: "manifestazioni locked",
-        icon: "calendar",
-        locked: true,
-      },
-    ];
-    const tools = [
-      {id: "pdfa", icon: "archive", name: "Converti in PDF/A", desc: "Trasforma anche molti PDF insieme. Scarica i risultati in un unico ZIP.", category: "CONSERVAZIONE", color: "blue", action: () => this.openTool("pdfa")},
-      {id: "redact", icon: "redact", name: "Oscura dati", desc: "Suggerimento automatico Rizzo PII (con OCR) e modifica visiva manuale di ogni riquadro.", category: "PRIVACY", color: "coral", action: () => this.openTool("redact")},
-      {id: "moduli", icon: "files", name: "Dividi moduli", desc: "Riconosce e separa automaticamente i moduli amministrativi.", category: "DOCUMENTI", color: "mint", action: () => this.switchMode("moduli")},
-      {id: "pagopa", icon: "users", name: "Separa pagoPA", desc: "Divide gli avvisi per destinatario e li rinomina per te.", category: "AVVISI", color: "lilac", action: () => this.switchMode("pagopa")},
-      {id: "manuale", icon: "scissors", name: "Dividi per pagine", desc: "Scegli gli intervalli e crea PDF separati da un unico file.", category: "ORGANIZZA", color: "amber", action: () => this.switchMode("manuale")},
-      {id: "qr", icon: "qrcode", name: "QR Code Generator", desc: "Genera QR Code ad alta correzione (H) con logo circolare opzionale e salvataggio PNG.", category: "UTILITÀ", color: "teal", action: this.openQrTool},
-      {id: "calendar", icon: "calendar", name: "Calendario", desc: "Calendario condiviso per eventi, sale e impianti con esportazione DOCX, Excel e PDF.", category: "PIANIFICAZIONE", color: "indigo", action: this.openCalendarTool},
-    ];
-    const query = this.state.search.trim().toLocaleLowerCase("it");
-    const filteredRoles = roles.filter(r => (r.name + " " + r.desc + " " + r.badge + " " + r.features.join(" ")).toLocaleLowerCase("it").includes(query));
-    const filteredTools = tools.filter(t => (t.name + " " + t.desc + " " + t.category).toLocaleLowerCase("it").includes(query));
-    const isBeta = this.state.appInfo.channel === "beta";
-
     return (
-      <div className="home-screen">
-        {isBeta && (
-          <div className="betaNotice homeBetaCompact" role="note">
-            <Icon name="warn" size={15}/>
-            <span>
-              <strong>Versione Beta ({`v${this.state.appInfo.version}`})</strong> — Controlla sempre i PDF esportati e conserva gli originali.
-            </span>
-          </div>
-        )}
-
-        <div className="homeTopRow">
-          <div>
-            <span className="eyebrow">FUNZIONI DELL'UFFICIO</span>
-            <h2>Scegli l'area di lavoro</h2>
-          </div>
-          <label className="homeSearch homeSearchCompact">
-            <Icon name="search" size={18}/>
-            <input
-              value={this.state.search}
-              onChange={e => this.setState({search: e.target.value})}
-              placeholder="Cerca funzione o strumento…"
-              aria-label="Cerca uno strumento"
-            />
-            {this.state.search && (
-              <button type="button" onClick={() => this.setState({search: ""})} aria-label="Cancella ricerca">
-                <Icon name="close" size={16}/>
-              </button>
-            )}
-          </label>
-        </div>
-
-        {filteredRoles.length > 0 && (
-          <div className="roleGrid">
-            {filteredRoles.map(role => (
-              <button
-                type="button"
-                key={role.id}
-                className={`roleCard ${role.cls}`}
-                onClick={() => this.enterRole(role.id)}
-              >
-                <div className="roleCardTop">
-                  <span className="roleCardIcon"><Icon name={role.icon} size={24}/></span>
-                  <span className="roleBadge">{role.badge}</span>
-                </div>
-                <strong>{role.name}</strong>
-                <p>{role.desc}</p>
-                {role.features.length > 0 && (
-                  <div className="roleFeatureList">
-                    {role.features.map(f => <span key={f}>{f}</span>)}
-                  </div>
-                )}
-                {role.locked ? (
-                  <span className="roleOpenCta locked"><Icon name="lock" size={14}/> In sviluppo · Bloccato</span>
-                ) : (
-                  <span className="roleOpenCta">Apri funzione <Icon name="right" size={16}/></span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="homeToolsTitle">
-          <div>
-            <span className="eyebrow">STRUMENTI PDF RAPIDI</span>
-            <h2>{query ? `${filteredTools.length} ${filteredTools.length === 1 ? "risultato" : "risultati"}` : "Accesso diretto agli strumenti"}</h2>
-          </div>
-          <span>Disponibili anche nella barra laterale di ogni funzione</span>
-        </div>
-
-        {filteredTools.length ? (
-          <div className="homeToolGrid">
-            {filteredTools.map(t => (
-              <button type="button" key={t.id} className={`homeToolCard ${t.color}`} onClick={t.action}>
-                <span className="homeToolIcon"><Icon name={t.icon} size={29}/></span>
-                <span className="homeToolCategory">{t.category}</span>
-                <strong>{t.name}</strong>
-                <p>{t.desc}</p>
-                <span className="homeToolLink">Apri strumento <Icon name="right" size={17}/></span>
-              </button>
-            ))}
-          </div>
-        ) : filteredRoles.length === 0 ? (
-          <div className="homeNoResults">
-            <Icon name="help" size={25}/>
-            <strong>Nessuna funzione o strumento trovato</strong>
-            <p>Prova a cercare “Trasparenza”, “Affidamenti”, “converti”, “oscura” oppure “pagoPA”.</p>
-            <button className="btn light" onClick={() => this.setState({search: ""})}>Mostra tutto</button>
-          </div>
-        ) : null}
-
-        <div className="homeTrust">
-          <span><Icon name="lock" size={17}/> Elaborazione PDF e Rizzo PII sul tuo computer</span>
-          <span><Icon name="check" size={17}/> Trasparenza PA integrata con base .md</span>
-          <button onClick={() => this.route("help")}>Guida rapida <Icon name="right" size={15}/></button>
-        </div>
-      </div>
-    );
-  }
-
-  stepBar() {
-    const reviewing = this.state.screen === "review";
-    return <div className="stepBar"><span className={reviewing ? "done" : "current"}><b>{reviewing ? "✓" : "1"}</b> Scegli il PDF</span><i/><span className={reviewing ? "current" : ""}><b>2</b> Controlla i risultati</span><i/><span><b>3</b> Scarica i file</span></div>;
-  }
-
-  renderUpload() {
-    const {mode, filename, fileMeta, busy, activeRole} = this.state;
-    const backText = activeRole ? `Torna a ${ROLE_LABELS[activeRole]}` : "Home";
-    return (
-      <div className="uploadScreen">
-        <div className="pageTitle">
-          <div>
-            <div className="eyebrow">STRUMENTI / {mode === "moduli" ? "MODULI AMMINISTRATIVI" : mode === "pagopa" ? "AVVISI PAGOPA" : "DIVISIONE MANUALE"}</div>
-            <h1>Seleziona il tuo PDF</h1>
-            <p>Carica il documento: l'analisi parte da sola. Poi potrai controllare e scaricare i risultati.</p>
-          </div>
-          <button className="btn light" onClick={this.returnToRoleOrHome}><Icon name="left"/> {backText}</button>
-        </div>
-        {this.stepBar()}
-        <section className="uploadCard">
-          <div className="dropZone" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) this.receiveFile(e.dataTransfer.files?.[0]);}}>
-            <div className="uploadIllustration"><Icon name="upload" size={31}/></div>
-            <h2>{busy ? "Preparazione del documento…" : "Trascina qui il tuo PDF"}</h2>
-            <p>{busy ? "Stiamo leggendo il file. Attendi qualche istante." : "Oppure scegli il file dal computer per iniziare"}</p>
-            <button className="btn primary" disabled={busy} onClick={() => this.fileInput.current?.click()}>{busy ? "Analisi in corso…" : "Scegli PDF e inizia"} <Icon name="right" size={17}/></button>
-            <input type="file" ref={(element: any) => {this.fileInput.current = element;}} accept=".pdf,application/pdf" style={{display: "none"}} onChange={e => {this.receiveFile(e.target.files?.[0]); e.target.value = "";}}/>
-            <small>Max 80 MB · Solo sul tuo computer · Nessun cloud</small>
-          </div>
-          {fileMeta && (
-            <div className="fileSelected">
-              <span className="smallFileIcon"><Icon name="files" size={23}/></span>
-              <div><strong>{filename}</strong><p>{fileMeta.pages} pagine · {busy ? "Analisi automatica in corso…" : "File caricato"}</p></div>
-              <button className="btn small light" disabled={busy} onClick={this.analyze}><Icon name="refresh" size={16}/> {busy ? "Attendi…" : "Riprova analisi"}</button>
-            </div>
-          )}
-        </section>
-      </div>
-    );
-  }
-
-  renderGroup(g: Group) {
-    const isSelected = this.state.selected === g.id;
-    const status = identity(g), needsWarning = status === "format" || status === "mismatch";
-    return (
-      <div className={"docCard " + (isSelected ? "selected" : "")} key={g.id}>
-        <div className="groupHeading">
-          <button className="pickGroup" onClick={() => this.select(g)}>
-            <span className={"fileIcon " + (!g.recognized ? "amber" : "")}><Icon name="files" size={19}/></span>
-            <div><strong>{g.label}</strong><p>{sanitizeName(g.name)}.pdf · Pagine {g.start}–{g.end}{g.review ? " · Da controllare" : ""}</p></div>
-          </button>
-          <button className="trashIcon" title={"Elimina " + g.label} aria-label={"Elimina " + g.label} onClick={() => this.delete(g.id)}><Icon name="trash" size={17}/></button>
-        </div>
-        <details className="groupEditor">
-          <summary><Icon name="edit" size={14}/> Modifica nome e pagine</summary>
-          <div className="groupFields">
-            <label>Nome file<div className="filenameField"><input value={g.name} aria-label={"Nome del PDF " + g.label} onChange={e => this.change(g.id, "name", e.target.value)}/><span>.pdf</span></div></label>
-            <label>Da<input type="number" min="1" max={this.state.fileMeta?.pages} value={g.start} onChange={e => this.change(g.id, "start", e.target.value === "" ? "" : Number(e.target.value))}/></label>
-            <label>A<input type="number" min="1" max={this.state.fileMeta?.pages} value={g.end} onChange={e => this.change(g.id, "end", e.target.value === "" ? "" : Number(e.target.value))}/></label>
-          </div>
-        </details>
-        <div className="groupFooter">
-          <div className={"cfStatus " + (needsWarning ? "warning" : status === "match" ? "matched" : "")}>
-            {needsWarning ? <Icon name="warn" size={14}/> : <Icon name={status === "match" ? "check" : "eye"} size={14}/>}{" "}
-            {status === "mismatch" ? "Nome e CF non coerenti" : status === "format" ? "Formato CF da verificare" : status === "match" ? "Nome/CF compatibili" : "Dati non disponibili"}
-          </div>
-          <button className="link" onClick={() => this.setState({identityOpen: this.state.identityOpen === g.id ? "" : g.id})}>{this.state.identityOpen === g.id ? "Chiudi dati" : "Verifica dati"} <Icon name="right" size={13}/></button>
-        </div>
-        {this.state.identityOpen === g.id && (
-          <div className="identityEditor">
-            <div className="twoInputs">
-              <label>Nome<input value={g.first} onChange={e => this.change(g.id, "first", e.target.value)}/></label>
-              <label>Cognome<input value={g.last} onChange={e => this.change(g.id, "last", e.target.value)}/></label>
-            </div>
-            <label>Codice fiscale<input value={g.cf} maxLength={16} onChange={e => this.change(g.id, "cf", e.target.value.toUpperCase())}/></label>
-            <p>Verifica orientativa delle prime 6 lettere, non certifica l'identità. Nei PDF scansionati i dati non sono estratti automaticamente.</p>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  renderReview() {
-    const {groups, fileMeta, filename, page, busy} = this.state;
-    const audit = this.audit();
-    const gap = contiguousFirstGap(audit.gaps);
-    const warningCount = groups.filter(g => ["format", "mismatch"].includes(identity(g))).length;
-    const current = this.current();
-    return (
-      <div className="reviewScreen">
-        <div className="pageTitle">
-          <div>
-            <div className="eyebrow">WORKSPACE / {this.state.mode === "moduli" ? "MODULI AMMINISTRATIVI" : this.state.mode === "pagopa" ? "AVVISI PAGOPA" : "DIVISIONE MANUALE"}</div>
-            <h1>Controlla i risultati</h1>
-            <p>{filename} · {fileMeta?.pages} pagine · Seleziona una scheda per vedere la sua anteprima</p>
-          </div>
-          <div className="titleActions">
-            <button className="btn light" onClick={() => this.setState({screen: "upload"})}><Icon name="upload" size={16}/> Cambia PDF</button>
-            <button className="btn primary" disabled={!audit.valid || busy} onClick={() => this.setState({exportOpen: true})}><Icon name="down" size={16}/> Scarica ZIP</button>
-          </div>
-        </div>
-        {this.stepBar()}
-        <div className="workspace">
-          <section className="docPanel">
-            <div className="panelTitle"><div><h2>Documenti individuati</h2><p>{groups.length} documenti · Clicca «Modifica» per cambiare nome e pagine</p></div><button className="btn small light" disabled={!this.state.history.length} onClick={this.undo}><Icon name="undo" size={15}/> Annulla</button></div>
-            <div className="docList">{groups.length ? groups.map(g => this.renderGroup(g)) : <div className="emptyState">Nessun documento nell'elenco. Usa «Aggiungi documento» per recuperare le pagine libere.</div>}</div>
-            {this.state.showAdd && gap && <div className="addRow"><label>Nome nuovo documento<input value={this.state.newName} onChange={e => this.setState({newName: e.target.value})}/></label><button className="btn primary small" onClick={this.add}>Crea · p. {gap.start}–{gap.end}</button><button className="btn small light" onClick={() => this.setState({showAdd: false})}>Annulla</button></div>}
-            <div className="panelFooter"><div><button className="btn small light" disabled={!audit.gaps.length} onClick={() => this.setState({showAdd: !this.state.showAdd})}><Icon name="plus" size={17}/> Aggiungi documento</button><small>{audit.gaps.length ? `${audit.gaps.length} pagine libere` : "Tutte le pagine già assegnate"}</small></div><button className="btn small plain" onClick={this.reset}><Icon name="refresh" size={15}/> Ripristina</button></div>
-          </section>
-          <section className="previewPanel">
-            <div className="previewTitle"><div><h2>Anteprima PDF</h2><p>{current?.label || "Nessun gruppo selezionato"}</p></div><button className="squareBtn" title="Ingrandisci" onClick={() => this.setState({full: true})}><Icon name="zoom" size={19}/></button></div>
-            <div className="pageNav"><div><button className="squareBtn" disabled={page <= 1} onClick={() => this.page(-1)}><Icon name="left" size={18}/></button><span>{page} / {fileMeta?.pages}</span><button className="squareBtn" disabled={page >= (fileMeta?.pages || 1)} onClick={() => this.page(1)}><Icon name="right" size={18}/></button></div><span>Adatta pagina</span></div>
-            <div className="previewStage" key={"stage" + this.state.version}><img src={"/api/page/" + page + "?rev=" + this.state.version} alt={"Anteprima reale della pagina " + page} onClick={() => this.setState({full: true})} title="Clicca per ingrandire la pagina"/></div>
-            <div className="previewFooter"><Icon name="eye" size={15}/> Pagina completa · clicca per ingrandire</div>
-          </section>
-        </div>
-        <div className={"auditBar " + (!audit.valid ? "bad" : "")}>
-          <span className="auditIcon"><Icon name={audit.valid ? "check" : "warn"} size={21}/></span>
-          <div className="auditMessage">
-            <strong>{audit.valid ? "Intervalli corretti" : "Intervalli da correggere"}</strong>
-            <span>{audit.valid ? "Tutte le pagine sono state assegnate una sola volta." : `${audit.gaps.length} pagine libere · ${audit.overlaps.length} sovrapposte${audit.malformed ? " · range non validi" : ""}${audit.dupNames ? " · nomi duplicati" : ""}`}{warningCount ? ` · ${warningCount} avvisi anagrafici` : ""}</span>
-          </div>
-          <div className="pageDots">{audit.owns.map((owners, i) => <button key={i} className={(page === i + 1 ? "focused " : "") + (owners.length === 0 ? "free" : owners.length > 1 ? "overlap" : !owners[0].recognized ? "unknown" : "good")} title={"Vai a pagina " + (i + 1)} onClick={() => this.navigatePage(i + 1)}>{i + 1}</button>)}</div>
-        </div>
-      </div>
-    );
-  }
-
-  renderExport() {
-    if (!this.state.exportOpen) return null;
-    const warningCount = this.state.groups.filter(g => ["format", "mismatch"].includes(identity(g))).length;
-    return (
-      <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) this.setState({exportOpen: false});}}>
-        <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="exportDialogTitle">
-          <div className="dialogTop"><div><div className="eyebrow">ULTIMO PASSAGGIO</div><h2 id="exportDialogTitle">Esporta documenti</h2></div><button className="squareBtn" onClick={() => this.setState({exportOpen: false})}><Icon name="close"/></button></div>
-          <p>Verrà creato un archivio ZIP locale contenente i PDF separati. Il documento sorgente rimane invariato.</p>
-          <div className="exportList">{this.state.groups.map(g => <div key={g.id}><span>{sanitizeName(g.name)}.pdf</span><b>{g.start}–{g.end}</b></div>)}</div>
-          <label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e => this.setState({csv: e.target.checked})}/> Includi indice CSV dei documenti</label>
-          {warningCount > 0 && <div className="exportWarning"><Icon name="warn" size={18}/> Sono presenti {warningCount} avvisi su nome e codice fiscale. Controlla i dati prima dell'uso amministrativo.</div>}
-          <div className="securityNote"><Icon name="lock" size={16}/> La suddivisione può invalidare eventuali firme digitali: conserva sempre l'originale.</div>
-          <div className="dialogActions"><button className="btn light" onClick={() => this.setState({exportOpen: false})}>Indietro</button><button className="btn primary" disabled={this.state.busy} onClick={this.export}><Icon name="down" size={16}/>{this.state.busy ? "Generazione…" : "Genera ZIP"}</button></div>
-        </div>
-      </div>
-    );
-  }
-
-  renderFull() {
-    if (!this.state.full) return null;
-    return (
-      <div className="fullPreview">
-        <div className="fullPreviewTop">
-          <div><strong>{this.current()?.label || "Documento"}</strong><span>Pagina {this.state.page} di {this.state.fileMeta?.pages}</span></div>
-          <div>
-            <button className="btn light" disabled={this.state.page <= 1} onClick={() => this.page(-1)}><Icon name="left"/> Precedente</button>
-            <button className="btn light" disabled={this.state.page >= (this.state.fileMeta?.pages || 1)} onClick={() => this.page(1)}>Successiva <Icon name="right"/></button>
-            <button className="btn light" onClick={() => this.setState({full: false})}><Icon name="close"/> Chiudi</button>
-          </div>
-        </div>
-        <div className="fullImage"><img src={"/api/page/" + this.state.page + "?rev=" + this.state.version} alt="Anteprima PDF ingrandita"/></div>
-      </div>
+      <DashboardHome
+        isBeta={this.state.appInfo.channel === "beta"}
+        appVersion={this.state.appInfo.version}
+        onEnterRole={this.enterRole}
+        onOpenCalendar={this.openCalendarTool}
+        onOpenHelp={() => this.route("help")}
+      />
     );
   }
 
@@ -1429,6 +1079,61 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         </div>
 
         <div className="secondaryCard">
+          <h2>Profilo Operatore</h2>
+          <p>
+            Identifica l'operatore di questo PC senza login né password per tracciare chi inserisce o modifica gli eventi del calendario.
+            I dati restano salvati <strong>solo sul tuo computer</strong> (mai su SharePoint e mai inclusi nei report esportati).
+          </p>
+          {this.state.opError && (
+            <div className="calBanner error" role="alert">
+              <span>{this.state.opError}</span>
+            </div>
+          )}
+          <form className="settingsFormGrid" onSubmit={this.saveOperatorProfileSettings} noValidate>
+            <div className="opSettingsRow">
+              <label className="settingsField">
+                Nome *
+                <input
+                  value={this.state.opFirstName}
+                  onChange={e => this.setState({opFirstName: e.target.value})}
+                  placeholder="Es. Mario"
+                  aria-label="Nome operatore impostazioni"
+                />
+              </label>
+              <label className="settingsField">
+                Cognome *
+                <input
+                  value={this.state.opLastName}
+                  onChange={e => this.setState({opLastName: e.target.value})}
+                  placeholder="Es. Rossi"
+                  aria-label="Cognome operatore impostazioni"
+                />
+              </label>
+            </div>
+            <label className="settingsField">
+              Email istituzionale o personale *
+              <input
+                type="email"
+                value={this.state.opEmail}
+                onChange={e => this.setState({opEmail: e.target.value})}
+                placeholder="Es. mario.rossi@comune.salo.bs.it"
+                aria-label="Email operatore impostazioni"
+              />
+            </label>
+            <div className="updateActions">
+              <button type="submit" className="btn primary small" disabled={this.state.opSaving}>
+                {this.state.opSaving ? "Salvataggio…" : "Salva profilo operatore"}
+              </button>
+              {this.state.operatorProfile?.configured && (
+                <span className="opProfileBadge">
+                  Attivo: {this.state.operatorProfile.full_name} ({this.state.operatorProfile.email})
+                </span>
+              )}
+            </div>
+          </form>
+        </div>
+
+        <div className="secondaryCard">
           <h2>Assistente AI (Chiavi API)</h2>
           <p>
             Le chiavi API vengono salvate solo sul tuo PC (mai nella repository) e abilitano le funzionalità AI delle funzioni d'ufficio
@@ -1548,8 +1253,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
         <div className="secondaryCard">
           <h2>Esportazione locale</h2>
-          <label className="checkOption"><input type="checkbox" checked={this.state.csv} onChange={e => this.setState({csv: e.target.checked})}/> Includi indice CSV nell'archivio ZIP</label>
-          <p>I PDF e gli oscuramenti Rizzo PII restano sul tuo PC. L'invio verso il provider AI configurato avviene solo quando avvii volontariamente l'analisi o la chat nella funzione Trasparenza.</p>
+          <p>I PDF, le modifiche di Edit PDF e gli oscuramenti Rizzo PII restano sul tuo PC. L'invio verso il provider AI configurato avviene solo quando avvii volontariamente l'analisi o la chat nella funzione Trasparenza.</p>
           <button className="btn light" onClick={this.returnToRoleOrHome}>Indietro</button>
         </div>
       </div>
@@ -1568,8 +1272,8 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con una o più chiavi API configurate in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
           <p>Apri «Oscura dati» (o clicca «Apri in Oscura dati» direttamente da Trasparenza). Premi «✨ Suggerisci oscuramenti» per far rilevare a Rizzo PII codici fiscali, IBAN, nomi, email, telefoni e dati sensibili (anche su scansioni se hai scaricato l'OCR locale). Puoi filtrare interi tag con i pulsanti in alto, cliccare su «×»/«+» direttamente sull'anteprima per togliere o riattivare singoli oscuramenti, oppure disegnare e ridimensionare nuovi riquadri a mano.</p>
-          <h2>Converti PDF/A, Divisione PDF, QR Code Generator e Calendario</h2>
-          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, «Dividi moduli», «Separa pagoPA» e «Dividi per pagine» per separare i fascicoli PDF, «QR Code Generator» per generare QR Code ad alta correzione (H) con logo istituzionale o personalizzato e «Calendario» per gestire il calendario condiviso su cartella SharePoint mantenendo sempre aggiornati DOCX, Excel e PDF.</p>
+          <h2>Converti PDF/A, Edit PDF, QR Code Generator e Calendario</h2>
+          <p>Usa «Converti in PDF/A» per convertire uno o più documenti in blocco in PDF/A-2b, «Edit PDF» per riordinare, unire, dividere per pagine o intervalli e annotare PDF e file <code>.p7m</code> (con esportazione opzionale in PDF/A-2b), «QR Code Generator» per generare QR Code ad alta correzione (H) con logo istituzionale o personalizzato e «Calendario» per gestire il calendario condiviso su cartella SharePoint mantenendo sempre aggiornati DOCX, Excel e PDF.</p>
           <button className="btn light" onClick={this.returnToRoleOrHome}>Torna indietro</button>
         </div>
       </div>
@@ -1628,18 +1332,59 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           onBack={this.returnToRoleOrHome}
           backLabel={backLabel}
           isBeta={this.state.appInfo.channel === "beta"}
+          operatorProfile={this.state.operatorProfile}
+          onOperatorProfileSaved={profile => this.handleOperatorProfileSaved(profile)}
         />
       );
     }
-    if (screen === "upload") return this.renderUpload();
-    if (screen === "review") return this.renderReview();
+    if (screen === "ocr") {
+      return (
+        <OcrTool
+          onBack={this.returnToRoleOrHome}
+          backLabel={backLabel}
+          isOnline={this.state.isOnline}
+        />
+      );
+    }
+    if (screen === "edit-pdf") {
+      return (
+        <EditPdfTool
+          onBack={this.returnToRoleOrHome}
+          backLabel={backLabel}
+        />
+      );
+    }
     if (screen === "settings") return this.renderSettings();
     return this.renderHelp();
   }
 
   render() {
-    const {screen, notice, error, busy, appInfo, updateState, updateDismissed} = this.state;
+    const {screen, notice, error, busy, appInfo, updateState, updateDismissed, startupSafety} = this.state;
     const isBeta = appInfo.channel === "beta";
+    const versionPolicy: VersionPolicyStatus | null = startupSafety?.versionPolicy?.blocked
+      ? startupSafety.versionPolicy
+      : updateState.updateRequired
+        ? {
+            currentVersion: appInfo.version,
+            minRequiredVersion: updateState.minRequiredVersion || appInfo.version,
+            blocked: true,
+            source: "github",
+            reason: updateState.minRequiredReason || "",
+          }
+        : null;
+    const isVersionBlocked = Boolean(versionPolicy?.blocked);
+    const missingPaths = !isVersionBlocked ? (startupSafety?.paths?.missing || []) : [];
+    const hasMissingPaths = missingPaths.length > 0;
+    const needsOperatorProfile = Boolean(
+      !isVersionBlocked &&
+      !hasMissingPaths &&
+      this.state.operatorProfile &&
+      !this.state.operatorProfile.configured
+    );
+    const pendingResidues =
+      !isVersionBlocked && !hasMissingPaths && !needsOperatorProfile
+        ? (startupSafety?.legacyResidues?.pending || [])
+        : [];
     return (
       <div className="appFrame">
         <header className="appHeader">
@@ -1695,8 +1440,46 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             )}
           </main>
         </div>
-        {this.renderExport()}
-        {this.renderFull()}
+        {isVersionBlocked && versionPolicy && (
+          <VersionBlockedModal
+            policy={versionPolicy}
+            updateState={updateState}
+            isOnline={this.state.isOnline}
+            onInstallUpdate={this.installUpdate}
+            onCheckUpdates={this.checkUpdates}
+            onOpenReleases={() => this.openRepoUrl(updateState.releaseUrl || appInfo.releasesUrl)}
+          />
+        )}
+        {hasMissingPaths && (
+          <MissingPathsModal
+            missingItems={missingPaths}
+            onRepaired={report => {
+              this.setState({
+                startupSafety: report,
+                notice: "Percorsi SharePoint aggiornati e sincronizzazione riattivata.",
+                error: "",
+              });
+            }}
+          />
+        )}
+        {needsOperatorProfile && (
+          <OperatorProfileModal
+            initialProfile={this.state.operatorProfile}
+            blocking={true}
+            onSaved={profile => this.handleOperatorProfileSaved(profile, `Profilo operatore configurato: ${profile.full_name}.`)}
+          />
+        )}
+        {pendingResidues.length > 0 && (
+          <LegacyResiduesModal
+            items={pendingResidues}
+            onResolved={(report, msg) => {
+              this.setState({
+                startupSafety: report,
+                ...(msg ? {notice: msg, error: ""} : {}),
+              });
+            }}
+          />
+        )}
       </div>
     );
   }

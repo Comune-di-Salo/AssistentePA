@@ -1,14 +1,20 @@
 import * as React from "react";
+import {OperatorProfileModal} from "./OperatorProfileModal";
 import type {
   CalendarCategory,
   CalendarDomain,
   CalendarEvent,
   CalendarExtendedSchedule,
+  CalendarImportResult,
   CalendarNature,
   CalendarSpace,
   CalendarStateResponse,
   CalendarStatus,
+  CalendarTrashEventSummary,
+  CalendarTrashSnapshot,
   CalendarVisibility,
+  EventAuditMeta,
+  OperatorProfile,
 } from "./types";
 
 const MONTHS_IT = [
@@ -240,26 +246,12 @@ function formatExtendedSchedule(sched?: CalendarExtendedSchedule): string {
   return base;
 }
 
-type ImportPreviewItem = {
-  startDate: string;
-  endDate: string;
-  startTime: string;
-  title: string;
-  space: string;
-  spaceColor: string;
-  category: CalendarCategory;
-  status: CalendarStatus;
-  serviceNote: string;
-};
-
-type ImportPreviewResult = {
-  sourceKind: string;
-  parsedCount: number;
-  newCount: number;
-  duplicateCount: number;
-  importedCount: number;
-  preview: ImportPreviewItem[];
-};
+const IMPORT_FILE_ACCEPT =
+  ".pdf,.p7m,.docx,.xlsx,.xlsm,.csv,.tsv,.ics,.ical,.vcs,.json,.xml," +
+  "application/pdf,application/pkcs7-mime," +
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document," +
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet," +
+  "text/calendar,text/csv,application/json,application/xml,text/xml";
 
 function todayIso(): string {
   const now = new Date();
@@ -282,6 +274,43 @@ function formatDateTimeIt(iso: string): string {
   const d = formatDateIt(dPart || "");
   const t = (tPart || "").slice(0, 5);
   return t ? `${d} ${t}` : d;
+}
+
+function formatDateTimeExactIt(iso: string): string {
+  if (!iso) return "Mai";
+  const [dPart, tPart] = iso.split("T");
+  const d = formatDateIt(dPart || "");
+  const t = (tPart || "").slice(0, 8);
+  return t ? `${d} ${t}` : d;
+}
+
+const UNKNOWN_AUTHOR_LABEL = "Autore non registrato";
+
+function getCreatorLabel(ev: Pick<CalendarEvent, "created_by">): string {
+  return ev.created_by?.full_name?.trim() || UNKNOWN_AUTHOR_LABEL;
+}
+
+function getUpdaterLabel(ev: Pick<CalendarEvent, "updated_by">): string {
+  return ev.updated_by?.full_name?.trim() || "";
+}
+
+function hasDistinctUpdater(ev: Pick<CalendarEvent, "created_by" | "updated_by">): boolean {
+  const upd = ev.updated_by?.full_name?.trim() || "";
+  if (!upd) return false;
+  const cre = ev.created_by?.full_name?.trim() || "";
+  if (!cre) return true;
+  if (upd !== cre) return true;
+  const updAt = ev.updated_by?.at || "";
+  const creAt = ev.created_by?.at || "";
+  return Boolean(updAt && creAt && updAt !== creAt);
+}
+
+function formatAuditDetail(audit?: EventAuditMeta | null): string {
+  if (!audit) return "";
+  const parts: string[] = [];
+  if (audit.email) parts.push(audit.email);
+  if (audit.at) parts.push(formatDateTimeIt(audit.at));
+  return parts.join(" · ");
 }
 
 function formatEventTime(ev: {startTime: string; endTime: string}): string {
@@ -320,6 +349,20 @@ function findDuplicateSpace(raw: string, spaces: CalendarSpace[]): CalendarSpace
   return null;
 }
 
+type ListExportFormat = "docx" | "pdf" | "xlsx" | "ics" | "ical" | "vcs" | "json" | "xml" | "csv";
+
+const LIST_EXPORT_FORMATS: Array<{value: ListExportFormat; label: string}> = [
+  {value: "docx", label: "Word (.docx)"},
+  {value: "pdf", label: "PDF (.pdf)"},
+  {value: "xlsx", label: "Excel (.xlsx)"},
+  {value: "ics", label: "iCalendar (.ics)"},
+  {value: "ical", label: "iCalendar (.ical)"},
+  {value: "vcs", label: "vCalendar (.vcs)"},
+  {value: "json", label: "JSON (.json)"},
+  {value: "xml", label: "XML (.xml)"},
+  {value: "csv", label: "CSV (.csv)"},
+];
+
 function SpaceCombobox({
   spaces,
   value,
@@ -332,11 +375,9 @@ function SpaceCombobox({
   otherMode = false,
   otherText = "",
   otherColor = "#94a3b8",
-  otherSaveToCatalog = true,
   onOtherModeChange,
   onOtherTextChange,
   onOtherColorChange,
-  onOtherSaveToCatalogChange,
   compact = false,
 }: {
   spaces: CalendarSpace[];
@@ -350,11 +391,9 @@ function SpaceCombobox({
   otherMode?: boolean;
   otherText?: string;
   otherColor?: string;
-  otherSaveToCatalog?: boolean;
   onOtherModeChange?: (active: boolean) => void;
   onOtherTextChange?: (text: string) => void;
   onOtherColorChange?: (color: string) => void;
-  onOtherSaveToCatalogChange?: (save: boolean) => void;
   compact?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -543,22 +582,15 @@ function SpaceCombobox({
           ) : (
             otherText.trim() && (
               <div className="calOtherSaveRow">
-                <label className="calAncCheck">
-                  <input
-                    type="checkbox"
-                    checked={otherSaveToCatalog}
-                    onChange={e => onOtherSaveToCatalogChange?.(e.target.checked)}
-                  />
-                  <span>Salva nel catalogo spazi condiviso</span>
-                </label>
-                {otherSaveToCatalog && (
-                  <input
-                    type="color"
-                    value={otherColor}
-                    title="Colore del nuovo spazio"
-                    onChange={e => onOtherColorChange?.(e.target.value)}
-                  />
-                )}
+                <small className="calOtherHint">
+                  Valore valido solo per questo evento (non viene aggiunto all'elenco predefinito degli spazi).
+                </small>
+                <input
+                  type="color"
+                  value={otherColor}
+                  title="Colore etichetta per questo evento"
+                  onChange={e => onOtherColorChange?.(e.target.value)}
+                />
               </div>
             )
           )}
@@ -661,11 +693,15 @@ async function apiJson(url: string, options?: RequestInit) {
 export function CalendarTool({
   onBack,
   backLabel = "← Home",
-  isBeta = false,
+  isBeta: _isBeta = false,
+  operatorProfile = null,
+  onOperatorProfileSaved,
 }: {
   onBack: () => void;
   backLabel?: string;
   isBeta?: boolean;
+  operatorProfile?: OperatorProfile | null;
+  onOperatorProfileSaved?: (profile: OperatorProfile) => void;
 }) {
   const now = React.useMemo(() => new Date(), []);
   const [calState, setCalState] = React.useState<CalendarStateResponse | null>(null);
@@ -673,6 +709,7 @@ export function CalendarTool({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
+  const [syncWarning, setSyncWarning] = React.useState("");
 
   // Navigazione mese & vista
   const [viewMode, setViewMode] = React.useState<ViewMode>("next30");
@@ -688,6 +725,7 @@ export function CalendarTool({
   const [filterNature, setFilterNature] = React.useState("");
   const [filterVisibility, setFilterVisibility] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
+  const [filterAuthor, setFilterAuthor] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
   const [onlyIncomplete, setOnlyIncomplete] = React.useState(false);
   const [conflictsOpen, setConflictsOpen] = React.useState(false);
@@ -704,6 +742,12 @@ export function CalendarTool({
   const [cfgTitle, setCfgTitle] = React.useState("CALENDARIO EVENTI");
   const [cfgSubtitle, setCfgSubtitle] = React.useState("");
   const [cfgBanner, setCfgBanner] = React.useState("BOZZA INTERNA UFFICIO – non divulgare");
+  const [cfgSpaceReportsDir, setCfgSpaceReportsDir] = React.useState("");
+  const [cfgCentroSocialeSecondaryDir, setCfgCentroSocialeSecondaryDir] = React.useState("");
+  const settingsOpenRef = React.useRef(false);
+  settingsOpenRef.current = settingsOpen;
+  const lastRefreshRef = React.useRef(0);
+  const lastKnownDateRef = React.useRef(todayIso());
 
   // Gestione spazi
   const [spacesDraft, setSpacesDraft] = React.useState<CalendarSpace[]>([]);
@@ -714,30 +758,50 @@ export function CalendarTool({
   // Modale Evento
   const [eventModalOpen, setEventModalOpen] = React.useState(false);
   const [eventDraft, setEventDraft] = React.useState<EventDraft>(() => makeEmptyDraft(todayIso(), []));
+  const [editingAudit, setEditingAudit] = React.useState<{created_by?: EventAuditMeta | null; updated_by?: EventAuditMeta | null} | null>(null);
   const [spaceOtherMode, setSpaceOtherMode] = React.useState(false);
   const [spaceOtherText, setSpaceOtherText] = React.useState("");
   const [spaceOtherColor, setSpaceOtherColor] = React.useState("#94a3b8");
-  const [spaceOtherSave, setSpaceOtherSave] = React.useState(true);
   const [organizerMode, setOrganizerMode] = React.useState<OrganizerChoice>("");
   const [organizerOtherText, setOrganizerOtherText] = React.useState("");
   const [formValidationError, setFormValidationError] = React.useState("");
   const [dragEventId, setDragEventId] = React.useState<string | null>(null);
   const [dragOverDate, setDragOverDate] = React.useState<string>("");
 
-  // Modale Importazione PDF/DOCX
+  // Vista Elenco: selezione multipla + export/cancellazione massiva
+  const [selectedListIds, setSelectedListIds] = React.useState<Record<string, boolean>>({});
+  const [selectedExportFormat, setSelectedExportFormat] = React.useState<ListExportFormat>("docx");
+
+  // Time-Machine Backup & Ripristino (30 giorni)
+  const [backupModalOpen, setBackupModalOpen] = React.useState(false);
+  const [selectedBackupId, setSelectedBackupId] = React.useState("");
+  const [backupPreviewEvents, setBackupPreviewEvents] = React.useState<CalendarTrashEventSummary[]>([]);
+  const [backupPreviewLoading, setBackupPreviewLoading] = React.useState(false);
+
+  // Modale Importazione multi-formato
   const [importModalOpen, setImportModalOpen] = React.useState(false);
   const [importFile, setImportFile] = React.useState<File | null>(null);
-  const [importPreview, setImportPreview] = React.useState<ImportPreviewResult | null>(null);
+  const [importPreview, setImportPreview] = React.useState<CalendarImportResult | null>(null);
+  const [importSelectedIds, setImportSelectedIds] = React.useState<Record<string, boolean>>({});
+  const [importDateFrom, setImportDateFrom] = React.useState("");
+  const [importDateTo, setImportDateTo] = React.useState("");
+  const [importIncludeCancelled, setImportIncludeCancelled] = React.useState(false);
+  const [importSearch, setImportSearch] = React.useState("");
+  const [importDragActive, setImportDragActive] = React.useState(false);
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const syncFormFromState = React.useCallback((st: CalendarStateResponse) => {
-    setFolderInput(st.config.rootDir || "");
-    setCfgPrefix(st.config.filePrefix || "Calendario_Eventi");
-    setCfgAutoExport(Boolean(st.config.autoExport));
-    setCfgEntity(st.config.entityName || "Città di Salò");
-    setCfgTitle(st.config.docTitle || "CALENDARIO EVENTI");
-    setCfgSubtitle(st.config.docSubtitle || "");
-    setCfgBanner(st.config.docBanner ?? "BOZZA INTERNA UFFICIO – non divulgare");
+  const syncFormFromState = React.useCallback((st: CalendarStateResponse, force = false) => {
+    if (force || !settingsOpenRef.current) {
+      setFolderInput(st.config.rootDir || "");
+      setCfgPrefix(st.config.filePrefix || "Calendario_Eventi");
+      setCfgAutoExport(Boolean(st.config.autoExport));
+      setCfgEntity(st.config.entityName || "Città di Salò");
+      setCfgTitle(st.config.docTitle || "CALENDARIO EVENTI");
+      setCfgSubtitle(st.config.docSubtitle || "");
+      setCfgBanner(st.config.docBanner ?? "BOZZA INTERNA UFFICIO – non divulgare");
+      setCfgSpaceReportsDir(st.config.spaceReportsDir || "");
+      setCfgCentroSocialeSecondaryDir(st.config.centroSocialeSecondaryDir || "");
+    }
     setSpacesDraft(st.spaces || []);
   }, []);
 
@@ -745,8 +809,24 @@ export function CalendarTool({
     if (!silent) setLoading(true);
     try {
       const data = (await apiJson("/api/calendar/state")) as CalendarStateResponse;
+      lastRefreshRef.current = Date.now();
+      lastKnownDateRef.current = todayIso();
       setCalState(data);
       syncFormFromState(data);
+      const lockedItems = data.syncStatus?.locked || [];
+      if (lockedItems.length > 0) {
+        setSyncWarning(
+          `Alcuni file SharePoint risultano aperti o bloccati e sono stati saltati senza interrompere l'app: ${lockedItems.map(x => x.filename).join(", ")}.`
+        );
+      } else if (data.syncStatus?.autoSynced) {
+        setSyncWarning("");
+      }
+      const restored = data.syncStatus?.restoredSecondaryFiles || [];
+      if (restored.length > 0) {
+        setNotice(`Ripristinati automaticamente ${restored.length} file protetti Centro Sociale alterati: ${restored.join(", ")}.`);
+      } else if (silent && data.syncStatus?.autoSynced && data.syncStatus.reasons?.includes("external_changes")) {
+        setNotice("Rilevati e sincronizzati aggiornamenti da SharePoint.");
+      }
       if (!monthInitialized && data.events && data.events.length > 0) {
         const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
         const hasCurrent = data.events.some(e => e.startDate.startsWith(curYm));
@@ -771,31 +851,84 @@ export function CalendarTool({
     loadState(false);
   }, [loadState]);
 
+  const effectiveOperator = operatorProfile ?? calState?.operatorProfile ?? null;
+  const operatorBlocked = Boolean(effectiveOperator && !effectiveOperator.configured);
+
+  const isCalReady = Boolean(calState?.configured && calState?.exists);
+  React.useEffect(() => {
+    if (!isCalReady) return;
+    const canAutoRefresh = () => !busy && !operatorBlocked && !settingsOpen && !eventModalOpen && !importModalOpen && !backupModalOpen;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!canAutoRefresh()) return;
+      if (Date.now() - lastRefreshRef.current < 3000) return;
+      loadState(true);
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const timer = window.setInterval(() => {
+      if (!canAutoRefresh()) return;
+      if (todayIso() !== lastKnownDateRef.current || Date.now() - lastRefreshRef.current >= 55000) {
+        loadState(true);
+      }
+    }, 60000);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.clearInterval(timer);
+    };
+  }, [backupModalOpen, busy, eventModalOpen, importModalOpen, isCalReady, loadState, operatorBlocked, settingsOpen]);
+
+  React.useEffect(() => {
+    const valid = new Set((calState?.events || []).map(e => e.id));
+    setSelectedListIds(prev => {
+      const next: Record<string, boolean> = {};
+      let changed = false;
+      for (const [id, checked] of Object.entries(prev)) {
+        if (checked && valid.has(id)) next[id] = true;
+        else if (checked) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [calState?.events]);
+
   const summarizeExport = (exportResult: any): string => {
     if (!exportResult) return "";
     const written = exportResult.written || [];
     const locked = exportResult.locked || [];
+    const restored = exportResult.restoredSecondaryFiles || [];
     if (locked.length > 0) {
       const lockedNames = locked.map((x: any) => x.filename).join(", ");
-      return ` File aggiornati: ${written.length}. Attenzione — file aperti da chiudere: ${lockedNames}.`;
+      setSyncWarning(`Alcuni file SharePoint risultano aperti o bloccati e sono stati saltati senza interrompere l'app: ${lockedNames}.`);
+    } else {
+      setSyncWarning("");
+    }
+    const extra = restored.length > 0 ? ` Ripristinati file protetti Centro Sociale: ${restored.join(", ")}.` : "";
+    if (locked.length > 0) {
+      const lockedNames = locked.map((x: any) => x.filename).join(", ");
+      return ` File aggiornati: ${written.length}. File saltati perché aperti altrove: ${lockedNames}.${extra}`;
     }
     if (written.length > 0) {
-      return ` Aggiornati su SharePoint: ${written.join(", ")}.`;
+      return ` Aggiornati su SharePoint: ${written.join(", ")}.${extra}`;
     }
-    return "";
+    return extra;
   };
 
-  const handleBrowseFolder = async () => {
+  const handleBrowseTargetFolder = async (currentPath: string, setter: (nextPath: string) => void) => {
     const bridge = (window as any).pdfSuiteDesktop;
     if (bridge?.selectFolder) {
-      const res = await bridge.selectFolder(folderInput || "");
+      const res = await bridge.selectFolder(currentPath || "");
       if (!res?.cancelled && res?.path) {
-        setFolderInput(res.path);
+        setter(res.path);
         setError("");
       }
       return;
     }
     setNotice("In modalità browser incolla il percorso locale della cartella SharePoint sincronizzata (es. C:\\Users\\...\\Comune di Salò\\Calendario).");
+  };
+
+  const handleBrowseFolder = async () => {
+    await handleBrowseTargetFolder(folderInput, setFolderInput);
   };
 
   const handleOpenFolderInExplorer = async () => {
@@ -826,10 +959,12 @@ export function CalendarTool({
           docTitle: cfgTitle,
           docSubtitle: cfgSubtitle,
           docBanner: cfgBanner,
+          spaceReportsDir: cfgSpaceReportsDir.trim(),
+          centroSocialeSecondaryDir: cfgCentroSocialeSecondaryDir.trim(),
         }),
       })) as CalendarStateResponse;
       setCalState(next);
-      syncFormFromState(next);
+      syncFormFromState(next, true);
       setSettingsOpen(false);
       setNotice(
         next.writable
@@ -853,7 +988,7 @@ export function CalendarTool({
         body: JSON.stringify({rootDir: ""}),
       })) as CalendarStateResponse;
       setCalState(next);
-      syncFormFromState(next);
+      syncFormFromState(next, true);
       setSettingsOpen(false);
       setNotice("Cartella scollegata da questo PC.");
     } catch (err: any) {
@@ -874,47 +1009,21 @@ export function CalendarTool({
       });
       setCalState(res.state);
       const locked = res.exportResult?.locked || [];
+      const written = res.exportResult?.written || [];
+      const restored = res.exportResult?.restoredSecondaryFiles || [];
       if (locked.length > 0) {
-        setError(`Alcuni file sono aperti altrove e non sono stati sovrascritti: ${locked.map((x: any) => `${x.filename} (${x.reason})`).join("; ")}`);
+        setSyncWarning(
+          `Alcuni file sono aperti altrove e sono stati saltati senza interrompere l'app: ${locked.map((x: any) => `${x.filename} (${x.reason})`).join("; ")}`
+        );
       } else {
-        setNotice(`Aggiornati in SharePoint: ${(res.exportResult?.written || []).join(", ")}.`);
+        setSyncWarning("");
       }
-    } catch (err: any) {
-      setError(err?.message || String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDownloadFile = async (format: "docx" | "xlsx" | "pdf", mode: "internal" | "public" | "anc" = "internal") => {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/calendar/download?format=${format}&mode=${mode}`);
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({error: "Download non riuscito"}));
-        throw new Error(errBody.error || "Download non riuscito");
+      if (written.length > 0 || restored.length > 0) {
+        const restoredMsg = restored.length > 0 ? ` Ripristinati file protetti Centro Sociale: ${restored.join(", ")}.` : "";
+        setNotice(`Aggiornati in SharePoint: ${written.join(", ")}.${restoredMsg}`);
+      } else if (locked.length === 0) {
+        setNotice("Esportazioni SharePoint già aggiornate.");
       }
-      const blob = await res.blob();
-      const prefix = calState?.config.filePrefix || "Calendario_Eventi";
-      const suffix =
-        mode === "anc"
-          ? "_ANC"
-          : mode === "public"
-            ? "_pubblico"
-            : format === "pdf"
-              ? "_uso_interno"
-              : "";
-      const filename = `${prefix}${suffix}.${format}`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setNotice(`Scaricato ${filename}.`);
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -948,13 +1057,13 @@ export function CalendarTool({
   };
 
   const openNewEvent = (dateStr?: string) => {
-    if (!calState?.writable) return;
+    if (!calState?.writable || operatorBlocked) return;
     const baseDate = dateStr || isoDate(cursorYear, cursorMonth, 1);
     setEventDraft(makeEmptyDraft(baseDate, calState.spaces));
+    setEditingAudit(null);
     setSpaceOtherMode(false);
     setSpaceOtherText("");
     setSpaceOtherColor("#94a3b8");
-    setSpaceOtherSave(true);
     setOrganizerMode("");
     setOrganizerOtherText("");
     setFormValidationError("");
@@ -965,6 +1074,10 @@ export function CalendarTool({
   const openEditEvent = (ev: CalendarEvent) => {
     const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
     const parsedOrg = parseOrganizerChoice(ev.organizer || "");
+    setEditingAudit({
+      created_by: ev.created_by ?? null,
+      updated_by: ev.updated_by ?? null,
+    });
     setEventDraft({
       id: ev.id,
       title: ev.title,
@@ -1002,7 +1115,6 @@ export function CalendarTool({
     setSpaceOtherMode(!knownSpace && Boolean(ev.space));
     setSpaceOtherText(!knownSpace ? ev.space : "");
     setSpaceOtherColor(ev.spaceColor || "#94a3b8");
-    setSpaceOtherSave(false);
     setOrganizerMode(parsedOrg.mode);
     setOrganizerOtherText(parsedOrg.other);
     setFormValidationError("");
@@ -1021,11 +1133,10 @@ export function CalendarTool({
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!calState?.writable) return;
+    if (!calState?.writable || operatorBlocked) return;
 
     let finalSpace = eventDraft.space;
     let finalSpaceColor = eventDraft.spaceColor;
-    let newSpacePayload: {name: string; color: string; domain: CalendarDomain} | undefined;
 
     if (spaceOtherMode) {
       const cleanOther = spaceOtherText.trim();
@@ -1040,13 +1151,6 @@ export function CalendarTool({
       }
       finalSpace = cleanOther;
       finalSpaceColor = spaceOtherColor;
-      if (spaceOtherSave) {
-        newSpacePayload = {
-          name: cleanOther,
-          color: spaceOtherColor,
-          domain: eventDraft.domain,
-        };
-      }
     }
 
     const finalOrganizer =
@@ -1088,7 +1192,6 @@ export function CalendarTool({
         repeatWeeks: eventDraft.id ? 1 : Math.max(1, Number(eventDraft.repeatWeeks) || 1),
         validateRequired: true,
       };
-      if (newSpacePayload) payload.newSpace = newSpacePayload;
       const res = await apiJson("/api/calendar/events", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
@@ -1190,7 +1293,13 @@ export function CalendarTool({
 
   const handleClearAllEvents = async () => {
     if (!calState?.writable) return;
-    if (!window.confirm("Vuoi svuotare TUTTI gli eventi dal calendario condiviso su SharePoint? Gli spazi/colori resteranno salvati. L'operazione non è annullabile.")) return;
+    const confirmed = window.confirm(
+      "Eliminare TUTTI gli eventi attivi dal calendario condiviso?\n\n" +
+      "• Prima della cancellazione verrà salvato un backup completo su SharePoint (_dati_calendario/_backup_eventi/) con data e ora esatta, ripristinabile entro 30 giorni dalla «Cronologia backup».\n" +
+      "• I file della finestra 6 mesi, l'anno corrente, i report sale e la cartella secondaria Centro Sociale verranno aggiornati/svuotati.\n" +
+      "• Gli archivi storici degli anni passati resteranno intatti."
+    );
+    if (!confirmed) return;
     setBusy(true);
     setError("");
     try {
@@ -1200,8 +1309,210 @@ export function CalendarTool({
         body: JSON.stringify({}),
       });
       setCalState(res.state);
+      setSelectedListIds({});
       setSettingsOpen(false);
-      setNotice(`Calendario svuotato (${res.removedCount || 0} eventi rimossi).` + summarizeExport(res.exportResult));
+      const locked = res.clearResult?.locked || [];
+      if (locked.length > 0) {
+        setSyncWarning(
+          `Alcuni file non sono stati rimossi perché aperti o bloccati: ${locked.map((x: any) => x.filename).join(", ")}.`
+        );
+      } else {
+        setSyncWarning("");
+      }
+      const backupStamp = res.clearResult?.backup?.createdAt
+        ? ` Backup salvato su SharePoint (${formatDateTimeIt(res.clearResult.backup.createdAt)}), ripristinabile entro 30 giorni.`
+        : "";
+      setNotice(`Calendario svuotato (${res.removedCount || 0} eventi rimossi).${backupStamp}`);
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadBackupPreview = React.useCallback(async (snap: CalendarTrashSnapshot | undefined) => {
+    if (!snap) {
+      setBackupPreviewEvents([]);
+      return;
+    }
+    setBackupPreviewEvents(snap.eventsSummary || []);
+    setBackupPreviewLoading(true);
+    try {
+      const res = await apiJson(`/api/calendar/trash/preview?id=${encodeURIComponent(snap.id)}`);
+      if (Array.isArray(res?.events)) {
+        setBackupPreviewEvents(res.events);
+      }
+    } catch {
+      // Mantiene il riepilogo locale del manifest se il dettaglio non è disponibile
+    } finally {
+      setBackupPreviewLoading(false);
+    }
+  }, []);
+
+  const openBackupModal = () => {
+    const snaps = calState?.trash || [];
+    const first = snaps[0];
+    setSelectedBackupId(first?.id || "");
+    setBackupModalOpen(true);
+    if (first) {
+      void loadBackupPreview(first);
+    } else {
+      setBackupPreviewEvents([]);
+    }
+  };
+
+  const handleSelectBackupSnapshot = (snap: CalendarTrashSnapshot) => {
+    setSelectedBackupId(snap.id);
+    void loadBackupPreview(snap);
+  };
+
+  const handleRestoreBackup = async (snap: CalendarTrashSnapshot) => {
+    if (!calState?.writable) return;
+    if (!window.confirm(`Ripristinare ${snap.eventCount} eventi dal backup del ${formatDateTimeIt(snap.createdAt)} e ri-sincronizzare tutti i report SharePoint?`)) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/trash/restore", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: snap.id}),
+      });
+      setCalState(res.state);
+      const r = res.result || {};
+      setBackupModalOpen(false);
+      setNotice(
+        `Ripristinati ${r.restoredCount || 0} eventi dal backup del ${formatDateTimeIt(snap.createdAt)}` +
+        (r.skippedCount ? ` (${r.skippedCount} già presenti saltati)` : "") +
+        "." +
+        summarizeExport(res.exportResult)
+      );
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteBackup = async (snap: CalendarTrashSnapshot) => {
+    if (!calState?.writable) return;
+    if (!window.confirm(
+      `ATTENZIONE: operazione IRREVERSIBILE.\n\nEliminare definitivamente il backup del ${formatDateTimeIt(snap.createdAt)} (${snap.eventCount} eventi)? Non sarà più possibile recuperarlo.`
+    )) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/trash/delete", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: snap.id}),
+      });
+      setCalState(res.state);
+      const remaining: CalendarTrashSnapshot[] = res.state?.trash || [];
+      const nextSnap = remaining[0];
+      setSelectedBackupId(nextSnap?.id || "");
+      if (nextSnap) void loadBackupPreview(nextSnap);
+      else setBackupPreviewEvents([]);
+      setNotice(`Backup del ${formatDateTimeIt(snap.createdAt)} eliminato definitivamente.`);
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAllBackups = async () => {
+    if (!calState?.writable) return;
+    if (!window.confirm(
+      "ATTENZIONE: operazione IRREVERSIBILE.\n\nEliminare definitivamente TUTTI i backup salvati su SharePoint? Gli eventi non potranno più essere ripristinati."
+    )) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/trash/delete-all", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      setCalState(res.state);
+      setSelectedBackupId("");
+      setBackupPreviewEvents([]);
+      setNotice(`Eliminati definitivamente ${res.result?.deletedCount || 0} backup.`);
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportSelected = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/calendar/events/export-selected", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ids, format: selectedExportFormat}),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({error: "Esportazione non riuscita"}));
+        throw new Error(errBody.error || "Esportazione non riuscita");
+      }
+      const blob = await res.blob();
+      const prefix = calState?.config.filePrefix || "Calendario_Eventi";
+      const filename = `${prefix}_selezione.${selectedExportFormat}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setNotice(`Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} in ${filename}.`);
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSelected = async (ids: string[]) => {
+    if (!calState?.writable || ids.length === 0) return;
+    if (!window.confirm(`Eliminare definitivamente i ${ids.length} ${ids.length === 1 ? "evento selezionato" : "eventi selezionati"} dal database condiviso e aggiornare tutti i report SharePoint?`)) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await apiJson("/api/calendar/events/delete-many", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ids}),
+      });
+      setCalState(res.state);
+      const remainingValid = new Set((res.state?.events || []).map((e: CalendarEvent) => e.id));
+      setSelectedListIds(prev => {
+        const next: Record<string, boolean> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v && remainingValid.has(k)) next[k] = true;
+        }
+        return next;
+      });
+      const delCount = res.deletedCount || 0;
+      const locked = res.locked || [];
+      const extraMsg = summarizeExport(res.exportResult);
+      if (delCount > 0) {
+        setNotice(`Eliminati ${delCount} ${delCount === 1 ? "evento" : "eventi"}.${extraMsg}`);
+      } else if (locked.length > 0) {
+        setNotice("Nessun evento eliminato: i file risultano momentaneamente bloccati dalla sincronizzazione.");
+      }
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -1274,15 +1585,27 @@ export function CalendarTool({
     setNewSpaceName("");
   };
 
-  const handleSelectImportFile = async (file: File | null) => {
+  const resetImportModalState = () => {
+    setImportFile(null);
+    setImportPreview(null);
+    setImportSelectedIds({});
+    setImportDateFrom("");
+    setImportDateTo("");
+    setImportIncludeCancelled(false);
+    setImportSearch("");
+    setImportDragActive(false);
+  };
+
+  const handleSelectImportFile = async (file: File | null, mode: "auto" | "local" | "ai" = "auto") => {
     if (!file) return;
     setImportFile(file);
     setImportPreview(null);
+    setImportSelectedIds({});
     setBusy(true);
     setError("");
     try {
       const buf = await file.arrayBuffer();
-      const res = await apiJson("/api/calendar/import?commit=0", {
+      const res = await apiJson(`/api/calendar/import?commit=0&mode=${encodeURIComponent(mode)}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
@@ -1290,7 +1613,19 @@ export function CalendarTool({
         },
         body: buf,
       });
-      setImportPreview(res.importResult);
+      const ir = res.importResult as CalendarImportResult;
+      setImportPreview(ir);
+      const initialSel: Record<string, boolean> = {};
+      const items = ir.events && ir.events.length > 0 ? ir.events : ir.preview;
+      items.forEach((ev, idx) => {
+        const key = ev.id || `imp_${idx}`;
+        initialSel[key] = ev.status !== "annullato";
+      });
+      setImportSelectedIds(initialSel);
+      setImportIncludeCancelled(false);
+      setImportDateFrom("");
+      setImportDateTo("");
+      setImportSearch("");
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -1298,34 +1633,134 @@ export function CalendarTool({
     }
   };
 
+  const importCandidateEvents = React.useMemo(() => {
+    if (!importPreview) return [] as Array<{key: string; event: CalendarEvent}>;
+    if (importPreview.events && importPreview.events.length > 0) {
+      return importPreview.events.map((ev, idx) => ({key: ev.id || `imp_${idx}`, event: ev}));
+    }
+    return (importPreview.preview || []).map((item, idx) => ({
+      key: item.id || `imp_${idx}`,
+      event: {
+        id: item.id || `imp_${idx}`,
+        title: item.title,
+        description: item.description || "",
+        startDate: item.startDate,
+        endDate: item.endDate,
+        startTime: item.startTime || "",
+        endTime: item.endTime || "",
+        openingTime: "",
+        space: item.space || "",
+        spaceColor: item.spaceColor || "#e2e8f0",
+        backupSpace: "",
+        category: item.category || "evento",
+        domain: "manifestazioni",
+        status: item.status || "confermato",
+        organizer: item.organizer || "",
+        ancRequested: Boolean(item.ancRequested),
+        serviceNote: item.serviceNote || "",
+        internalNotes: "",
+        updatedAt: "",
+      } as CalendarEvent,
+    }));
+  }, [importPreview]);
+
+  const importCancelledCount = React.useMemo(
+    () => importCandidateEvents.filter(x => x.event.status === "annullato").length,
+    [importCandidateEvents]
+  );
+
+  const visibleImportEvents = React.useMemo(() => {
+    const q = importSearch.trim().toLocaleLowerCase("it");
+    return importCandidateEvents.filter(({event: ev}) => {
+      if (!importIncludeCancelled && ev.status === "annullato") return false;
+      if (importDateFrom && (ev.endDate || ev.startDate) < importDateFrom) return false;
+      if (importDateTo && ev.startDate > importDateTo) return false;
+      if (q) {
+        const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.organizer} ${ev.serviceNote}`.toLocaleLowerCase("it");
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [importCandidateEvents, importIncludeCancelled, importDateFrom, importDateTo, importSearch]);
+
+  const selectedVisibleImportEvents = React.useMemo(
+    () => visibleImportEvents.filter(({key}) => Boolean(importSelectedIds[key])),
+    [visibleImportEvents, importSelectedIds]
+  );
+
+  const handleOpenImportedInModal = (ev: CalendarEvent) => {
+    setImportModalOpen(false);
+    setEditingAudit(null);
+    const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
+    const parsedOrg = parseOrganizerChoice(ev.organizer || "");
+    setEventDraft({
+      title: ev.title,
+      description: ev.description || "",
+      startDate: ev.startDate,
+      endDate: ev.endDate || ev.startDate,
+      startTime: ev.startTime || "",
+      endTime: ev.endTime || "",
+      openingTime: ev.openingTime || "",
+      extended: Boolean(ev.extended),
+      schedule: ev.schedule ? {
+        weekday: {...(ev.schedule.weekday || {start: "", end: ""})},
+        saturday: {...(ev.schedule.saturday || {start: "", end: ""})},
+        holiday: {...(ev.schedule.holiday || {start: "", end: ""})},
+        exceptions: ev.schedule.exceptions || "",
+      } : emptySchedule(),
+      space: ev.space || "",
+      spaceColor: ev.spaceColor || "#e2e8f0",
+      backupSpace: ev.backupSpace || "",
+      category: ev.category || "evento",
+      nature: ev.nature || "comunale",
+      visibility: ev.visibility || "pubblico",
+      tags: Array.isArray(ev.tags) ? [...ev.tags] : [],
+      domain: ev.domain || "manifestazioni",
+      status: ev.status || "confermato",
+      organizer: ev.organizer || "",
+      ancRequested: Boolean(ev.ancRequested || (ev.serviceNote && ev.serviceNote.toLowerCase().includes("anc"))),
+      ancNotes: ev.ancNotes || "",
+      ancNotified: false,
+      ancNotifiedAt: "",
+      serviceNote: ev.serviceNote || "",
+      internalNotes: ev.internalNotes || "",
+      repeatWeeks: 1,
+    });
+    setSpaceOtherMode(!knownSpace && Boolean(ev.space));
+    setSpaceOtherText(!knownSpace ? ev.space : "");
+    setSpaceOtherColor(ev.spaceColor || "#94a3b8");
+    setOrganizerMode(parsedOrg.mode);
+    setOrganizerOtherText(parsedOrg.other);
+    setFormValidationError("");
+    setTagInput("");
+    setEventModalOpen(true);
+  };
+
   const handleCommitImport = async () => {
-    if (!importFile || !calState?.writable) return;
+    if (!importFile || !calState?.writable || operatorBlocked || selectedVisibleImportEvents.length === 0) return;
     setBusy(true);
     setError("");
     try {
-      const buf = await importFile.arrayBuffer();
-      const res = await apiJson("/api/calendar/import?commit=1", {
+      const payloadEvents = selectedVisibleImportEvents.map(({event}) => event);
+      const res = await apiJson("/api/calendar/import/commit", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-Calendar-Filename": encodeURIComponent(importFile.name),
-        },
-        body: buf,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({events: payloadEvents}),
       });
       setCalState(res.state);
-      const ir = res.importResult as ImportPreviewResult;
-      if (ir.importedCount > 0 && res.state.events.length > 0) {
-        const firstParts = res.state.events[0].startDate.split("-");
+      const ir = res.importResult as {importedCount: number; duplicateCount: number};
+      if (ir.importedCount > 0 && payloadEvents.length > 0) {
+        const firstParts = payloadEvents[0].startDate.split("-");
         if (firstParts.length === 3) {
           setCursorYear(Number(firstParts[0]));
           setCursorMonth(Number(firstParts[1]) - 1);
         }
       }
+      const importedFileName = importFile.name;
       setImportModalOpen(false);
-      setImportFile(null);
-      setImportPreview(null);
+      resetImportModalState();
       setNotice(
-        `Importati ${ir.importedCount} eventi da ${importFile.name}`
+        `Importati ${ir.importedCount} eventi da ${importedFileName}`
         + (ir.duplicateCount > 0 ? ` (${ir.duplicateCount} già presenti saltati)` : "")
         + "."
         + summarizeExport(res.exportResult)
@@ -1367,6 +1802,22 @@ export function CalendarTool({
       .filter(item => item.missing.length > 0);
   }, [calState?.events]);
 
+  const authorOptions = React.useMemo(() => {
+    const names = new Set<string>();
+    let hasUnknown = false;
+    for (const ev of calState?.events || []) {
+      const cre = ev.created_by?.full_name?.trim() || "";
+      const upd = ev.updated_by?.full_name?.trim() || "";
+      if (cre) names.add(cre);
+      else hasUnknown = true;
+      if (upd) names.add(upd);
+    }
+    return {
+      authors: Array.from(names).sort((a, b) => a.localeCompare(b, "it")),
+      hasUnknown,
+    };
+  }, [calState?.events]);
+
   const filteredEvents = React.useMemo(() => {
     const all = calState?.events || [];
     const q = search.trim().toLocaleLowerCase("it");
@@ -1377,18 +1828,25 @@ export function CalendarTool({
       if (filterNature && (ev.nature || "comunale") !== filterNature) return false;
       if (filterVisibility && (ev.visibility || "pubblico") !== filterVisibility) return false;
       if (filterStatus && ev.status !== filterStatus) return false;
+      if (filterAuthor === "__unknown__") {
+        if (ev.created_by?.full_name?.trim()) return false;
+      } else if (filterAuthor) {
+        const cre = ev.created_by?.full_name?.trim() || "";
+        const upd = ev.updated_by?.full_name?.trim() || "";
+        if (cre !== filterAuthor && upd !== filterAuthor) return false;
+      }
       if (onlyAnc && !ev.ancRequested && !ev.serviceNote.trim()) return false;
       if (onlyIncomplete) {
         const miss = Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev);
         if (miss.length === 0) return false;
       }
       if (q) {
-        const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.backupSpace} ${ev.organizer} ${ev.ancNotes || ""} ${ev.serviceNote} ${(ev.tags || []).join(" ")} ${ev.internalNotes}`.toLocaleLowerCase("it");
+        const hay = `${ev.title} ${ev.description} ${ev.space} ${ev.backupSpace} ${ev.organizer} ${ev.ancNotes || ""} ${ev.serviceNote} ${(ev.tags || []).join(" ")} ${ev.internalNotes} ${ev.created_by?.full_name || ""} ${ev.updated_by?.full_name || ""}`.toLocaleLowerCase("it");
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [calState?.events, filterCategory, filterNature, filterSpace, filterSpaceGroup, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
+  }, [calState?.events, filterAuthor, filterCategory, filterNature, filterSpace, filterSpaceGroup, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
@@ -1446,7 +1904,9 @@ export function CalendarTool({
   }
 
   const configured = Boolean(calState?.configured && calState?.exists);
-  const writable = Boolean(calState?.writable);
+  const versionBlocked = Boolean(calState?.versionBlocked || calState?.versionPolicy?.blocked);
+  const suspendedPaths = calState?.suspendedPaths || [];
+  const writable = Boolean(calState?.writable) && !versionBlocked;
   const hasDesktopBridge = Boolean((window as any).pdfSuiteDesktop?.selectFolder);
 
   const renderEventTableRows = (
@@ -1637,9 +2097,10 @@ export function CalendarTool({
                 type="button"
                 className="btn light small"
                 disabled={!writable || busy}
-                onClick={() => {setImportFile(null); setImportPreview(null); setImportModalOpen(true);}}
+                onClick={() => {resetImportModalState(); setImportModalOpen(true);}}
+                title="Importa calendari completi o singoli eventi da PDF, DOCX, Excel, ICS/ICAL/VCS, CSV, JSON o XML"
               >
-                ⬆ Importa PDF / DOCX
+                ⬆ Importa file
               </button>
               <button
                 type="button"
@@ -1653,22 +2114,32 @@ export function CalendarTool({
               <button
                 type="button"
                 className="btn light small"
-                onClick={() => {setSettingsTab("general"); setSettingsOpen(true);}}
+                onClick={() => {
+                  if (calState) syncFormFromState(calState, true);
+                  setSettingsTab("general");
+                  setSettingsOpen(true);
+                }}
               >
                 ⚙ Impostazioni
               </button>
-              {/* BETA-ONLY: NON portare mai l'opzione di cancellazione massiva nel canale Stabile (main)! */}
-              {isBeta && (
-                <button
-                  type="button"
-                  className="btn danger small"
-                  disabled={!writable || busy || calState.events.length === 0}
-                  onClick={handleClearAllEvents}
-                  title="Solo versione Beta: elimina in un colpo solo tutti gli eventi dal calendario"
-                >
-                  🗑 Elimina tutti gli eventi (BETA)
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn light small"
+                disabled={busy}
+                onClick={openBackupModal}
+                title="Cronologia backup SharePoint (Time Machine · ripristino entro 30 giorni)"
+              >
+                🕒 Cronologia backup{(calState.trash || []).length > 0 ? ` (${calState.trash!.length})` : ""}
+              </button>
+              <button
+                type="button"
+                className="btn danger small"
+                disabled={!writable || busy || calState.events.length === 0}
+                onClick={handleClearAllEvents}
+                title="Salva un backup su SharePoint (ripristinabile entro 30 giorni) ed elimina tutti gli eventi attivi"
+              >
+                🗑 Elimina tutti
+              </button>
             </>
           )}
           <button type="button" className="btn light small" onClick={onBack}>
@@ -1677,6 +2148,21 @@ export function CalendarTool({
         </div>
       </div>
 
+      {versionBlocked && (
+        <div className="calBanner error" role="alert">
+          <span>
+            Versione app obsoleta (v{calState?.versionPolicy?.currentVersion}): richiesta almeno{" "}
+            <strong>v{calState?.versionPolicy?.minRequiredVersion}</strong>. Modifiche e sincronizzazione SharePoint sono bloccate.
+          </span>
+        </div>
+      )}
+      {!versionBlocked && suspendedPaths.length > 0 && (
+        <div className="calBanner warn" role="status">
+          <span>
+            ⚠ Sincronizzazione sospesa per uno o più percorsi non trovati ({suspendedPaths.join(", ")}). Aggiorna i percorsi dalle impostazioni.
+          </span>
+        </div>
+      )}
       {error && (
         <div className="calBanner error" role="alert">
           <span>{error}</span>
@@ -1687,6 +2173,12 @@ export function CalendarTool({
         <div className="calBanner ok" role="status">
           <span>{notice}</span>
           <button type="button" className="btn plain small" onClick={() => setNotice("")}>Chiudi</button>
+        </div>
+      )}
+      {syncWarning && (
+        <div className="calBanner warn" role="status">
+          <span>⚠ {syncWarning}</span>
+          <button type="button" className="btn plain small" onClick={() => setSyncWarning("")}>Chiudi</button>
         </div>
       )}
 
@@ -1737,7 +2229,7 @@ export function CalendarTool({
             </div>
             <div>
               <strong>Popolamento immediato</strong>
-              <p>Appena colleghi la cartella, usa «Importa PDF / DOCX» per caricare automaticamente gli eventi del calendario 2026–2027 già esistenti.</p>
+              <p>Appena colleghi la cartella, usa «Importa file» per caricare interi calendari o singoli eventi da PDF, Word, Excel, ICS/ICAL/VCS, CSV, JSON o XML.</p>
             </div>
           </div>
         </section>
@@ -1751,54 +2243,24 @@ export function CalendarTool({
               <span className="calPathText" title={calState.config.rootDir}>
                 📁 {calState.config.rootDir}
               </span>
-              {hasDesktopBridge && (
-                <button type="button" className="btn plain small" onClick={handleOpenFolderInExplorer}>
-                  Apri cartella
-                </button>
-              )}
+              <a
+                className="btn light small"
+                href={`file:///${calState.config.rootDir.replace(/\\/g, "/")}`}
+                onClick={e => {
+                  if (hasDesktopBridge) {
+                    e.preventDefault();
+                    void handleOpenFolderInExplorer();
+                  }
+                }}
+                title="Apri la cartella SharePoint dove sono salvati i file del calendario"
+              >
+                📂 Apri cartella
+              </a>
             </div>
             <div className="calStatusRight">
               <span className="calMetaStamp">
                 Ultimo export: <strong>{formatDateTimeIt(calState.meta.lastExported)}</strong>
               </span>
-              <div className="calDownloadGroup" aria-label="Scarica copia locale">
-                <button type="button" className="btn light small" disabled={busy} onClick={() => handleDownloadFile("docx", "internal")}>
-                  ↓ DOCX
-                </button>
-                <button type="button" className="btn light small" disabled={busy} onClick={() => handleDownloadFile("xlsx", "internal")}>
-                  ↓ Excel
-                </button>
-                <button type="button" className="btn light small" disabled={busy} onClick={() => handleDownloadFile("pdf", "internal")}>
-                  ↓ PDF uso interno
-                </button>
-                <button
-                  type="button"
-                  className="btn light small"
-                  disabled={busy}
-                  onClick={() => handleDownloadFile("pdf", "public")}
-                  title="PDF pulito con i soli eventi confermati e aperti al pubblico"
-                >
-                  ↓ PDF pubblico
-                </button>
-                <button
-                  type="button"
-                  className="btn light small calAncDlBtn"
-                  disabled={busy}
-                  onClick={() => handleDownloadFile("pdf", "anc")}
-                  title="Genera il PDF filtrato con le sole richieste ANC"
-                >
-                  ↓ File ANC (PDF)
-                </button>
-                <button
-                  type="button"
-                  className="btn light small calAncDlBtn"
-                  disabled={busy}
-                  onClick={() => handleDownloadFile("xlsx", "anc")}
-                  title="Genera il foglio Excel filtrato con le sole richieste ANC"
-                >
-                  ↓ ANC (Excel)
-                </button>
-              </div>
             </div>
           </section>
 
@@ -2327,61 +2789,201 @@ export function CalendarTool({
             </section>
           )}
 
-          {viewMode === "list" && (
-            <section className="calListWrap" aria-label="Elenco eventi calendario">
-              {filteredEvents.length === 0 ? (
-                <div className="calEmptyList">
-                  <strong>Nessun evento trovato</strong>
-                  <p>
-                    {calState.events.length === 0
-                      ? "Il calendario è ancora vuoto: aggiungi un evento oppure usa «Importa PDF / DOCX» per caricare il calendario 2026–2027."
-                      : "Prova a modificare o azzerare i filtri di ricerca."}
-                  </p>
-                </div>
-              ) : (
-                <div className="calListGrid">
-                  {filteredEvents.map(ev => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      className={`calListCard ${ev.status === "da_confermare" ? "draft" : ""}`}
-                      onClick={() => openEditEvent(ev)}
+          {viewMode === "list" && (() => {
+            const visibleIds = filteredEvents.map(ev => ev.id);
+            const selectedVisibleIds = visibleIds.filter(id => Boolean(selectedListIds[id]));
+            const allSelected = visibleIds.length > 0 && selectedVisibleIds.length === visibleIds.length;
+            const selectedCount = selectedVisibleIds.length;
+            return (
+              <section className="calListWrap" aria-label="Elenco eventi calendario">
+                {calState.events.length > 0 && (
+                  <div className="calListAuthorFilterBar" role="region" aria-label="Filtro rapido per autore">
+                    <span className="calQuickSpaceLabel">Autore:</span>
+                    <select
+                      aria-label="Filtra per autore"
+                      value={filterAuthor}
+                      onChange={e => setFilterAuthor(e.target.value)}
                     >
-                      <div className="calListDate">
-                        <strong>{formatDateIt(ev.startDate)}</strong>
-                        {ev.endDate !== ev.startDate && <small>→ {formatDateIt(ev.endDate)}</small>}
-                        {formatEventTime(ev) && <span>{formatEventTime(ev)}</span>}
-                      </div>
-                      <div className="calListMain">
-                        <strong>{ev.title}</strong>
-                        {ev.extended && formatExtendedSchedule(ev.schedule) && (
-                          <p className="calExtendedSched">{formatExtendedSchedule(ev.schedule)}</p>
-                        )}
-                        {ev.description && <p>{ev.description}</p>}
-                        <div className="calTableEvBadges">
-                          {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
-                          {ev.space && (
-                            <span
-                              className="calSpacePill"
-                              style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                            >
-                              {ev.space}
-                            </span>
-                          )}
-                          <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
-                          {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
-                          {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
-                          {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
-                          {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
-                          {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
+                      <option value="">Tutti gli autori</option>
+                      {authorOptions.authors.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                      {authorOptions.hasUnknown && (
+                        <option value="__unknown__">{UNKNOWN_AUTHOR_LABEL}</option>
+                      )}
+                    </select>
+                    <div className="calAuthorQuickPills">
+                      <button
+                        type="button"
+                        aria-pressed={filterAuthor === ""}
+                        className={`calQuickSpaceBtn ${filterAuthor === "" ? "active" : ""}`}
+                        onClick={() => setFilterAuthor("")}
+                      >
+                        Tutti
+                      </button>
+                      {authorOptions.authors.map(name => (
+                        <button
+                          key={name}
+                          type="button"
+                          aria-pressed={filterAuthor === name}
+                          className={`calQuickSpaceBtn ${filterAuthor === name ? "active" : ""}`}
+                          onClick={() => setFilterAuthor(prev => (prev === name ? "" : name))}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                      {authorOptions.hasUnknown && (
+                        <button
+                          type="button"
+                          aria-pressed={filterAuthor === "__unknown__"}
+                          className={`calQuickSpaceBtn ${filterAuthor === "__unknown__" ? "active" : ""}`}
+                          onClick={() => setFilterAuthor(prev => (prev === "__unknown__" ? "" : "__unknown__"))}
+                        >
+                          {UNKNOWN_AUTHOR_LABEL}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {filteredEvents.length > 0 && (
+                  <div className="calListBulkBar" role="region" aria-label="Azioni sugli eventi selezionati">
+                    <label className="calSelectAllLabel">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        aria-label="Seleziona tutto"
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setSelectedListIds(prev => {
+                            const next = {...prev};
+                            visibleIds.forEach(id => { next[id] = checked; });
+                            return next;
+                          });
+                        }}
+                      />
+                      <span>Seleziona tutto</span>
+                    </label>
+                    <span className="calListSelCount">
+                      <strong>{selectedCount}</strong> {selectedCount === 1 ? "selezionato" : "selezionati"} su {filteredEvents.length}
+                    </span>
+                    <div className="calListBulkActions">
+                      <select
+                        aria-label="Formato esportazione"
+                        value={selectedExportFormat}
+                        disabled={busy}
+                        onChange={e => setSelectedExportFormat(e.target.value as ListExportFormat)}
+                      >
+                        {LIST_EXPORT_FORMATS.map(fmt => (
+                          <option key={fmt.value} value={fmt.value}>{fmt.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn light small"
+                        disabled={busy || selectedCount === 0}
+                        onClick={() => handleExportSelected(selectedVisibleIds)}
+                        title="Esporta esclusivamente gli eventi spuntati nel formato scelto"
+                      >
+                        ↓ Esporta selezionati
+                      </button>
+                      {writable && (
+                        <button
+                          type="button"
+                          className="btn danger small"
+                          disabled={busy || selectedCount === 0}
+                          onClick={() => handleDeleteSelected(selectedVisibleIds)}
+                          title="Elimina i file .json degli eventi selezionati e aggiorna tutti i report SharePoint"
+                        >
+                          🗑 Elimina selezionati
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {filteredEvents.length === 0 ? (
+                  <div className="calEmptyList">
+                    <strong>Nessun evento trovato</strong>
+                    <p>
+                      {calState.events.length === 0
+                        ? "Il calendario è ancora vuoto: aggiungi un evento oppure usa «Importa file» per caricare il calendario."
+                        : "Prova a modificare o azzerare i filtri di ricerca."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="calListGrid">
+                    {filteredEvents.map(ev => {
+                      const isChecked = Boolean(selectedListIds[ev.id]);
+                      return (
+                        <div
+                          key={ev.id}
+                          className={`calListCard ${ev.status === "da_confermare" ? "draft" : ""} ${isChecked ? "selected" : ""}`}
+                        >
+                          <div className="calListCheckCol">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              aria-label={`Seleziona ${ev.title}`}
+                              onChange={e => {
+                                const checked = e.target.checked;
+                                setSelectedListIds(prev => ({...prev, [ev.id]: checked}));
+                              }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="calListCardBody"
+                            onClick={() => openEditEvent(ev)}
+                          >
+                            <div className="calListDate">
+                              <strong>{formatDateIt(ev.startDate)}</strong>
+                              {ev.endDate !== ev.startDate && <small>→ {formatDateIt(ev.endDate)}</small>}
+                              {formatEventTime(ev) && <span>{formatEventTime(ev)}</span>}
+                            </div>
+                            <div className="calListMain">
+                              <strong>{ev.title}</strong>
+                              {ev.extended && formatExtendedSchedule(ev.schedule) && (
+                                <p className="calExtendedSched">{formatExtendedSchedule(ev.schedule)}</p>
+                              )}
+                              {ev.description && <p>{ev.description}</p>}
+                              <div className="calTableEvBadges">
+                                {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
+                                {ev.space && (
+                                  <span
+                                    className="calSpacePill"
+                                    style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
+                                  >
+                                    {ev.space}
+                                  </span>
+                                )}
+                                <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
+                                {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
+                                {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
+                                {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
+                                {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
+                                {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
+                              </div>
+                              <div className="calListAuditMeta">
+                                <span title={formatAuditDetail(ev.created_by) || undefined}>
+                                  Inserito da: <strong>{getCreatorLabel(ev)}</strong>
+                                </span>
+                                {hasDistinctUpdater(ev) && (
+                                  <span title={formatAuditDetail(ev.updated_by) || undefined}>
+                                    · Modificato da: <strong>{getUpdaterLabel(ev)}</strong>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
                         </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
         </>
       )}
 
@@ -2595,11 +3197,9 @@ export function CalendarTool({
                   otherMode={spaceOtherMode}
                   otherText={spaceOtherText}
                   otherColor={spaceOtherColor}
-                  otherSaveToCatalog={spaceOtherSave}
                   onOtherModeChange={setSpaceOtherMode}
                   onOtherTextChange={setSpaceOtherText}
                   onOtherColorChange={setSpaceOtherColor}
-                  onOtherSaveToCatalogChange={setSpaceOtherSave}
                 />
               </div>
               <div className="calField">
@@ -2919,6 +3519,29 @@ export function CalendarTool({
                 </label>
               )}
 
+              {eventDraft.id && (
+                <div className="calEventAuditBox full" aria-label="Tracciamento autore evento">
+                  <div className="calEventAuditRow">
+                    <span>
+                      Inserito da: <strong>{editingAudit?.created_by?.full_name?.trim() || UNKNOWN_AUTHOR_LABEL}</strong>
+                    </span>
+                    {formatAuditDetail(editingAudit?.created_by) && (
+                      <small>{formatAuditDetail(editingAudit?.created_by)}</small>
+                    )}
+                  </div>
+                  {editingAudit?.updated_by?.full_name?.trim() && (
+                    <div className="calEventAuditRow">
+                      <span>
+                        Modificato da: <strong>{editingAudit.updated_by.full_name}</strong>
+                      </span>
+                      {formatAuditDetail(editingAudit.updated_by) && (
+                        <small>{formatAuditDetail(editingAudit.updated_by)}</small>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="dialogActions calModalActions full">
                 {eventDraft.id && writable && (
                   <button type="button" className="btn danger small" disabled={busy} onClick={handleDeleteEvent}>
@@ -2939,56 +3562,233 @@ export function CalendarTool({
         </div>
       )}
 
-      {/* --- Modale Importazione PDF / DOCX --- */}
+      {/* --- Modale Importazione Multi-formato --- */}
       {importModalOpen && (
         <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) setImportModalOpen(false);}}>
           <div className="dialog calModal" role="dialog" aria-modal="true" aria-labelledby="calImportDialogTitle">
             <div className="dialogTop">
               <div>
-                <div className="eyebrow">POPOLAMENTO INIZIALE</div>
-                <h2 id="calImportDialogTitle">Importa eventi da PDF o DOCX</h2>
+                <div className="eyebrow">IMPORTA CALENDARIO O SINGOLI EVENTI</div>
+                <h2 id="calImportDialogTitle">Importa file nel calendario</h2>
               </div>
               <button type="button" className="squareBtn" onClick={() => setImportModalOpen(false)}>✕</button>
             </div>
             <p>
-              Carica il file <strong>.pdf</strong> o <strong>.docx</strong> del calendario eventi attuale: il sistema
-              riconosce automaticamente mesi, date, sale (e colori), matrimoni, testo rosso (<em>da confermare</em>),
-              eventi multi-giorno e colonna <strong>ANC</strong>, saltando eventuali duplicati già presenti.
+              Trascina qui o seleziona un intero calendario o un singolo invito nei formati{" "}
+              <strong>PDF</strong>, <strong>PDF firmato (.pdf.p7m / .p7m)</strong>, <strong>Word (.docx)</strong>,{" "}
+              <strong>Excel (.xlsx/.xlsm)</strong>, <strong>iCalendar (.ics/.ical/.vcs)</strong>, <strong>CSV/TSV</strong>,{" "}
+              <strong>JSON</strong> o <strong>XML</strong>. Il sistema usa il motore locale offline quando la struttura è nota
+              e passa automaticamente all'AI (con <strong>OCR locale prima dell'AI</strong> sui PDF scansionati) solo per documenti non strutturati.
             </p>
-            <div className="calImportPicker">
-              <input
-                ref={importInputRef}
-                type="file"
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                style={{display: "none"}}
-                onChange={e => {
-                  handleSelectImportFile(e.target.files?.[0] || null);
-                  e.target.value = "";
-                }}
-              />
-              <button type="button" className="btn light" disabled={busy} onClick={() => importInputRef.current?.click()}>
-                📄 {importFile ? `Cambia file (${importFile.name})` : "Scegli file PDF o DOCX…"}
-              </button>
+            <div
+              className={`calImportDropzone ${importDragActive ? "dragOver" : ""}`}
+              onDragOver={e => {
+                e.preventDefault();
+                if (!busy && !importDragActive) setImportDragActive(true);
+              }}
+              onDragLeave={() => setImportDragActive(false)}
+              onDrop={e => {
+                e.preventDefault();
+                setImportDragActive(false);
+                if (busy) return;
+                const dropped = e.dataTransfer?.files?.[0] || null;
+                if (dropped) void handleSelectImportFile(dropped, "auto");
+              }}
+            >
+              <div className="calImportPicker">
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept={IMPORT_FILE_ACCEPT}
+                  style={{display: "none"}}
+                  onChange={e => {
+                    handleSelectImportFile(e.target.files?.[0] || null, "auto");
+                    e.target.value = "";
+                  }}
+                />
+                <button type="button" className="btn light" disabled={busy} onClick={() => importInputRef.current?.click()}>
+                  📄 {importFile ? `Cambia file (${importFile.name})` : "Scegli o trascina qui un file calendario…"}
+                </button>
+                {importFile && importPreview && importPreview.engineUsed !== "ai" && (
+                  <button
+                    type="button"
+                    className="btn light small"
+                    disabled={busy}
+                    onClick={() => handleSelectImportFile(importFile, "ai")}
+                    title="Riesegui l'estrazione del documento con l'AI configurata nelle Impostazioni (su PDF esegue prima l'OCR locale)"
+                  >
+                    ✨ Riprova con AI
+                  </button>
+                )}
+              </div>
+              <small className="calImportDropHint">
+                Supporta drag-and-drop per .docx, .pdf, .pdf.p7m/.p7m, .xlsx, .ics/.ical/.vcs, .json, .xml e .csv
+              </small>
             </div>
 
             {importPreview && (
               <div className="calImportPreviewBox">
+                <div className="calImportBadges">
+                  <span className="calImportBadge">
+                    {importPreview.detectedFormat || importPreview.sourceKind.toUpperCase()}
+                  </span>
+                  {importPreview.extractedFromP7m && (
+                    <span className="calImportBadge p7m">🔏 Sbustato da .p7m</span>
+                  )}
+                  {importPreview.engineUsed === "ai" ? (
+                    <span className="calImportBadge ai">
+                      ✨ Estrazione AI
+                      {importPreview.providerUsed || importPreview.modelUsed
+                        ? ` · ${[importPreview.providerUsed, importPreview.modelUsed].filter(Boolean).join(" ")}`
+                        : ""}
+                    </span>
+                  ) : (
+                    <span className="calImportBadge">⚡ Motore locale</span>
+                  )}
+                  {importPreview.ocrUsed && (
+                    <span className="calImportBadge ocr">🔍 OCR locale eseguito</span>
+                  )}
+                </div>
+
+                {importPreview.aiReason && (
+                  <p className="calImportReason">{importPreview.aiReason}</p>
+                )}
+
+                {importPreview.warnings && importPreview.warnings.length > 0 && (
+                  <div className="calImportWarnings" role="status">
+                    {importPreview.warnings.map((w, idx) => (
+                      <div key={idx}>⚠ {w}</div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="calImportStats">
                   <span>Eventi letti: <strong>{importPreview.parsedCount}</strong></span>
-                  <span>Nuovi da importare: <strong>{importPreview.newCount}</strong></span>
+                  <span>Nuovi: <strong>{importPreview.newCount}</strong></span>
                   <span>Già presenti (saltati): <strong>{importPreview.duplicateCount}</strong></span>
+                  <span>Selezionati: <strong>{selectedVisibleImportEvents.length}</strong></span>
                 </div>
-                {importPreview.preview.length > 0 && (
+
+                {importCandidateEvents.length > 0 && (
+                  <div className="calImportFilters">
+                    <input
+                      type="text"
+                      value={importSearch}
+                      onChange={e => setImportSearch(e.target.value)}
+                      placeholder="Filtra anteprima…"
+                      aria-label="Filtra eventi in anteprima importazione"
+                    />
+                    <label>
+                      Da
+                      <input
+                        type="date"
+                        value={importDateFrom}
+                        onChange={e => setImportDateFrom(e.target.value)}
+                        aria-label="Importa dalla data"
+                      />
+                    </label>
+                    <label>
+                      A
+                      <input
+                        type="date"
+                        value={importDateTo}
+                        onChange={e => setImportDateTo(e.target.value)}
+                        aria-label="Importa fino alla data"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn plain small"
+                      onClick={() => setImportDateFrom(prev => (prev ? "" : todayIso()))}
+                    >
+                      {importDateFrom ? "Tutte le date" : "Da oggi"}
+                    </button>
+                    {importCancelledCount > 0 && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={importIncludeCancelled}
+                          onChange={e => setImportIncludeCancelled(e.target.checked)}
+                        />
+                        Includi annullati ({importCancelledCount})
+                      </label>
+                    )}
+                    <div className="calImportBulkBtns">
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => {
+                          setImportSelectedIds(prev => {
+                            const next = {...prev};
+                            visibleImportEvents.forEach(({key}) => { next[key] = true; });
+                            return next;
+                          });
+                        }}
+                      >
+                        Seleziona visibili
+                      </button>
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => {
+                          setImportSelectedIds(prev => {
+                            const next = {...prev};
+                            visibleImportEvents.forEach(({key}) => { next[key] = false; });
+                            return next;
+                          });
+                        }}
+                      >
+                        Deseleziona
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {visibleImportEvents.length > 0 ? (
                   <div className="calImportList">
-                    {importPreview.preview.map((item, idx) => (
-                      <div key={idx} className="calImportRow">
-                        <span>{formatDateIt(item.startDate)}{item.endDate !== item.startDate ? ` → ${formatDateIt(item.endDate)}` : ""}</span>
-                        <strong>{item.title}</strong>
+                    {visibleImportEvents.map(({key, event: item}) => (
+                      <div key={key} className={`calImportRow ${item.status === "annullato" ? "cancelled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(importSelectedIds[key])}
+                          aria-label={`Seleziona ${item.title}`}
+                          onChange={e => {
+                            const checked = e.target.checked;
+                            setImportSelectedIds(prev => ({...prev, [key]: checked}));
+                          }}
+                        />
+                        <span>
+                          {formatDateIt(item.startDate)}
+                          {item.endDate !== item.startDate ? ` → ${formatDateIt(item.endDate)}` : ""}
+                          {item.startTime ? ` · ${item.startTime}${item.endTime ? `–${item.endTime}` : ""}` : ""}
+                        </span>
+                        <div className="calImportRowTitle">
+                          <strong title={item.title}>{item.title}</strong>
+                          {(item.organizer || item.ancRequested) && (
+                            <span className="calImportRowMeta">
+                              {[item.organizer, item.ancRequested ? "ANC" : ""].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                        </div>
                         <span>{item.space || "—"}</span>
-                        <span>{item.status === "da_confermare" ? "Da confermare" : "Confermato"}</span>
+                        <span>{STATUS_LABELS[item.status] || "Confermato"}</span>
+                        <button
+                          type="button"
+                          className="btn plain small"
+                          onClick={() => handleOpenImportedInModal(item)}
+                          title="Apri questo evento nel modulo completo prima di salvarlo"
+                        >
+                          Apri nel modulo
+                        </button>
                       </div>
                     ))}
                   </div>
+                ) : (
+                  <p className="calImportReason">
+                    {importCandidateEvents.length === 0
+                      ? "Nessun nuovo evento da importare."
+                      : "Nessun evento corrisponde ai filtri selezionati."}
+                  </p>
                 )}
               </div>
             )}
@@ -2998,15 +3798,136 @@ export function CalendarTool({
               <button
                 type="button"
                 className="btn primary"
-                disabled={busy || !importPreview || importPreview.newCount === 0}
+                disabled={busy || !importPreview || selectedVisibleImportEvents.length === 0}
                 onClick={handleCommitImport}
               >
-                {busy ? "Importazione…" : `Importa ${importPreview?.newCount || 0} eventi in SharePoint`}
+                {busy
+                  ? "Importazione…"
+                  : `Importa ${selectedVisibleImportEvents.length} ${selectedVisibleImportEvents.length === 1 ? "evento" : "eventi"} in SharePoint`}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* --- Modale Time-Machine Backup & Ripristino (30 giorni in SharePoint) --- */}
+      {backupModalOpen && (() => {
+        const snapshots = calState?.trash || [];
+        const activeSnap = snapshots.find(s => s.id === selectedBackupId) || snapshots[0];
+        return (
+          <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) setBackupModalOpen(false);}}>
+            <div className="dialog calModal" role="dialog" aria-modal="true" aria-labelledby="calBackupDialogTitle">
+              <div className="dialogTop">
+                <div>
+                  <div className="eyebrow">TIME MACHINE SHAREPOINT · RETENTION 30 GIORNI</div>
+                  <h2 id="calBackupDialogTitle">Cronologia backup e ripristino</h2>
+                </div>
+                <button type="button" className="squareBtn" onClick={() => setBackupModalOpen(false)}>✕</button>
+              </div>
+              <p>
+                I backup vengono salvati nella cartella SharePoint condivisa (<code>_dati_calendario/_backup_eventi/</code>) con data e ora esatta
+                e vengono eliminati automaticamente dopo <strong>30 giorni</strong>.
+              </p>
+
+              {snapshots.length === 0 ? (
+                <div className="calEmptyList">
+                  <strong>Nessun backup disponibile</strong>
+                  <p>Quando utilizzerai «Elimina tutti», lo snapshot completo verrà conservato qui per 30 giorni.</p>
+                </div>
+              ) : (
+                <div className="calTimeMachineLayout">
+                  <div className="calTmTimeline" role="listbox" aria-label="Elenco backup disponibili">
+                    {snapshots.map(snap => {
+                      const isSel = activeSnap?.id === snap.id;
+                      return (
+                        <button
+                          key={snap.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isSel}
+                          className={`calTmItem ${isSel ? "active" : ""}`}
+                          onClick={() => handleSelectBackupSnapshot(snap)}
+                        >
+                          <div className="calTmItemTop">
+                            <strong>{formatDateTimeExactIt(snap.createdAt)}</strong>
+                            <span className="calTmExpiryPill">
+                              {snap.daysLeft === 0 ? "Scade oggi" : `${snap.daysLeft} gg`}
+                            </span>
+                          </div>
+                          <div className="calTmItemMeta">
+                            <span>{snap.eventCount} {snap.eventCount === 1 ? "evento" : "eventi"}</span>
+                            {snap.years && snap.years.length > 0 && <span>Anni: {snap.years.join(", ")}</span>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeSnap && (
+                    <div className="calTmDetail">
+                      <div className="calTmDetailHead">
+                        <div>
+                          <strong>Snapshot del {formatDateTimeExactIt(activeSnap.createdAt)}</strong>
+                          <small>
+                            Scadenza automatica: {formatDateTimeIt(activeSnap.expiresAt)} · {activeSnap.eventCount} eventi
+                          </small>
+                        </div>
+                        {writable && (
+                          <div className="calConflictRowBtns">
+                            <button
+                              type="button"
+                              className="btn primary small"
+                              disabled={busy}
+                              onClick={() => handleRestoreBackup(activeSnap)}
+                            >
+                              ↺ Ripristina questo backup
+                            </button>
+                            <button
+                              type="button"
+                              className="btn danger small"
+                              disabled={busy}
+                              onClick={() => handleDeleteBackup(activeSnap)}
+                            >
+                              🗑 Elimina definitivamente
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="calTmEventList" aria-label="Anteprima eventi nel backup">
+                        {backupPreviewLoading && backupPreviewEvents.length === 0 ? (
+                          <p className="calImportReason">Caricamento anteprima eventi…</p>
+                        ) : backupPreviewEvents.length === 0 ? (
+                          <p className="calImportReason">Nessun dettaglio evento disponibile.</p>
+                        ) : (
+                          backupPreviewEvents.map(ev => (
+                            <div key={ev.id} className="calTmEventRow">
+                              <span>{formatDateIt(ev.startDate)}{ev.startTime ? ` · ${ev.startTime}` : ""}</span>
+                              <strong>{ev.title}</strong>
+                              <small>{ev.space || "—"}</small>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="dialogActions calModalActions">
+                {writable && snapshots.length > 0 && (
+                  <button type="button" className="btn danger small" disabled={busy} onClick={handleDeleteAllBackups}>
+                    Elimina tutti i backup definitivamente
+                  </button>
+                )}
+                <div className="calModalRightActions">
+                  <button type="button" className="btn light" onClick={() => setBackupModalOpen(false)}>Chiudi</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* --- Modale Impostazioni & Spazi --- */}
       {settingsOpen && (
@@ -3039,6 +3960,66 @@ export function CalendarTool({
                       <button type="button" className="btn light small" onClick={handleBrowseFolder}>Sfoglia…</button>
                     )}
                   </div>
+                </label>
+                <label className="calField full">
+                  <span>Cartella report sale principale (Centro Sociale e Sala Provveditori)</span>
+                  <div className="calFolderRow">
+                    <input
+                      aria-label="Cartella report sale principale"
+                      value={cfgSpaceReportsDir}
+                      onChange={e => setCfgSpaceReportsDir(e.target.value)}
+                      placeholder="Opzionale: es. C:\Users\...\SharePoint\Report Sale"
+                    />
+                    {hasDesktopBridge && (
+                      <button
+                        type="button"
+                        className="btn light small"
+                        onClick={() => handleBrowseTargetFolder(cfgSpaceReportsDir, setCfgSpaceReportsDir)}
+                      >
+                        Sfoglia…
+                      </button>
+                    )}
+                    {cfgSpaceReportsDir && (
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => setCfgSpaceReportsDir("")}
+                      >
+                        Rimuovi
+                      </button>
+                    )}
+                  </div>
+                  <small>Genera .docx, .pdf e .xlsx con finestra mobile a 6 mesi + sottocartelle annuali YYYY/ (tutte le sale).</small>
+                </label>
+                <label className="calField full">
+                  <span>Cartella secondaria opzionale Centro Sociale (sola lettura protetta)</span>
+                  <div className="calFolderRow">
+                    <input
+                      aria-label="Cartella secondaria Centro Sociale"
+                      value={cfgCentroSocialeSecondaryDir}
+                      onChange={e => setCfgCentroSocialeSecondaryDir(e.target.value)}
+                      placeholder="Opzionale: es. C:\Users\...\SharePoint Centro Sociale"
+                    />
+                    {hasDesktopBridge && (
+                      <button
+                        type="button"
+                        className="btn light small"
+                        onClick={() => handleBrowseTargetFolder(cfgCentroSocialeSecondaryDir, setCfgCentroSocialeSecondaryDir)}
+                      >
+                        Sfoglia…
+                      </button>
+                    )}
+                    {cfgCentroSocialeSecondaryDir && (
+                      <button
+                        type="button"
+                        className="btn plain small"
+                        onClick={() => setCfgCentroSocialeSecondaryDir("")}
+                      >
+                        Rimuovi
+                      </button>
+                    )}
+                  </div>
+                  <small>Esporta solo il Centro Sociale (sezioni separate per sala) con sola lettura, protezione documenti e ripristino automatico su modifiche esterne.</small>
                 </label>
                 <label className="calField">
                   <span>Nome base file export</span>
@@ -3074,11 +4055,9 @@ export function CalendarTool({
                         <button type="button" className="btn light small" disabled={busy} onClick={handleNormalizeAllTexts}>
                           ✨ Regolarizza testi esistenti
                         </button>
-                        {isBeta && (
-                          <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
-                            Svuota calendario (BETA)
-                          </button>
-                        )}
+                        <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
+                          Elimina tutti gli eventi
+                        </button>
                       </>
                     )}
                   </div>
@@ -3163,6 +4142,18 @@ export function CalendarTool({
             )}
           </div>
         </div>
+      )}
+
+      {operatorBlocked && (
+        <OperatorProfileModal
+          initialProfile={effectiveOperator}
+          blocking={true}
+          onSaved={profile => {
+            setCalState(prev => (prev ? {...prev, operatorProfile: profile} : prev));
+            onOperatorProfileSaved?.(profile);
+            setNotice(`Profilo operatore configurato: ${profile.full_name}.`);
+          }}
+        />
       )}
     </div>
   );

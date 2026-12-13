@@ -18,7 +18,7 @@ import zipfile
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Timer
+from threading import Thread, Timer
 from urllib.parse import urlparse, parse_qs, unquote
 
 import pymupdf as fitz
@@ -31,10 +31,23 @@ import calendar_tools
 import config_store
 import motore_moduli
 import motore_pdf
+import ocr_tools
+import pdf_editor
 import pii_engine
+import pii_ocr
 import qr_tools
+import startup_safety
 import trasparenza_assistant
-from document_tools import convert_pdfa, inspect_pdfa, redact_pdf
+from core.ai_adapter import get_default_cache
+from core.p7m import unwrap_document_bytes
+from document_tools import (
+    convert_docx_to_pdf_bytes,
+    convert_pdfa,
+    inspect_pdfa,
+    is_docx_bytes,
+    is_docx_filename,
+    redact_pdf,
+)
 
 MAX_SIZE = 80 * 1024 * 1024
 CATEGORIES = ["Altro documento", "Esenzione DURC", "Dichiarazione requisiti", "Conto corrente dedicato", "Comunicazione CCNL"]
@@ -108,8 +121,11 @@ class Server(ThreadingHTTPServer):
         self.tmp = tempfile.TemporaryDirectory(prefix="pdf_suite_local_")
         self.source = None
         self.filename = ""
+        self.original_filename = ""
+        self.extracted_from_p7m = False
         self.num_pages = 0
         self.sig_flag = -1
+        self.edit_pdf_store = pdf_editor.EditPdfSessionStore(Path(self.tmp.name) / "edit_pdf")
         from threading import Lock
         self.lock = Lock()
 
@@ -121,7 +137,7 @@ class Handler(SimpleHTTPRequestHandler):
         # No printing of names or contents of private documents
         if os.getenv("PDF_SUITE_DEBUG") == "1":
             super().log_message(format, *args)
-    def respond(self, status, body, mime="application/json", filename=None):
+    def respond(self, status, body, mime="application/json", filename=None, extra_headers=None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
@@ -130,6 +146,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'")
         if filename:
             self.send_header("Content-Disposition", 'attachment; filename="' + filename + '"')
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(str(k), str(v))
         self.end_headers()
         self.wfile.write(body)
     def end_headers(self):
@@ -194,6 +213,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/config/ai":
             self.respond(200, as_json(config_store.get_public_config()))
             return
+        if path == "/api/config/dashboard":
+            self.respond(200, as_json(config_store.get_dashboard_prefs()))
+            return
+        if path == "/api/config/operator":
+            self.respond(200, as_json(config_store.get_operator_profile()))
+            return
         if path == "/api/ai/activity":
             self.respond(200, as_json(trasparenza_assistant.get_ai_activity()))
             return
@@ -213,6 +238,15 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self.fail(exc)
             return
+        if path == "/api/ocr/status":
+            try:
+                st = pii_ocr.status()
+                st["aiConfigured"] = bool(config_store.get_effective_api_keys())
+                st["cacheStats"] = get_default_cache().stats("ocr")
+                self.respond(200, as_json(st))
+            except Exception as exc:
+                self.fail(exc)
+            return
         if path == "/api/qr/status":
             try:
                 self.respond(200, as_json(qr_tools.get_qr_status()))
@@ -229,9 +263,26 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self.fail(exc)
             return
+        if path == "/api/startup/safety":
+            try:
+                self.respond(200, as_json(startup_safety.run_startup_safety_checks()))
+            except Exception as exc:
+                self.fail(exc)
+            return
         if path == "/api/calendar/state":
             try:
                 self.respond(200, as_json(calendar_tools.get_calendar_state()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/calendar/trash/preview":
+            try:
+                qs = parse_qs(parsed.query)
+                snap_id = (qs.get("id", [""])[0] or "").strip()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                self.respond(200, as_json(calendar_tools.get_trash_snapshot_details(Path(cfg["rootDir"]), snap_id)))
             except Exception as exc:
                 self.fail(exc)
             return
@@ -246,12 +297,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if not state.get("configured") or not state.get("exists"):
                     raise ValueError("Configura prima una cartella SharePoint valida per il calendario.")
                 prefix = state["config"]["filePrefix"]
+                export_events = calendar_tools._strip_audit_from_events(state["events"])
                 suffix = "_ANC" if anc_mode else ("_pubblico" if public_mode else "")
                 if fmt == "docx":
                     data_bytes = (
-                        calendar_tools.build_anc_docx_bytes(state["events"], state["meta"])
+                        calendar_tools.build_anc_docx_bytes(export_events, state["meta"])
                         if anc_mode
-                        else calendar_tools.build_docx_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                        else calendar_tools.build_docx_bytes(export_events, state["spaces"], state["meta"], public_mode=public_mode)
                     )
                     self.respond(
                         200,
@@ -261,9 +313,9 @@ class Handler(SimpleHTTPRequestHandler):
                     )
                 elif fmt == "xlsx":
                     data_bytes = (
-                        calendar_tools.build_anc_xlsx_bytes(state["events"], state["meta"])
+                        calendar_tools.build_anc_xlsx_bytes(export_events, state["meta"])
                         if anc_mode
-                        else calendar_tools.build_xlsx_bytes(state["events"], state["spaces"], state["meta"])
+                        else calendar_tools.build_xlsx_bytes(export_events, state["spaces"], state["meta"])
                     )
                     self.respond(
                         200,
@@ -273,14 +325,30 @@ class Handler(SimpleHTTPRequestHandler):
                     )
                 elif fmt == "pdf":
                     data_bytes = (
-                        calendar_tools.build_anc_pdf_bytes(state["events"], state["meta"])
+                        calendar_tools.build_anc_pdf_bytes(export_events, state["meta"])
                         if anc_mode
-                        else calendar_tools.build_pdf_bytes(state["events"], state["spaces"], state["meta"], public_mode=public_mode)
+                        else calendar_tools.build_pdf_bytes(export_events, state["spaces"], state["meta"], public_mode=public_mode)
                     )
                     pdf_suffix = "_ANC" if anc_mode else ("_pubblico" if public_mode else "_uso_interno")
                     self.respond(200, data_bytes, "application/pdf", f"{prefix}{pdf_suffix}.pdf")
                 else:
                     raise ValueError("Formato non valido (usa docx, xlsx oppure pdf).")
+            except Exception as exc:
+                self.fail(exc)
+            return
+        m_edit = re.fullmatch(r"/api/edit-pdf/doc/([A-Za-z0-9_-]+)/page/(\d+)", path)
+        if m_edit:
+            try:
+                qs = parse_qs(parsed.query)
+                thumbnail = qs.get("thumb", [""])[0] == "1"
+                high_resolution = qs.get("hd", [""])[0] == "1"
+                result = self.server.edit_pdf_store.render_page(
+                    m_edit.group(1),
+                    int(m_edit.group(2)),
+                    thumbnail=thumbnail,
+                    high_resolution=high_resolution,
+                )
+                self.respond(200, result, "image/png")
             except Exception as exc:
                 self.fail(exc)
             return
@@ -320,14 +388,23 @@ class Handler(SimpleHTTPRequestHandler):
             path = urlparse(self.path).path
             if path == "/api/upload":
                 content = self.request_body()
-                if not content.startswith(b"%PDF-"):
-                    raise ValueError("Il file selezionato non è un PDF valido")
-                name = self.headers.get("X-Pdf-Name", "documento.pdf")
-                name = Path(unquote(name.replace("\\", "/"))).name
+                raw_name = self.headers.get("X-Pdf-Name", "documento.pdf")
+                raw_name = Path(unquote(raw_name.replace("\\", "/"))).name
+                unwrapped = unwrap_document_bytes(content, raw_name, require_pdf=False)
+                if is_docx_filename(unwrapped.filename) or is_docx_bytes(unwrapped.payload):
+                    pdf_bytes, docx_engine = convert_docx_to_pdf_bytes(unwrapped.payload, unwrapped.filename)
+                    name = (Path(unwrapped.filename).stem or "documento") + ".pdf"
+                    converted_from_docx = True
+                else:
+                    unwrapped = unwrap_document_bytes(content, raw_name, require_pdf=True)
+                    name = unwrapped.filename
+                    pdf_bytes = unwrapped.payload
+                    converted_from_docx = False
+                    docx_engine = ""
                 with self.server.lock:
                     fd, tmpname = tempfile.mkstemp(suffix=".pdf", dir=self.server.tmp.name)
                     with os.fdopen(fd, "wb") as f:
-                        f.write(content)
+                        f.write(pdf_bytes)
                     try:
                         with fitz.open(tmpname) as doc:
                             if doc.needs_pass or doc.page_count == 0:
@@ -337,15 +414,28 @@ class Handler(SimpleHTTPRequestHandler):
                     except Exception:
                         Path(tmpname).unlink(missing_ok=True)
                         raise
+                    if unwrapped.extracted_from_p7m and sigs <= 0:
+                        sigs = 1
                     old = self.server.source
                     self.server.source = tmpname
                     self.server.filename = name
+                    self.server.original_filename = unwrapped.original_filename
+                    self.server.extracted_from_p7m = unwrapped.extracted_from_p7m
                     self.server.num_pages = count
                     self.server.sig_flag = sigs
                     trasparenza_assistant.clear_document_cache()
                     if old:
                         Path(old).unlink(missing_ok=True)
-                self.respond(200, as_json({"filename": name, "pages": count, "signatureFlag": sigs}))
+                self.respond(200, as_json({
+                    "filename": name,
+                    "originalFilename": unwrapped.original_filename,
+                    "pages": count,
+                    "signatureFlag": sigs,
+                    "hasSignatures": bool(sigs > 0 or unwrapped.extracted_from_p7m),
+                    "extractedFromP7m": unwrapped.extracted_from_p7m,
+                    "convertedFromDocx": converted_from_docx,
+                    "docxEngine": docx_engine,
+                }))
                 return
             if path == "/api/analyze":
                 body = json.loads(self.request_body())
@@ -413,6 +503,105 @@ class Handler(SimpleHTTPRequestHandler):
                 name = "Documento_Oscurato_PDF-A-2b.pdf" if data.get("pdfa") is True else "Documento_Oscurato.pdf"
                 self.respond(200, result, "application/pdf", name)
                 return
+            if path == "/api/edit-pdf/upload":
+                content = self.request_body()
+                raw_name = self.headers.get("X-Pdf-Name", "documento.pdf")
+                raw_name = Path(unquote(raw_name.replace("\\", "/"))).name
+                meta = self.server.edit_pdf_store.add_document(content, raw_name)
+                self.respond(200, as_json(meta))
+                return
+            if path == "/api/edit-pdf/remove":
+                data = self.request_json()
+                if data.get("clearAll") is True:
+                    self.server.edit_pdf_store.clear()
+                    self.respond(200, as_json({"ok": True}))
+                else:
+                    removed = self.server.edit_pdf_store.remove_document(str(data.get("docId") or ""))
+                    self.respond(200, as_json({"ok": True, "removed": removed}))
+                return
+            if path == "/api/edit-pdf/export":
+                data = self.request_json()
+                out_bytes, mime, out_name, meta = self.server.edit_pdf_store.export_workspace(
+                    data.get("pages") or [],
+                    mode=str(data.get("mode") or "single"),
+                    ranges=data.get("ranges"),
+                    output_name=str(data.get("outputName") or "Documento_Modificato"),
+                    pdfa=data.get("pdfa") is True,
+                )
+                self.respond(
+                    200,
+                    out_bytes,
+                    mime,
+                    out_name,
+                    extra_headers={
+                        "X-Edit-Pdf-Count": str(int(meta.get("count") or 1)),
+                        "X-Pdfa-Validated": "true" if meta.get("validated") else "false",
+                        "X-Pdfa-Validator": str(meta.get("validator") or "none"),
+                    },
+                )
+                return
+            if path == "/api/edit-pdf/acroform/detect":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                result = self.server.edit_pdf_store.detect_acroform_fields(
+                    data.get("pages") or [],
+                    ai_fallback=bool(data.get("aiFallback", True)),
+                    force_ai=bool(data.get("forceAi", False)),
+                    use_ocr=bool(data.get("useOcr", True)),
+                    ocr_preset=str(data.get("ocrPreset") or cfg.get("ocr_preset", "balanced")),
+                )
+                self.respond(200, as_json(result))
+                return
+            if path == "/api/edit-pdf/acroform/export":
+                data = self.request_json()
+                out_bytes, out_name, meta = self.server.edit_pdf_store.export_acroform_pdf(
+                    data.get("pages") or [],
+                    output_name=str(data.get("outputName") or "Modulo_Editabile"),
+                    fields=data.get("fields"),
+                )
+                self.respond(
+                    200,
+                    out_bytes,
+                    "application/pdf",
+                    out_name,
+                    extra_headers={
+                        "X-Acroform-Fields-Count": str(int(meta.get("totalFields") or 0)),
+                        "X-Acroform-Ai-Fields": str(int(meta.get("aiFields") or 0)),
+                    },
+                )
+                return
+            if path == "/api/edit-pdf/pagopa/detect":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                result = self.server.edit_pdf_store.detect_pagopa_notices(
+                    data.get("pages") or [],
+                    ai_fallback=bool(data.get("aiFallback", True)),
+                    use_ocr=bool(data.get("useOcr", True)),
+                    ocr_preset=str(data.get("ocrPreset") or cfg.get("ocr_preset", "balanced")),
+                )
+                self.respond(200, as_json(result))
+                return
+            if path == "/api/edit-pdf/pagopa/export":
+                data = self.request_json()
+                out_bytes, mime, out_name, meta = self.server.edit_pdf_store.export_pagopa_notices(
+                    data.get("pages") or [],
+                    data.get("notices"),
+                    output_name=str(data.get("outputName") or "Avvisi_PagoPA"),
+                    pdfa=data.get("pdfa") is True,
+                    include_csv=bool(data.get("includeCsv", True)),
+                )
+                self.respond(
+                    200,
+                    out_bytes,
+                    mime,
+                    out_name,
+                    extra_headers={
+                        "X-Pagopa-Count": str(int(meta.get("count") or 0)),
+                        "X-Pdfa-Validated": "true" if meta.get("validated") else "false",
+                        "X-Pdfa-Validator": str(meta.get("validator") or "none"),
+                    },
+                )
+                return
             if path == "/api/pdfa":
                 # Il contenuto della richiesta è JSON e non contiene dati personali.
                 self.request_body()
@@ -421,7 +610,17 @@ class Handler(SimpleHTTPRequestHandler):
                     result, report = convert_pdfa(source)
                 if not report["preflight"]:
                     raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
-                self.respond(200, result, "application/pdf", "Documento_PDF-A-2b.pdf")
+                self.respond(
+                    200,
+                    result,
+                    "application/pdf",
+                    "Documento_PDF-A-2b.pdf",
+                    extra_headers={
+                        "X-Pdfa-Validated": "true" if report.get("validated") else "false",
+                        "X-Pdfa-Validator": str(report.get("validator") or "preflight"),
+                        "X-Pdfa-Format": str(report.get("format") or "PDF/A-2b"),
+                    },
+                )
                 return
             if path == "/api/config/ai":
                 data = json.loads(self.request_body())
@@ -450,6 +649,16 @@ class Handler(SimpleHTTPRequestHandler):
                     patch["pii_excluded_tags"] = data.get("piiExcludedTags")
                 config_store.save_config(patch)
                 self.respond(200, as_json(config_store.get_public_config()))
+                return
+            if path == "/api/config/dashboard":
+                data = self.request_json()
+                saved = config_store.save_dashboard_prefs(None if data.get("reset") is True else data)
+                self.respond(200, as_json(saved))
+                return
+            if path == "/api/config/operator":
+                data = self.request_json()
+                saved = config_store.save_operator_profile(data, validate=True)
+                self.respond(200, as_json(saved))
                 return
             if path == "/api/trasparenza/instructions":
                 data = json.loads(self.request_body())
@@ -504,6 +713,77 @@ class Handler(SimpleHTTPRequestHandler):
                 res = pii_engine.uninstall_ocr_model()
                 self.respond(200, as_json(res))
                 return
+            if path == "/api/ocr/run":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                with self.server.lock:
+                    source = self.get_doc()
+                    filename = self.server.filename
+                    original_filename = self.server.original_filename or filename
+                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
+                    sig_flag = self.server.sig_flag
+                    tmp_copy = Path(self.server.tmp.name) / ("ocr_" + Path(source).name)
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    result = ocr_tools.run_hybrid_ocr(
+                        tmp_copy,
+                        filename=filename,
+                        mode=data.get("mode", "auto"),
+                        preset=data.get("preset", cfg.get("ocr_preset", "balanced")),
+                        ai_fallback=bool(data.get("aiFallback", True)),
+                    )
+                    result.pop("_pdfBytes", None)
+                    result.pop("_rawPages", None)
+                    result["filename"] = filename
+                    result["originalFilename"] = original_filename
+                    result["extractedFromP7m"] = extracted_from_p7m
+                    if extracted_from_p7m or sig_flag > 0:
+                        result["hasSignatures"] = True
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                self.respond(200, as_json(result))
+                return
+            if path == "/api/ocr/export":
+                data = self.request_json()
+                cfg = config_store.load_config()
+                fmt = str(data.get("format") or "pdf").strip().lower().lstrip(".")
+                with self.server.lock:
+                    source = self.get_doc()
+                    filename = self.server.filename
+                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
+                    tmp_copy = Path(self.server.tmp.name) / ("ocrexport_" + Path(source).name)
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    out_bytes, report = ocr_tools.export_ocr_document(
+                        tmp_copy,
+                        output_format=fmt,
+                        filename=filename,
+                        mode=data.get("mode", "auto"),
+                        preset=data.get("preset", cfg.get("ocr_preset", "balanced")),
+                        ai_fallback=bool(data.get("aiFallback", True)),
+                    )
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
+                stem = clean_stem(Path(filename or "Documento").stem)
+                if fmt == "docx":
+                    mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    out_name = f"{stem}_OCR.docx"
+                else:
+                    mime = "application/pdf"
+                    out_name = f"{stem}_OCR.pdf"
+                self.respond(
+                    200,
+                    out_bytes,
+                    mime,
+                    out_name,
+                    extra_headers={
+                        "X-Ocr-Avg-Confidence": f"{float(report.get('avgConfidence', 0.0)):.4f}",
+                        "X-Ocr-Ai-Fallback-Pages": str(len(report.get("aiFallbackPages") or [])),
+                        "X-Ocr-Cache-Hits": str(int(report.get("cacheHits") or 0)),
+                        "X-Ocr-Extracted-From-P7m": "true" if extracted_from_p7m else "false",
+                    },
+                )
+                return
             if path == "/api/trasparenza/inspect":
                 data = self.request_json()
                 cfg = config_store.load_config()
@@ -512,10 +792,14 @@ class Handler(SimpleHTTPRequestHandler):
                     filename = self.server.filename
                     pages = self.server.num_pages
                     sig_flag = self.server.sig_flag
+                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
                     tmp_copy = Path(self.server.tmp.name) / ("insp_" + Path(source).name)
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     pdfa_info = inspect_pdfa(tmp_copy)
+                    if extracted_from_p7m:
+                        pdfa_info["extractedFromP7m"] = True
+                        pdfa_info["hasSignatures"] = True
                     pii_result = pii_engine.suggest_pdf_redactions(
                         tmp_copy,
                         ocr_mode=data.get("ocrMode", cfg.get("ocr_mode", "auto")),
@@ -606,18 +890,19 @@ class Handler(SimpleHTTPRequestHandler):
                 event_payload = dict(data.get("event") if isinstance(data.get("event"), dict) else data)
                 custom_sp = data.get("newSpace")
                 if isinstance(custom_sp, dict) and str(custom_sp.get("name") or "").strip():
-                    added = calendar_tools.add_custom_space(
-                        root,
-                        str(custom_sp.get("name") or ""),
-                        color=str(custom_sp.get("color") or "#94a3b8"),
-                        domain=str(custom_sp.get("domain") or "spazi"),
-                    )
+                    # "Altro": il valore resta solo sull'evento e NON entra nell'elenco predefinito degli spazi.
+                    # Se coincide con uno spazio ufficiale (anche con refusi/abbreviazioni) viene ricondotto alla voce ufficiale.
+                    resolved = calendar_tools.resolve_space_name(str(custom_sp.get("name") or ""), calendar_tools.load_spaces(root))
+                    custom_name = resolved["name"] if resolved["status"] in ("exact", "auto") else str(custom_sp.get("name") or "").strip()
                     if custom_sp.get("target") == "backupSpace":
-                        event_payload["backupSpace"] = added["name"]
+                        event_payload["backupSpace"] = custom_name
                     else:
-                        event_payload["space"] = added["name"]
-                        event_payload["spaceColor"] = added["color"]
+                        event_payload["space"] = custom_name
+                        if resolved["status"] not in ("exact", "auto"):
+                            event_payload["spaceColor"] = str(custom_sp.get("color") or "#94a3b8")
                 validate_required = bool(data.get("validateRequired", False))
+                existing_id = str(event_payload.get("id") or "").strip()
+                old_years = calendar_tools.event_years_by_ids(root, [existing_id]) if existing_id else set()
                 saved = calendar_tools.save_event(
                     root,
                     event_payload,
@@ -626,7 +911,7 @@ class Handler(SimpleHTTPRequestHandler):
                 )
                 export_res = None
                 if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
+                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"saved": saved, "exportResult": export_res, "state": state}))
                 return
@@ -636,28 +921,25 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
+                old_years: set[int] = set()
+                for ev in calendar_tools.load_events(root):
+                    old_years |= calendar_tools._event_years(ev)
                 cleanup_res = calendar_tools.cleanup_duplicates(root)
                 export_res = None
                 if cleanup_res.get("removedCount", 0) > 0 and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
+                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"cleanupResult": cleanup_res, "exportResult": export_res, "state": state}))
                 return
             if path == "/api/calendar/events/clear":
-                # BETA-ONLY: NON portare mai questa funzione di cancellazione massiva nel canale Stabile (main)!
                 self.request_json()
-                if APP_CHANNEL != "beta":
-                    raise PermissionError("La cancellazione massiva di tutti gli eventi è disponibile solo nella versione Beta.")
                 cfg = calendar_tools.get_calendar_config()
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
-                removed_count = calendar_tools.clear_all_events(root)
-                export_res = None
-                if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
+                clear_res = calendar_tools.clear_all_events_with_backup(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"removedCount": removed_count, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"removedCount": clear_res.get("removedCount", 0), "clearResult": clear_res, "state": state}))
                 return
             if path == "/api/calendar/events/normalize-texts":
                 self.request_json()
@@ -692,10 +974,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
-                moved = calendar_tools.move_event(root, str(data.get("id") or ""), str(data.get("startDate") or ""))
+                ev_id = str(data.get("id") or "")
+                old_years = calendar_tools.event_years_by_ids(root, [ev_id])
+                moved = calendar_tools.move_event(root, ev_id, str(data.get("startDate") or ""))
                 export_res = None
                 if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
+                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"event": moved, "exportResult": export_res, "state": state}))
                 return
@@ -705,12 +989,60 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
+                years = calendar_tools.event_years_by_ids(root, [str(data.get("id") or "")])
                 deleted = calendar_tools.delete_event(root, str(data.get("id") or ""))
                 export_res = None
                 if deleted and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
+                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=years)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"deleted": deleted, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/delete-many":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                res = calendar_tools.delete_events(root, [str(x) for x in (data.get("ids") or [])])
+                export_res = None
+                if res.get("deletedCount", 0) and cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=set(res.get("years") or []))
+                del_locked = list(res.get("locked") or [])
+                if del_locked:
+                    if export_res is None:
+                        export_res = {"written": [], "yearWritten": [], "removedFiles": [], "locked": del_locked}
+                    else:
+                        export_res["locked"] = list(export_res.get("locked") or []) + del_locked
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"deletedCount": res.get("deletedCount", 0), "locked": del_locked, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/calendar/events/export-selected":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                import calendar_exporters
+                content, name, mime = calendar_exporters.export_events(Path(cfg["rootDir"]), [str(x) for x in (data.get("ids") or [])], str(data.get("format") or ""))
+                self.respond(200, content, mime, name)
+                return
+            if path in ("/api/calendar/trash/restore", "/api/calendar/trash/delete", "/api/calendar/trash/delete-all"):
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                result: dict = {}
+                export_res = None
+                if path.endswith("/restore"):
+                    result = calendar_tools.restore_trash_snapshot(root, str(data.get("id") or ""))
+                    if result.get("restoredCount", 0):
+                        export_res = calendar_tools.publish_exports(root, cfg)
+                elif path.endswith("/delete-all"):
+                    result = {"deletedCount": calendar_tools.delete_all_trash(root)}
+                else:
+                    result = {"deleted": calendar_tools.delete_trash_snapshot(root, str(data.get("id") or ""))}
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"result": result, "exportResult": export_res, "state": state}))
                 return
             if path == "/api/calendar/spaces":
                 data = self.request_json()
@@ -719,8 +1051,11 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 calendar_tools.save_spaces(root, data.get("spaces") or [])
+                export_res = None
+                if cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"state": state}))
+                self.respond(200, as_json({"exportResult": export_res, "state": state}))
                 return
             if path == "/api/calendar/export":
                 self.request_json()
@@ -735,19 +1070,73 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/calendar/import":
                 qs = parse_qs(urlparse(self.path).query)
                 commit = (qs.get("commit", ["0"])[0] or "0") == "1"
+                mode = (qs.get("mode", ["auto"])[0] or "auto").strip().lower()
                 raw_name = self.headers.get("X-Calendar-Filename", "calendario.pdf")
                 filename = Path(unquote(raw_name.replace("\\", "/"))).name
                 content = self.request_body()
                 cfg = calendar_tools.get_calendar_config()
                 root = Path(cfg["rootDir"]) if cfg["rootDir"] else None
-                res = calendar_tools.import_events_from_bytes(filename, content, root, commit=commit)
+                res = calendar_tools.import_events_from_bytes(filename, content, root, commit=commit, mode=mode)
                 export_res = None
                 if commit and root and res.get("importedCount", 0) > 0 and cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"importResult": res, "exportResult": export_res, "state": state}))
                 return
+            if path == "/api/calendar/import/commit":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                events_payload = data.get("events") if isinstance(data, dict) else []
+                res = calendar_tools.commit_imported_events(root, events_payload if isinstance(events_payload, list) else [])
+                export_res = None
+                if res.get("importedCount", 0) > 0 and cfg.get("autoExport"):
+                    export_res = calendar_tools.publish_exports(root, cfg)
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"importResult": res, "exportResult": export_res, "state": state}))
+                return
+            if path == "/api/startup/remote-version-policy":
+                data = self.request_json()
+                startup_safety.set_remote_version_policy(data if isinstance(data, dict) else None)
+                self.respond(200, as_json(startup_safety.run_startup_safety_checks(run_migration=False)))
+                return
+            if path == "/api/startup/paths/repair":
+                data = self.request_json()
+                patch = {}
+                for key in ("rootDir", "spaceReportsDir", "centroSocialeSecondaryDir"):
+                    if key in data:
+                        patch[key] = data.get(key) or ""
+                if patch:
+                    calendar_tools.save_calendar_config(patch)
+                safety = startup_safety.run_startup_safety_checks(run_migration=True)
+                if not safety["versionPolicy"]["blocked"] and "root" not in safety["paths"]["suspendedSyncTargets"] and "database" not in safety["paths"]["suspendedSyncTargets"]:
+                    calendar_tools.sync_calendar_on_startup()
+                state = calendar_tools.get_calendar_state()
+                self.respond(200, as_json({"safety": safety, "calendarState": state}))
+                return
+            if path == "/api/startup/legacy-residues/archive":
+                data = self.request_json()
+                raw_paths = data.get("paths") if isinstance(data, dict) else None
+                paths = [str(p) for p in raw_paths] if isinstance(raw_paths, list) else None
+                res = startup_safety.archive_legacy_residues(paths)
+                self.respond(200, as_json(res))
+                return
+            if path == "/api/startup/legacy-residues/ignore":
+                data = self.request_json()
+                raw_paths = data.get("paths") if isinstance(data, dict) else None
+                paths = [str(p) for p in raw_paths] if isinstance(raw_paths, list) else None
+                res = startup_safety.ignore_legacy_residues(paths)
+                self.respond(200, as_json(res))
+                return
             self.fail("Funzione non disponibile", 404)
+        except startup_safety.VersionBlockedError as exc:
+            self.respond(426, as_json({
+                "error": str(exc),
+                "code": "VERSION_BLOCKED",
+                "versionPolicy": exc.policy,
+            }))
         except Exception as exc:
             if os.getenv("PDF_SUITE_DEBUG") == "1":
                 traceback.print_exc()
@@ -767,6 +1156,7 @@ def main():
     print("Per terminare: CTRL+C")
     if os.getenv("PDF_SUITE_NO_BROWSER") != "1":
         Timer(1.0, lambda: webbrowser.open(url)).start()
+    Thread(target=calendar_tools.sync_calendar_on_startup, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

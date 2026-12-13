@@ -7,8 +7,13 @@ export type OfficeRole =
 
 export type UploadMeta = {
   filename: string;
+  originalFilename?: string;
   pages: number;
   signatureFlag: number;
+  hasSignatures?: boolean;
+  extractedFromP7m?: boolean;
+  convertedFromDocx?: boolean;
+  docxEngine?: string;
 };
 
 export type PdfaInspection = {
@@ -19,6 +24,7 @@ export type PdfaInspection = {
   label: string;
   hasOutputIntent: boolean;
   hasSignatures: boolean;
+  extractedFromP7m?: boolean;
   signatureFlag: number;
   pages: number;
   scannedPages: number[];
@@ -120,6 +126,20 @@ export type ApiKeyEntry = {
   source: "env" | "config";
 };
 
+export type OperatorProfile = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  full_name: string;
+  configured: boolean;
+};
+
+export type EventAuditMeta = {
+  full_name: string;
+  email: string;
+  at: string;
+};
+
 export type AiConfig = {
   hasApiKey: boolean;
   apiKeySource: "env" | "config" | "none";
@@ -132,6 +152,7 @@ export type AiConfig = {
   ocrPreset: "fast" | "balanced" | "accurate";
   ocrRedactSeals: boolean;
   piiExcludedTags: string[];
+  operatorProfile?: OperatorProfile;
 };
 
 export type AiActivity = {
@@ -200,6 +221,13 @@ export type CalendarSpace = {
   textColor: string;
   domain: CalendarDomain;
   checkConflicts: boolean;
+  isCentroSociale?: boolean;
+  splitReportGroup?: string;
+};
+
+export type RoomConfig = CalendarSpace & {
+  isCentroSociale: boolean;
+  aliases?: string[];
 };
 
 export type CalendarScheduleSlot = {
@@ -212,6 +240,20 @@ export type CalendarExtendedSchedule = {
   saturday: CalendarScheduleSlot;
   holiday: CalendarScheduleSlot;
   exceptions: string;
+};
+
+export type CalendarImportMeta = {
+  sourceFilename: string;
+  sourceKind: string;
+  sourceSha256: string;
+  engineUsed: "local" | "ai";
+  ocrUsed: boolean;
+  extractedFromP7m: boolean;
+  aiModel: string;
+  aiProvider: string;
+  rawSpace: string;
+  spaceMatchScore: number | null;
+  importedAt: string;
 };
 
 export type CalendarEvent = {
@@ -243,6 +285,9 @@ export type CalendarEvent = {
   serviceNote: string;
   internalNotes: string;
   updatedAt: string;
+  importMeta?: CalendarImportMeta;
+  created_by?: EventAuditMeta | null;
+  updated_by?: EventAuditMeta | null;
 };
 
 export type CalendarConflict = {
@@ -273,6 +318,46 @@ export type CalendarConfig = {
   docSubtitle: string;
   docBanner: string;
   entityName: string;
+  spaceReportsDir?: string;
+  centroSocialeSecondaryDir?: string;
+};
+
+export type CalendarSyncLockedItem = {
+  format: string;
+  filename: string;
+  reason: string;
+};
+
+export type CalendarSyncStatus = {
+  autoSynced?: boolean;
+  reasons?: string[];
+  locked?: CalendarSyncLockedItem[];
+  restoredSecondaryFiles?: string[];
+  lastSyncDate?: string;
+};
+
+export type CalendarTrashEventSummary = {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  space: string;
+  status: CalendarStatus;
+};
+
+export type CalendarTrashSnapshot = {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  eventCount: number;
+  years?: number[];
+  daysLeft: number;
+  legacy?: boolean;
+  origin?: string;
+  storageLocation?: string;
+  eventsSummary?: CalendarTrashEventSummary[];
+  summaryTruncated?: boolean;
 };
 
 export type CalendarStateResponse = {
@@ -294,4 +379,360 @@ export type CalendarStateResponse = {
   conflicts: CalendarConflict[];
   duplicateCount?: number;
   exportFiles: CalendarExportFile[];
+  yearExports?: Array<{
+    year: number;
+    folder: string;
+    files: CalendarExportFile[];
+  }>;
+  rollingWindow?: {
+    start: string;
+    end: string;
+  };
+  trash?: CalendarTrashSnapshot[];
+  syncStatus?: CalendarSyncStatus;
+  operatorProfile?: OperatorProfile;
+  versionBlocked?: boolean;
+  versionPolicy?: VersionPolicyStatus;
+  suspendedPaths?: string[];
+  pathValidation?: PathValidationStatus;
+  legacyResidues?: LegacyResiduesStatus;
+};
+
+export type CalendarImportResult = {
+  sourceKind: string;
+  detectedFormat?: string;
+  engineUsed?: "local" | "ai";
+  aiReason?: string;
+  modelUsed?: string;
+  providerUsed?: string;
+  ocrUsed?: boolean;
+  extractedFromP7m?: boolean;
+  originalFilename?: string;
+  warnings?: string[];
+  parsedCount: number;
+  newCount: number;
+  duplicateCount: number;
+  importedCount: number;
+  events?: CalendarEvent[];
+  preview: Array<{
+    id?: string;
+    startDate: string;
+    endDate: string;
+    startTime: string;
+    endTime?: string;
+    title: string;
+    description?: string;
+    space: string;
+    spaceColor: string;
+    category: CalendarCategory;
+    status: CalendarStatus;
+    organizer?: string;
+    ancRequested?: boolean;
+    serviceNote: string;
+  }>;
+};
+
+export type DashboardArea =
+  | "trasparenza"
+  | "affidamenti5k"
+  | "spazi"
+  | "palestre"
+  | "manifestazioni"
+  | "calendario"
+  | "pdf"
+  | "sistema";
+
+export type AlertPriority = "critical" | "high" | "medium" | "low" | "info";
+
+export type DashboardAlert = {
+  id: string;
+  area: DashboardArea;
+  icon: string;
+  title: string;
+  priority: AlertPriority;
+  description: string;
+  actionLabel?: string;
+  actionTarget?: string;
+  createdAt?: string;
+  dismissible?: boolean;
+  metadata?: Record<string, unknown>;
+};
+
+export type DashboardSectionId =
+  | "calendario"
+  | "trasparenza"
+  | "affidamenti5k"
+  | "spazi"
+  | "palestre"
+  | "manifestazioni";
+
+export type DashboardBlockSize = "compact" | "normal" | "wide";
+
+export type DashboardPreferences = {
+  order: DashboardSectionId[];
+  hidden: DashboardSectionId[];
+  sizes: Record<DashboardSectionId, DashboardBlockSize>;
+};
+
+export type AcroFormFieldType =
+  | "text"
+  | "checkbox"
+  | "radio"
+  | "signature"
+  | "date"
+  | "dropdown"
+  | "multiline"
+  | "button";
+
+export type AcroFormField = {
+  fieldType: AcroFormFieldType;
+  page: number;
+  bbox: [number, number, number, number];
+  label: string;
+  confidence: number;
+  name?: string;
+  value?: string;
+  required?: boolean;
+  normalized?: boolean;
+  source?: "native" | "heuristic" | "ai";
+};
+
+export type OcrPageResult = {
+  page: number;
+  text: string;
+  avgConfidence: number;
+  aiFallbackUsed: boolean;
+  needsAiFallback?: boolean;
+  engine?: string;
+  dpi?: number;
+  angle?: number;
+  lineCount?: number;
+  sourceSha256?: string;
+  warnings?: string[];
+  triggers?: string[];
+};
+
+export type OcrStatusResponse = {
+  available: boolean;
+  runtimeOk: boolean;
+  presets: string[];
+  loaded: string[];
+  modelsDir: string;
+  engine: string;
+  aiConfigured: boolean;
+  cacheStats?: {
+    rootDir: string;
+    entries: number;
+    bytes: number;
+  };
+};
+
+export type OcrRunResponse = {
+  filename: string;
+  originalFilename: string;
+  extractedFromP7m: boolean;
+  hasSignatures: boolean;
+  sha256: string;
+  pages: number;
+  mode: "auto" | "force" | "off";
+  preset: "fast" | "balanced" | "accurate";
+  ocrPages: number[];
+  aiFallbackPages: number[];
+  aiFallbackTriggeredPages: number[];
+  cacheHits: number;
+  avgConfidence: number;
+  pageResults: OcrPageResult[];
+  fullText: string;
+};
+
+export type EditPdfPageSize = {
+  page: number;
+  width: number;
+  height: number;
+  rotation: number;
+};
+
+export type EditPdfPagopaHint = {
+  detected: boolean;
+  suspected: boolean;
+  exactMatches: number;
+  markerMatches: number;
+  totalPages: number;
+};
+
+export type EditPdfDocMeta = {
+  docId: string;
+  filename: string;
+  originalFilename: string;
+  pages: number;
+  signatureFlag: number;
+  hasSignatures: boolean;
+  extractedFromP7m: boolean;
+  p7mLayers: number;
+  convertedFromDocx?: boolean;
+  docxEngine?: string;
+  scannedPages?: number[];
+  isScanned?: boolean;
+  pagopaHint?: EditPdfPagopaHint;
+  pageSizes: EditPdfPageSize[];
+};
+
+export type EditPdfAnnotation = {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  color: string;
+  background: string;
+  bold: boolean;
+};
+
+export type EditPdfWorkspacePage = {
+  uid: string;
+  docId: string;
+  docName: string;
+  originalFilename: string;
+  extractedFromP7m: boolean;
+  hasSignatures: boolean;
+  sourcePage: number;
+  width: number;
+  height: number;
+  colorIndex: number;
+  annotations: EditPdfAnnotation[];
+  formFields?: AcroFormField[];
+};
+
+export type EditPdfAcroFormDetectResponse = {
+  fields: AcroFormField[];
+  pages: Array<{
+    page: number;
+    docId: string;
+    sourcePage: number;
+    ocrUsed: boolean;
+    aiFallbackUsed: boolean;
+    fieldCount: number;
+  }>;
+  totalFields: number;
+  countsBySource: {
+    native: number;
+    heuristic: number;
+    ai: number;
+  };
+  aiFallbackUsed: boolean;
+  aiPages: number[];
+  ocrPages: number[];
+  warnings: string[];
+};
+
+export type EditPdfPagopaNotice = {
+  page: number;
+  docId: string;
+  sourcePage: number;
+  destinatario: string;
+  nome: string;
+  cognome: string;
+  codiceFiscale: string;
+  cfCheck: "match" | "mismatch" | "missing" | "format";
+  filename: string;
+  stem: string;
+  recognized: boolean;
+  needsReview: boolean;
+  source: "regex" | "regex_relaxed" | "ai" | "none";
+  confidence: number;
+  aiFallbackUsed: boolean;
+  ocrUsed?: boolean;
+  error?: string;
+};
+
+export type EditPdfPagopaDetectResponse = {
+  isPagopaDocument: boolean;
+  totalPages: number;
+  recognizedCount: number;
+  reviewCount: number;
+  regexCount: number;
+  aiFallbackCount: number;
+  notices: EditPdfPagopaNotice[];
+  suggestedRanges: Array<{name: string; spec: string}>;
+};
+
+export type EditPdfExportMode = "single" | "split_pages" | "split_ranges";
+
+export type EditPdfSplitRange = {
+  id: string;
+  name: string;
+  spec: string;
+};
+
+export type VersionPolicyStatus = {
+  currentVersion: string;
+  minRequiredVersion: string;
+  blocked: boolean;
+  source: string;
+  reason: string;
+  schemaVersion?: number;
+  sources?: {
+    local: string;
+    sharepoint: string;
+    remote: string;
+  };
+};
+
+export type PathValidationItem = {
+  key: "rootDir" | "databaseDir" | "spaceReportsDir" | "centroSocialeSecondaryDir";
+  configKey: "rootDir" | "spaceReportsDir" | "centroSocialeSecondaryDir";
+  syncTarget: "root" | "database" | "spaceReports" | "centroSocialeSecondary";
+  label: string;
+  path: string;
+  exists: boolean;
+  optional: boolean;
+  reason?: string;
+  missingSubdir?: string;
+};
+
+export type PathValidationStatus = {
+  valid: boolean;
+  checked: PathValidationItem[];
+  missing: PathValidationItem[];
+  suspendedSyncTargets: string[];
+};
+
+export type MigrationStatus = {
+  ranNow: boolean;
+  migratedToVersion: string;
+  scannedCount: number;
+  migratedCount: number;
+  spacesNormalized: number;
+  auditFallbacksAdded: number;
+  errors: Array<{file: string; error: string}>;
+};
+
+export type LegacyResidueItem = {
+  path: string;
+  normPath: string;
+  baseDir: string;
+  relativePath: string;
+  name: string;
+  location: string;
+  itemType: "file" | "directory";
+  kind: string;
+  reason: string;
+  size: number;
+};
+
+export type LegacyResiduesStatus = {
+  archiveFolderName: string;
+  items: LegacyResidueItem[];
+  pending: LegacyResidueItem[];
+  count: number;
+  pendingCount: number;
+};
+
+export type StartupSafetyReport = {
+  paths: PathValidationStatus;
+  versionPolicy: VersionPolicyStatus;
+  migration: MigrationStatus;
+  legacyResidues: LegacyResiduesStatus;
 };

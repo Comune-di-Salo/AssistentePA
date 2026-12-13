@@ -1,0 +1,41 @@
+# Skill: Calendar Sync & Storage (`calendar_sync`)
+
+## 1. Architettura dati su cartella sincronizzata (`engine/calendar_tools.py`)
+- Root utente configurata contiene i file esportati e la sottocartella tecnica `_dati_calendario/`:
+  - `eventi/<id>.json`: **1 file JSON per singolo evento** (anti-conflitto OneDrive/SharePoint).
+  - `spazi.json`: anagrafica ufficiale spazi/sale, colori, dominio e `checkConflicts`.
+  - `meta.json`: metadati pubblicazione e stato sincronizzazione.
+- **Database permanente**: gli eventi JSON in `_dati_calendario/eventi/` **non scadono mai** e non vengono mai eliminati automaticamente per decorrenza temporale.
+
+## 2. Schema JSON evento (`CalendarEvent`) e Audit Operatore Locale
+- Campi obbligatori/strutturali: `id`, `title`, `description`, `startDate`, `endDate` (`YYYY-MM-DD`), `startTime`, `endTime`, `openingTime`, `extended`, `schedule` (`weekday`/`saturday`/`holiday`/`exceptions`), `space`, `spaceColor`, `backupSpace`, `category`, `nature` (`comunale`/`patrocinata`/`terzi`/`istituzionale`), `visibility` (`pubblico`/`privato`), `tags`, `domain` (`manifestazioni`/`spazi`/`palestre`/`istituzionale`), `status` (`confermato`/`da_confermare`/`annullato`), `organizer`, `ancRequested`, `ancNotes`, `ancNotified`, `ancNotifiedAt`, `missingFields`, `serviceNote`, `internalNotes`, `updatedAt`.
+- **Profilo Operatore Locale (solo PC, mai SharePoint)**: `config_store.py` salva `operator_profile` (`first_name`, `last_name`, `email`) nel `config.json` locale dell'app (`/api/config/operator`). Se non configurato, l'app/calendario mostra la modale guidata `OperatorProfileModal` prima di operare sul calendario; modificabile in qualsiasi momento da Impostazioni -> "Profilo Operatore".
+- **Audit nei singoli `eventi/<id>.json`**: `created_by` e `updated_by` (`{"full_name", "email", "at"}`) vengono popolati automaticamente su inserimento singolo e importazione massiva (`.docx`, `.pdf`, `.p7m`, `.xlsx`, `.ics`/`.ical`/`.vcs`, `.csv`, `.json`, `.xml`). Ogni modifica successiva mantiene intatto `created_by` e aggiorna `updated_by`. I vecchi `.json` privi di questi campi sono gestiti in retrocompatibilità mostrando `"Autore non registrato"` in UI.
+- **Visibilità solo in App ed esclusione totale dagli export**: `created_by` e `updated_by` sono mostrati nella Vista Elenco (con filtro rapido per autore) e nel modale dettaglio evento, ma vengono **rigorosamente esclusi** tramite `_strip_audit_from_events()` da tutti i file esportati o sincronizzati (`.docx`, `.pdf`, `.xlsx`, `.ics`/`.ical`/`.vcs`, `.csv`, `.xml`, report sale e cartella secondaria protetta Centro Sociale).
+
+## 3. Regola della doppia finestra (SOLO file esportati)
+- Applicata da `publish_exports()` e `calendar_space_reports.publish_space_reports()` ai soli file generati (`.xlsx`, `.docx`, `.pdf`):
+  - **Cartella principale**: finestra mobile **da oggi a +6 mesi** (`ROLLING_EXPORT_MONTHS = 6`), sovrascritta a ogni sincronizzazione.
+  - **Sottocartelle `YYYY/`**: tutti gli eventi dell'**intero anno solare** (`01/01`–`31/12`; eventi a cavallo d'anno compaiono in entrambi gli anni). Se un anno resta vuoto, rimuovere i relativi export.
+
+## 4. Filtri report per sale e destinazione secondaria (`engine/calendar_space_reports.py`)
+- **Destinazioni configurabili**:
+  - `calendar_space_reports_dir` (`spaceReportsDir`): cartella report sale principale (Centro Sociale + Sala Provveditori).
+  - `calendar_centro_sociale_secondary_dir` (`centroSocialeSecondaryDir`): cartella secondaria opzionale dedicata esclusivamente al Centro Sociale.
+- **Centro Sociale** (`split_rooms: True`): genera **un unico file** per formato (`Centro_Sociale.xlsx`, `.docx`, `.pdf`) contenente **sezioni/fogli distinti** per ciascuna sala interna appartenente al gruppo (mai accorpate, escludendo eventi annullati).
+- **Sala Provveditori** (`split_rooms: False`): genera **un unico file aggregato** per formato (`Sala_Provveditori.xlsx`, `.docx`, `.pdf`) nella sola cartella report sale principale.
+- **Protezione anti-modifica (destinazione secondaria Centro Sociale)**:
+  - File esportati con attributo filesystem di sola lettura (`_set_readonly()`) e protezione documento su `.docx` (`word/settings.xml` `w:documentProtection w:edit="readOnly" w:enforcement="1"`) e `.xlsx` (`ws.protection.sheet = True`, `wb.security.lockStructure = True`).
+  - Gli hash SHA-256 sono salvati localmente in `calendar_sync_state.json` (`config_store.get_data_dir()`). Ad ogni sync o refresh (`detect_secondary_tampering()`), file alterati, mancanti o sbloccati vengono temporaneamente sbloccati, sovrascritti forzatamente dal DB `.json` e reimpostati in sola lettura.
+- **Resilienza anti-lock**: scrittura atomica su file temporaneo + `os.replace()`; eventuali `PermissionError` (file aperto in Word/Excel) saltano il singolo file con avviso non bloccante senza interrompere la sincronizzazione.
+
+## 5. Trigger automatici multi-utente (`sync_if_needed()`, `sync_calendar_on_startup()`)
+- Stato locale per-PC salvato in `calendar_sync_state.json` (`lastSyncDate`, `eventsFingerprint` da `mtime_ns` + `size`, `configSignature`, `secondaryFiles` SHA-256).
+- Scatto automatico della sincronizzazione e dello scorrimento finestra `oggi -> oggi + 6 mesi`:
+  1. Ad ogni aggiunta, modifica, spostamento, importazione o cancellazione eventi / spazi.
+  2. All'avvio del backend (`sync_calendar_on_startup()`), all'apertura del Calendario e al cambio della data giornaliera/anno (`lastSyncDate < oggi`).
+  3. Su focus finestra (`focus` / `visibilitychange`), controllo periodico o pulsante Aggiorna quando `compute_events_fingerprint()` rileva modifiche `.json` di colleghi su SharePoint.
+
+## 6. Retention backup e pulizia anagrafica sale
+- **Cestino / Backup SharePoint**: gli eventi eliminati con "Elimina tutti" vengono salvati in `_dati_calendario/_backup_eventi/<timestamp>/` nella cartella SharePoint condivisa (retrocompatibile in lettura con eventuali snapshot già in `<root>/_backup_eventi/`) con ispezione Time-Machine e rimozione automatica dopo **30 giorni** (`TRASH_RETENTION_DAYS = 30`, `purge_expired_trash()`).
+- **Pulizia anagrafica sale**: `load_spaces()` e `save_spaces()` applicano `_migrate_legacy_spaces()`, rimuovono voci in `OBSOLETE_SPACE_KEYS` per nome normalizzato (indipendentemente dall'`id`), mappano `LEGACY_SPACE_ALIASES`, impongono Title Case su `Centro Sociale Sala Conferenze` e risolvono i nomi importati tramite Levenshtein + fallback semantico `match_room_name` (`ai_adapter`).

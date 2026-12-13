@@ -43,6 +43,10 @@
       {
         "from": "../dist/ghostscript",
         "to": "ghostscript"
+      },
+      {
+        "from": "../version.json",
+        "to": "version.json"
       }
     ],
     "win": {

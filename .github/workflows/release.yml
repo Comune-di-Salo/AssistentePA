@@ -110,6 +110,7 @@ jobs:
         run: |
           $required = @(
             'server.py',
+            'version.json',
             'requirements.txt',
             'installer.iss',
             'modern-react/package.json',
@@ -132,6 +133,7 @@ jobs:
             'engine/pii_engine.py',
             'engine/qr_tools.py',
             'engine/calendar_tools.py',
+            'engine/startup_safety.py',
             'engine/assets/comune_salo_logo.png',
             'engine/docmd/__init__.py',
             'modern-react/src/PDFTools.tsx',
@@ -288,6 +290,7 @@ jobs:
             '--hidden-import', 'pii_engine',
             '--hidden-import', 'qr_tools',
             '--hidden-import', 'calendar_tools',
+            '--hidden-import', 'startup_safety',
             '--hidden-import', 'openpyxl',
             '--hidden-import', 'qrcode',
             '--hidden-import', 'PIL',
@@ -307,6 +310,7 @@ jobs:
             '--collect-all', 'tokenizers',
             '--add-data', 'engine;engine',
             '--add-data', 'web;web',
+            '--add-data', 'version.json;.',
             'server.py'
           )
           & python -m PyInstaller @arguments
@@ -439,15 +443,15 @@ jobs:
           ($notesLines -join "`n") | Set-Content -Path $notesFile -Encoding UTF8
 
           if ("${{ steps.version.outputs.release_exists }}" -eq "true") {
-            gh release upload $tag $setupFile --clobber
+            gh release upload $tag $setupFile version.json --clobber
             gh release edit $tag --notes-file $notesFile
           } elseif ($channel -eq "beta") {
-            gh release create $tag $setupFile `
+            gh release create $tag $setupFile version.json `
               --title "Assistente PA Beta v$ver" `
               --prerelease `
               --notes-file $notesFile
           } else {
-            gh release create $tag $setupFile `
+            gh release create $tag $setupFile version.json `
               --title "Assistente PA v$ver" `
               --notes-file $notesFile
           }

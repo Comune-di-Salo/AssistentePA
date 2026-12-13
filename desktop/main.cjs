@@ -11,6 +11,7 @@ const { randomBytes } = require('node:crypto');
 const updater = require('./updater.cjs');
 
 let backend = null;
+let backendBaseUrl = null;
 let win = null;
 let shuttingDown = false;
 let updateBusy = false;
@@ -40,6 +41,9 @@ let updateState = {
   currentVersion: APP_VERSION,
   channel: APP_CHANNEL,
   remoteVersion: null,
+  minRequiredVersion: null,
+  minRequiredReason: '',
+  updateRequired: false,
   releaseUrl: updater.getReleasesUrl(APP_VERSION),
   notes: '',
   progress: null,
@@ -175,6 +179,27 @@ function windowIcon() {
   return candidates.find((p) => fs.existsSync(p));
 }
 
+async function notifyBackendVersionPolicy(policy) {
+  if (!backendBaseUrl || !policy || !policy.minRequiredVersion) return;
+  try {
+    await fetch(backendBaseUrl + '/api/startup/remote-version-policy', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PDF-Suite-Token': token,
+      },
+      body: JSON.stringify({
+        minRequiredVersion: policy.minRequiredVersion,
+        reason: policy.reason || '',
+        source: policy.source || 'github',
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch (_) {
+    // non bloccante se il backend sta chiudendosi
+  }
+}
+
 async function checkUpdates({ promptUser = false } = {}) {
   if (updateBusy) return updateState;
   updateBusy = true;
@@ -183,8 +208,31 @@ async function checkUpdates({ promptUser = false } = {}) {
     progress: null,
     message: 'Controllo aggiornamenti su GitHub in corso…',
   });
+  let release = null;
+  let releaseError = null;
   try {
-    const release = await updater.fetchLatestRelease(APP_VERSION, { channel: APP_CHANNEL });
+    release = await updater.fetchLatestRelease(APP_VERSION, { channel: APP_CHANNEL });
+  } catch (err) {
+    releaseError = err;
+  }
+
+  let policy = null;
+  try {
+    policy = await updater.checkVersionPolicy(APP_VERSION, { channel: APP_CHANNEL, release });
+    await notifyBackendVersionPolicy(policy);
+  } catch (_) {
+    policy = null;
+  }
+
+  const policyPatch = policy
+    ? {
+        minRequiredVersion: policy.minRequiredVersion,
+        minRequiredReason: policy.reason || '',
+        updateRequired: Boolean(policy.blocked),
+      }
+    : {};
+
+  try {
     if (release) {
       availableRelease = release;
       publishUpdateState({
@@ -193,18 +241,26 @@ async function checkUpdates({ promptUser = false } = {}) {
         releaseUrl: release.releaseUrl,
         notes: release.notes || '',
         progress: null,
-        message: `È disponibile la versione v${release.version} (attuale: v${APP_VERSION}).`,
+        ...policyPatch,
+        message: policy?.blocked
+          ? `Aggiornamento obbligatorio richiesto (minima: v${policy.minRequiredVersion}, disponibile: v${release.version}).`
+          : `È disponibile la versione v${release.version} (attuale: v${APP_VERSION}).`,
       });
       if (promptUser && win && !win.isDestroyed()) {
         const answer = await dialog.showMessageBox(win, {
-          type: 'info',
+          type: policy?.blocked ? 'warning' : 'info',
           buttons: ['Aggiorna ora', 'Più tardi'],
           defaultId: 0,
           cancelId: 1,
           title: `Aggiornamento disponibile — ${APP_DISPLAY_NAME}`,
-          message: `È disponibile una nuova versione: v${release.version}`,
+          message: policy?.blocked
+            ? `Aggiornamento obbligatorio: v${release.version}`
+            : `È disponibile una nuova versione: v${release.version}`,
           detail:
             `Versione installata: v${APP_VERSION} (canale ${APP_CHANNEL === 'beta' ? 'Beta' : 'Stabile'}).\n` +
+            (policy?.blocked && policy.minRequiredVersion
+              ? `Versione minima richiesta per SharePoint: v${policy.minRequiredVersion}.\n`
+              : '') +
             "Vuoi scaricare e installare l'aggiornamento automaticamente ora?",
         });
         updateBusy = false;
@@ -213,21 +269,23 @@ async function checkUpdates({ promptUser = false } = {}) {
         }
         return updateState;
       }
+    } else if (releaseError) {
+      publishUpdateState({
+        status: 'error',
+        progress: null,
+        ...policyPatch,
+        message: 'Impossibile verificare gli aggiornamenti (offline o GitHub non raggiungibile).',
+      });
     } else {
       availableRelease = null;
       publishUpdateState({
         status: 'up-to-date',
         remoteVersion: null,
         progress: null,
+        ...policyPatch,
         message: `Applicazione aggiornata all'ultima versione disponibile (v${APP_VERSION}).`,
       });
     }
-  } catch (err) {
-    publishUpdateState({
-      status: 'error',
-      progress: null,
-      message: 'Impossibile verificare gli aggiornamenti (offline o GitHub non raggiungibile).',
-    });
   } finally {
     updateBusy = false;
   }
@@ -384,6 +442,35 @@ function registerIpc() {
     }
     return false;
   });
+
+  ipcMain.handle('pdfsuite:save-file', async (_event, payload) => {
+    try {
+      const opts = payload && typeof payload === 'object' ? payload : {};
+      const defaultPath = String(opts.defaultPath || opts.filename || 'documento_OCR.pdf').trim();
+      const filters = Array.isArray(opts.filters) && opts.filters.length
+        ? opts.filters
+        : [
+            { name: 'Documenti PDF', extensions: ['pdf'] },
+            { name: 'Documenti Word', extensions: ['docx'] },
+          ];
+      const base64Data = String(opts.base64Data || '').trim();
+      if (!base64Data) {
+        return { cancelled: true, path: '', error: 'Nessun contenuto da salvare.' };
+      }
+      const res = await dialog.showSaveDialog(win, {
+        title: String(opts.title || 'Salva documento elaborato'),
+        defaultPath,
+        filters,
+      });
+      if (res.canceled || !res.filePath) {
+        return { cancelled: true, path: '' };
+      }
+      fs.writeFileSync(res.filePath, Buffer.from(base64Data, 'base64'));
+      return { cancelled: false, path: res.filePath };
+    } catch (err) {
+      return { cancelled: true, path: '', error: String(err && err.message ? err.message : err) };
+    }
+  });
 }
 
 async function launch() {
@@ -391,6 +478,7 @@ async function launch() {
   if (!fs.existsSync(exe)) throw new Error('Motore PDF non trovato: ' + exe);
   const port = await getFreePort();
   const base = 'http://127.0.0.1:' + port;
+  backendBaseUrl = base;
   const allowedURL = new URL(base);
   const gsRoot = app.isPackaged
     ? path.join(process.resourcesPath, 'ghostscript')
@@ -444,7 +532,11 @@ async function launch() {
       webviewTag: false,
     },
   });
-  win.once('ready-to-show', () => win && win.show());
+  win.once('ready-to-show', () => {
+    if (!win || win.isDestroyed()) return;
+    win.maximize();
+    win.show();
+  });
   win.webContents.on('page-title-updated', (event) => {
     event.preventDefault();
     if (win && !win.isDestroyed()) win.setTitle(WINDOW_TITLE);

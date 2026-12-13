@@ -261,6 +261,8 @@ def ocr_page(page, preset: str, page_no: int = 0) -> dict:
             "chars": [_apply(aff, b) for b in ln.char_boxes] if ln.char_boxes else None,
         })
     seals = [_apply(aff, b.box) for b in res.blocks if b.label == "seal"]
+    table_blocks = [b for b in res.blocks if b.label == "table"]
+    tables = [b.content for b in table_blocks if b.content]
     return {
         "page": page_no,
         "dpi": dpi,
@@ -268,6 +270,8 @@ def ocr_page(page, preset: str, page_no: int = 0) -> dict:
         "text": res.markdown.strip(),
         "lines": lines,
         "seals": seals,
+        "table_count": len(table_blocks),
+        "tables": tables,
         "size": [round(page.rect.width, 2), round(page.rect.height, 2)],
         "timings": {k: round(v, 3) for k, v in res.timings.items()},
     }

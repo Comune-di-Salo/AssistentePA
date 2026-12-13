@@ -187,7 +187,9 @@ describe("strumento Calendario condiviso SharePoint", () => {
     // Di default si apre sulla tabella "Prossimi 30 giorni"
     await waitFor(() => expect(screen.getByRole("tab", {name: "Prossimi 30 giorni", selected: true})).not.toBeNull());
     expect(screen.getByText(/1 sovrapposizione sala rilevata/i)).not.toBeNull();
-    expect(screen.getByRole("button", {name: /↓ PDF uso interno/i})).not.toBeNull();
+    // Barra superiore: link alla cartella SharePoint presente, nessun pulsante di export globale
+    expect(screen.getByRole("link", {name: /Apri cartella/i})).not.toBeNull();
+    expect(screen.queryByRole("button", {name: /↓ PDF uso interno/i})).toBeNull();
 
     // Verifica ordine schede: Prossimi 30 giorni -> Tabella mese -> Elenco -> Calendario
     const tabs = screen.getAllByRole("tab").map(el => el.textContent?.trim() || "");
@@ -221,9 +223,12 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(screen.getByRole("option", {name: /Biblioteca Salotto Cultura/i})).not.toBeNull();
     expect(screen.queryByRole("option", {name: /Centro Sociale Palestra/i})).toBeNull();
 
-    // Scegli "Altro", inserisci un doppione -> deve avvisare che esiste già
+    // Scegli "Altro", inserisci un doppione -> deve avvisare che esiste già; nessuna opzione di salvataggio nel catalogo predefinito
     fireEvent.mouseDown(screen.getByRole("button", {name: /\+ Altro/i}));
     const otherInput = screen.getByLabelText("Specifica nuovo spazio Altro");
+    fireEvent.change(otherInput, {target: {value: "Spazio Temporaneo Test"}});
+    expect(screen.queryByLabelText(/Salva nel catalogo spazi condiviso/i)).toBeNull();
+    expect(screen.getByText(/non viene aggiunto all'elenco predefinito/i)).not.toBeNull();
     fireEvent.change(otherInput, {target: {value: "sala dei provveditori"}});
     expect(screen.getByText(/esiste già nell'elenco come/i)).not.toBeNull();
     fireEvent.click(screen.getByRole("button", {name: /Usa «Sala Provveditori»/i}));
@@ -339,12 +344,12 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(capturedPayload.event.schedule.saturday).toEqual({start: "10:00", end: "20:00"});
     expect(capturedPayload.event.ancRequested).toBe(true);
     expect(capturedPayload.event.ancNotes).toBe("Apertura pista ore 14:30");
-    expect(screen.getByRole("button", {name: /↓ File ANC \(PDF\)/i})).not.toBeNull();
-    // In canale stabile (isBeta=false) il pulsante Elimina tutti gli eventi NON deve comparire
-    expect(screen.queryByRole("button", {name: /Elimina tutti gli eventi \(BETA\)/i})).toBeNull();
+    // Il pulsante Elimina tutti e la Cronologia backup sono disponibili su tutti i canali
+    expect(screen.getByRole("button", {name: /🗑 Elimina tutti/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /🕒 Cronologia backup/i})).not.toBeNull();
   });
 
-  it("mostra il pulsante Elimina tutti gli eventi solo in versione Beta", async () => {
+  it("abilita Elimina tutti con backup 30gg e Time-Machine per ripristino ed eliminazione definitiva su tutti i canali", async () => {
     const sampleEv = {
       id: "evt_1",
       title: "Evento test",
@@ -366,6 +371,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
       updatedAt: "2026-12-09T16:00:00",
     };
     let cleared = false;
+    let trashSnaps: any[] = [];
     const makeState = () => ({
       configured: true,
       exists: true,
@@ -378,6 +384,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
       conflicts: [],
       duplicateCount: 0,
       exportFiles: [],
+      trash: trashSnaps,
     });
 
     vi.stubGlobal("confirm", vi.fn(() => true));
@@ -385,15 +392,47 @@ describe("strumento Calendario condiviso SharePoint", () => {
       if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
       if (url === "/api/calendar/events/clear" && opts?.method === "POST") {
         cleared = true;
-        return {ok: true, json: async () => ({removedCount: 1, exportResult: null, state: makeState()})};
+        trashSnaps = [{
+          id: "20261213-160000",
+          createdAt: "2026-12-13T16:00:00",
+          expiresAt: "2027-01-12T16:00:00",
+          eventCount: 1,
+          years: [2026],
+          daysLeft: 30,
+          eventsSummary: [{id: "evt_1", title: "Evento test", startDate: "2026-12-10", endDate: "2026-12-10", startTime: "10:00", space: "Sala Provveditori", status: "confermato"}],
+        }];
+        return {ok: true, json: async () => ({removedCount: 1, clearResult: {backup: trashSnaps[0], locked: []}, state: makeState()})};
+      }
+      if (url.startsWith("/api/calendar/trash/preview")) {
+        return {ok: true, json: async () => ({snapshot: trashSnaps[0], events: trashSnaps[0].eventsSummary})};
+      }
+      if (url === "/api/calendar/trash/restore" && opts?.method === "POST") {
+        cleared = false;
+        return {ok: true, json: async () => ({result: {restoredCount: 1, skippedCount: 0}, exportResult: {written: ["Calendario_Eventi.xlsx"], locked: []}, state: makeState()})};
+      }
+      if (url === "/api/calendar/trash/delete" && opts?.method === "POST") {
+        trashSnaps = [];
+        return {ok: true, json: async () => ({result: {deleted: true}, exportResult: null, state: makeState()})};
       }
       throw new Error(`Richiesta inattesa: ${url}`);
     }));
 
-    render(<CalendarTool onBack={() => {}} isBeta/>);
-    const delAllBtn = await waitFor(() => screen.getByRole("button", {name: /Elimina tutti gli eventi \(BETA\)/i}));
+    render(<CalendarTool onBack={() => {}}/>);
+    const delAllBtn = await waitFor(() => screen.getByRole("button", {name: /🗑 Elimina tutti/i}));
     fireEvent.click(delAllBtn);
     await waitFor(() => expect(screen.getByText(/Calendario svuotato \(1 eventi rimossi\)/i)).not.toBeNull());
+
+    // Apri Time-Machine e ripristina snapshot
+    fireEvent.click(screen.getByRole("button", {name: /🕒 Cronologia backup \(1\)/i}));
+    await waitFor(() => expect(screen.getByText(/Snapshot del 13\/12\/2026 16:00:00/i)).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", {name: /↺ Ripristina questo backup/i}));
+    await waitFor(() => expect(screen.getByText(/Ripristinati 1 eventi dal backup/i)).not.toBeNull());
+
+    // Riapri Time-Machine ed elimina definitivamente
+    fireEvent.click(screen.getByRole("button", {name: /🕒 Cronologia backup \(1\)/i}));
+    await waitFor(() => expect(screen.getByRole("button", {name: /🗑 Elimina definitivamente/i})).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", {name: /🗑 Elimina definitivamente/i}));
+    await waitFor(() => expect(screen.getByText(/eliminato definitivamente/i)).not.toBeNull());
   });
 
   it("mostra barra Avvertimenti (da confermare, ANC da notificare 1 clic, dati mancanti) e valida campi obbligatori", async () => {
@@ -642,5 +681,429 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(screen.getByText("Corso ginnastica")).not.toBeNull();
     expect(screen.getByText("Letture animate")).not.toBeNull();
     expect(screen.getByText("Cerimonia civica")).not.toBeNull();
+  });
+
+  it("gestisce import multi-formato con anteprima selettiva, badge AI/OCR e apertura singolo evento nel modulo", async () => {
+    let committedPayload: any = null;
+    const importedEv1 = {
+      id: "imp_1",
+      title: "Concerto da invito ICS",
+      description: "Concerto serale in piazza",
+      startDate: "2027-06-14",
+      endDate: "2027-06-14",
+      startTime: "20:30",
+      endTime: "22:30",
+      openingTime: "",
+      space: "Piazza Vittoria",
+      spaceColor: "#e2e8f0",
+      backupSpace: "",
+      category: "evento",
+      nature: "comunale",
+      visibility: "pubblico",
+      tags: ["Musica"],
+      domain: "manifestazioni",
+      status: "confermato",
+      organizer: "Comune",
+      ancRequested: true,
+      ancNotes: "Presidio evento",
+      serviceNote: "ANC — Presidio evento",
+      internalNotes: "",
+      updatedAt: "",
+    };
+    const importedEvCancelled = {
+      ...importedEv1,
+      id: "imp_2",
+      title: "Riunione annullata",
+      status: "annullato",
+    };
+
+    const baseState = {
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+      dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+      events: [] as any[],
+      spaces: SAMPLE_SPACES,
+      meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+    };
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => baseState};
+      if (url.startsWith("/api/calendar/import?commit=0")) {
+        return {
+          ok: true,
+          json: async () => ({
+            importResult: {
+              sourceKind: "pdf",
+              detectedFormat: "PDF scansionato (1/1 pagine immagine)",
+              engineUsed: "ai",
+              aiReason: "Rilevate 1 pagine scansionate: eseguito OCR interno + AI.",
+              modelUsed: "gemini-2.5-flash",
+              providerUsed: "Google Gemini",
+              ocrUsed: true,
+              warnings: ["Corretta data 29/02 in 01/03."],
+              parsedCount: 2,
+              newCount: 2,
+              duplicateCount: 0,
+              importedCount: 0,
+              events: [importedEv1, importedEvCancelled],
+              preview: [importedEv1, importedEvCancelled],
+            },
+            exportResult: null,
+            state: baseState,
+          }),
+        };
+      }
+      if (url === "/api/calendar/import/commit" && opts?.method === "POST") {
+        committedPayload = JSON.parse(String(opts.body || "{}"));
+        return {
+          ok: true,
+          json: async () => ({
+            importResult: {importedCount: committedPayload.events.length, duplicateCount: 0},
+            exportResult: {written: ["Calendario_Eventi.xlsx"], locked: []},
+            state: {...baseState, events: committedPayload.events},
+          }),
+        };
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    const importBtn = await waitFor(() => screen.getByRole("button", {name: /Importa file/i}));
+    fireEvent.click(importBtn);
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.accept).toContain(".xlsx");
+    expect(fileInput.accept).toContain(".ics");
+    expect(fileInput.accept).toContain(".csv");
+    expect(fileInput.accept).toContain(".json");
+    expect(fileInput.accept).toContain(".xml");
+
+    const fakeFile = new File(["dummy"], "scansione.pdf", {type: "application/pdf"});
+    (fakeFile as any).arrayBuffer = async () => new Uint8Array([37, 80, 68, 70]).buffer;
+    fireEvent.change(fileInput, {target: {files: [fakeFile]}});
+
+    await waitFor(() => expect(screen.getByText(/Estrazione AI/i)).not.toBeNull());
+    expect(screen.getByText(/OCR locale eseguito/i)).not.toBeNull();
+    expect(screen.getByText(/Corretta data 29\/02/i)).not.toBeNull();
+    // L'evento annullato è nascosto di default -> 1 solo selezionato
+    expect(screen.getByText("Concerto da invito ICS")).not.toBeNull();
+    expect(screen.queryByText("Riunione annullata")).toBeNull();
+
+    // Test "Apri nel modulo" per revisione singolo evento
+    fireEvent.click(screen.getByRole("button", {name: "Apri nel modulo"}));
+    await waitFor(() => expect(screen.getByDisplayValue("Concerto da invito ICS")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", {name: "Annulla"}));
+
+    // Riapri e committa l'evento selezionato verso /api/calendar/import/commit
+    fireEvent.click(screen.getByRole("button", {name: /Importa file/i}));
+    const fileInput2 = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput2, {target: {files: [fakeFile]}});
+    await waitFor(() => expect(screen.getByRole("button", {name: /Importa 1 evento in SharePoint/i})).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", {name: /Importa 1 evento in SharePoint/i}));
+
+    await waitFor(() => expect(committedPayload).not.toBeNull());
+    expect(committedPayload.events).toHaveLength(1);
+    expect(committedPayload.events[0].title).toBe("Concerto da invito ICS");
+  });
+
+  it("configura report sale e cartella secondaria Centro Sociale, aggiorna su focus e mostra avvisi non bloccanti per file bloccati", async () => {
+    let savedConfigPayload: any = null;
+    let stateCalls = 0;
+    let spaceReportsDir = "";
+    let centroSocialeSecondaryDir = "";
+
+    const makeState = () => {
+      stateCalls += 1;
+      const includeLocked = stateCalls >= 2;
+      return {
+        configured: true,
+        exists: true,
+        writable: true,
+        config: {
+          rootDir: "C:\\SharePoint\\Calendario",
+          filePrefix: "Calendario_Eventi",
+          autoExport: true,
+          docTitle: "CALENDARIO EVENTI",
+          docSubtitle: "",
+          docBanner: "BOZZA INTERNA UFFICIO – non divulgare",
+          entityName: "Città di Salò",
+          spaceReportsDir,
+          centroSocialeSecondaryDir,
+        },
+        dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+        events: [],
+        spaces: SAMPLE_SPACES,
+        meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+        conflicts: [],
+        duplicateCount: 0,
+        exportFiles: [],
+        syncStatus: includeLocked
+          ? {
+              autoSynced: true,
+              reasons: ["external_changes"],
+              locked: [{format: "xlsx", filename: "Centro_Sociale.xlsx", reason: "File aperto in Excel"}],
+              restoredSecondaryFiles: [],
+              lastSyncDate: "2026-12-13",
+            }
+          : {autoSynced: false, reasons: [], locked: [], restoredSecondaryFiles: [], lastSyncDate: "2026-12-13"},
+      };
+    };
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/config" && opts?.method === "POST") {
+        savedConfigPayload = JSON.parse(String(opts.body || "{}"));
+        spaceReportsDir = savedConfigPayload.spaceReportsDir || "";
+        centroSocialeSecondaryDir = savedConfigPayload.centroSocialeSecondaryDir || "";
+        return {ok: true, json: async () => makeState()};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    const settingsBtn = await waitFor(() => screen.getByRole("button", {name: /Impostazioni/i}));
+    fireEvent.click(settingsBtn);
+
+    const primaryRepInput = screen.getByLabelText("Cartella report sale principale");
+    const secondaryCsInput = screen.getByLabelText("Cartella secondaria Centro Sociale");
+    fireEvent.change(primaryRepInput, {target: {value: "C:\\SharePoint\\ReportSale"}});
+    fireEvent.change(secondaryCsInput, {target: {value: "C:\\SharePoint\\CentroSociale"}});
+    fireEvent.click(screen.getByRole("button", {name: "Salva impostazioni"}));
+
+    await waitFor(() => expect(savedConfigPayload).not.toBeNull());
+    await waitFor(() => expect(screen.getByText(/Cartella collegata/i)).not.toBeNull());
+    expect(savedConfigPayload.spaceReportsDir).toBe("C:\\SharePoint\\ReportSale");
+    expect(savedConfigPayload.centroSocialeSecondaryDir).toBe("C:\\SharePoint\\CentroSociale");
+
+    // Simula un ritorno di focus dopo almeno 3s per attivare l'auto-refresh SharePoint
+    const baseNow = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => baseNow + 5000);
+    fireEvent(window, new Event("focus"));
+
+    await waitFor(() => expect(screen.getByText(/Centro_Sociale\.xlsx/i)).not.toBeNull());
+  });
+
+  it("gestisce Vista Elenco con selezione multipla, Seleziona tutto, export multi-formato e cancellazione selezionati", async () => {
+    let evs = [
+      {
+        id: "evt_a",
+        title: "Concerto A",
+        description: "",
+        startDate: "2027-04-10",
+        endDate: "2027-04-10",
+        startTime: "20:00",
+        endTime: "22:00",
+        openingTime: "",
+        space: "Duomo",
+        spaceColor: "#e2e8f0",
+        backupSpace: "",
+        category: "evento",
+        domain: "manifestazioni",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-10T10:00:00",
+      },
+      {
+        id: "evt_b",
+        title: "Mostra B",
+        description: "",
+        startDate: "2027-04-12",
+        endDate: "2027-04-12",
+        startTime: "10:00",
+        endTime: "18:00",
+        openingTime: "",
+        space: "Sala Provveditori",
+        spaceColor: "#00e600",
+        backupSpace: "",
+        category: "mostra",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Fondazione",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-10T10:00:00",
+      },
+    ];
+    let exportedReq: any = null;
+    let deletedReq: any = null;
+    const makeState = () => ({
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+      dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+      events: evs,
+      spaces: SAMPLE_SPACES,
+      meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+      trash: [],
+    });
+
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    (URL as any).createObjectURL = vi.fn(() => "blob:mock");
+    (URL as any).revokeObjectURL = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/events/export-selected" && opts?.method === "POST") {
+        exportedReq = JSON.parse(String(opts.body || "{}"));
+        return {ok: true, blob: async () => new Blob(["BEGIN:VCALENDAR"])};
+      }
+      if (url === "/api/calendar/events/delete-many" && opts?.method === "POST") {
+        deletedReq = JSON.parse(String(opts.body || "{}"));
+        evs = evs.filter(e => !deletedReq.ids.includes(e.id));
+        return {ok: true, json: async () => ({deletedCount: deletedReq.ids.length, locked: [], exportResult: {written: ["Calendario_Eventi.xlsx"], locked: []}, state: makeState()})};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    const listTab = await waitFor(() => screen.getByRole("tab", {name: /Elenco \(2\)/i}));
+    fireEvent.click(listTab);
+
+    const exportBtn = screen.getByRole("button", {name: /↓ Esporta selezionati/i}) as HTMLButtonElement;
+    const deleteBtn = screen.getByRole("button", {name: /🗑 Elimina selezionati/i}) as HTMLButtonElement;
+    expect(exportBtn.disabled).toBe(true);
+    expect(deleteBtn.disabled).toBe(true);
+
+    // Seleziona tutto -> abilita export e cancellazione
+    fireEvent.click(screen.getByLabelText("Seleziona tutto"));
+    expect(exportBtn.disabled).toBe(false);
+    expect(deleteBtn.disabled).toBe(false);
+
+    // Cambia formato in ICS ed esporta
+    fireEvent.change(screen.getByLabelText("Formato esportazione"), {target: {value: "ics"}});
+    fireEvent.click(exportBtn);
+    await waitFor(() => expect(exportedReq).not.toBeNull());
+    expect(exportedReq).toEqual({ids: ["evt_a", "evt_b"], format: "ics"});
+
+    // Deseleziona evt_b ed elimina solo evt_a
+    fireEvent.click(screen.getByLabelText("Seleziona Mostra B"));
+    fireEvent.click(deleteBtn);
+    await waitFor(() => expect(deletedReq).not.toBeNull());
+    expect(deletedReq).toEqual({ids: ["evt_a"]});
+    await waitFor(() => expect(screen.getByText(/Eliminati 1 evento/i)).not.toBeNull());
+  });
+
+  it("blocca il calendario se il profilo operatore manca, mostra Inserito da / Modificato da / Autore non registrato e filtra per autore", async () => {
+    let operatorProfile = {first_name: "", last_name: "", email: "", full_name: "", configured: false};
+    const evs = [
+      {
+        id: "evt_mario",
+        title: "Evento Mario",
+        description: "",
+        startDate: "2027-04-01",
+        endDate: "2027-04-01",
+        startTime: "10:00",
+        endTime: "12:00",
+        openingTime: "",
+        space: "Sala Provveditori",
+        spaceColor: "#00e600",
+        backupSpace: "",
+        category: "evento",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-10T10:00:00",
+        created_by: {full_name: "Mario Rossi", email: "mario.rossi@comune.salo.bs.it", at: "2026-12-10T09:00:00"},
+        updated_by: {full_name: "Laura Bianchi", email: "laura.bianchi@comune.salo.bs.it", at: "2026-12-10T10:00:00"},
+      },
+      {
+        id: "evt_legacy",
+        title: "Evento Storico Legacy",
+        description: "",
+        startDate: "2027-04-02",
+        endDate: "2027-04-02",
+        startTime: "15:00",
+        endTime: "16:00",
+        openingTime: "",
+        space: "Biblioteca Auditorium",
+        spaceColor: "#e81cff",
+        backupSpace: "",
+        category: "incontro",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-01T08:00:00",
+      },
+    ];
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") {
+        return {
+          ok: true,
+          json: async () => ({
+            configured: true,
+            exists: true,
+            writable: true,
+            config: {rootDir: "C:\\SharePoint\\Calendario", filePrefix: "Calendario_Eventi", autoExport: true, docTitle: "CALENDARIO EVENTI", docSubtitle: "", docBanner: "", entityName: "Città di Salò"},
+            dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
+            events: evs,
+            spaces: SAMPLE_SPACES,
+            meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+            conflicts: [],
+            duplicateCount: 0,
+            exportFiles: [],
+            trash: [],
+            operatorProfile,
+          }),
+        };
+      }
+      if (url === "/api/config/operator" && opts?.method === "POST") {
+        const body = JSON.parse(String(opts.body || "{}"));
+        operatorProfile = {
+          first_name: body.first_name,
+          last_name: body.last_name,
+          email: body.email,
+          full_name: `${body.first_name} ${body.last_name}`.trim(),
+          configured: true,
+        };
+        return {ok: true, json: async () => operatorProfile};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByRole("heading", {name: /Configura il tuo Profilo Operatore/i})).not.toBeNull());
+
+    fireEvent.change(screen.getByLabelText("Nome operatore"), {target: {value: "Paolo"}});
+    fireEvent.change(screen.getByLabelText("Cognome operatore"), {target: {value: "Neri"}});
+    fireEvent.change(screen.getByLabelText("Email operatore"), {target: {value: "paolo.neri@comune.salo.bs.it"}});
+    fireEvent.click(screen.getByRole("button", {name: /Salva profilo e continua/i}));
+    await waitFor(() => expect(screen.queryByRole("heading", {name: /Configura il tuo Profilo Operatore/i})).toBeNull());
+
+    // Vista Elenco: mostra Inserito da, Modificato da e Autore non registrato
+    fireEvent.click(screen.getByRole("tab", {name: /Elenco \(2\)/i}));
+    await waitFor(() => expect(screen.getByText("Evento Mario")).not.toBeNull());
+    expect(screen.getByText(/Inserito da:/i)).not.toBeNull();
+    expect(screen.getAllByText(/Autore non registrato/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Mario Rossi/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Laura Bianchi/i).length).toBeGreaterThanOrEqual(1);
+
+    // Filtro rapido per autore
+    fireEvent.change(screen.getByLabelText("Filtra per autore"), {target: {value: "Mario Rossi"}});
+    expect(screen.getByText("Evento Mario")).not.toBeNull();
+    expect(screen.queryByText("Evento Storico Legacy")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Filtra per autore"), {target: {value: "__unknown__"}});
+    expect(screen.queryByText("Evento Mario")).toBeNull();
+    expect(screen.getByText("Evento Storico Legacy")).not.toBeNull();
+
+    // Dettaglio modale dell'evento legacy -> mostra Autore non registrato
+    fireEvent.click(screen.getByText("Evento Storico Legacy"));
+    await waitFor(() => expect(screen.getByLabelText("Tracciamento autore evento")).not.toBeNull());
+    expect(screen.getByLabelText("Tracciamento autore evento").textContent).toContain("Autore non registrato");
   });
 });

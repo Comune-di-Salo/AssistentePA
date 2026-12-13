@@ -31,16 +31,17 @@ describe("funzioni ufficio e barra laterale a 2 sezioni", () => {
 
     expect(toolsSection.textContent).toContain("Converti in PDF/A");
     expect(toolsSection.textContent).toContain("Oscura dati");
-    expect(toolsSection.textContent).toContain("Dividi moduli");
-    expect(toolsSection.textContent).toContain("Separa pagoPA");
-    expect(toolsSection.textContent).toContain("Dividi per pagine");
+    expect(toolsSection.textContent).toContain("Edit PDF");
+    expect(toolsSection.textContent).not.toContain("Dividi moduli");
+    expect(toolsSection.textContent).not.toContain("Separa pagoPA");
+    expect(toolsSection.textContent).not.toContain("Dividi per pagine");
     expect(toolsSection.textContent).toContain("QR Code Generator");
     expect(toolsSection.textContent).toContain("Calendario");
     expect(functionsSection.textContent).not.toContain("QR Code Generator");
     expect(functionsSection.textContent).not.toContain("Calendario");
 
     // Entra nelle funzioni in sviluppo (tutte tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
-    fireEvent.click(screen.getByRole("button", {name: /Affidamenti diretti < 5k.*In sviluppo/i}));
+    fireEvent.click(screen.getByTitle("Affidamenti diretti < 5k"));
     expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
     expect(screen.getByRole("status", {name: /Funzione Affidamenti diretti < 5k in sviluppo e attualmente bloccata/i})).not.toBeNull();
     expect(screen.getByText(/Funzione in sviluppo — attualmente bloccata/i)).not.toBeNull();
@@ -189,7 +190,7 @@ describe("funzioni ufficio e barra laterale a 2 sezioni", () => {
     }));
 
     render(<PDFSuiteApp/>);
-    fireEvent.click(screen.getByRole("button", {name: /Trasparenza.*Apri funzione/i}));
+    fireEvent.click(screen.getByTitle("Trasparenza"));
     const file = new File(["%PDF-1.7 determina"], "determina.pdf", {type: "application/pdf"});
     Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-1.7 determina").buffer});
     fireEvent.change(screen.getByLabelText("Carica PDF atto per Trasparenza"), {target: {files: [file]}});

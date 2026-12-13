@@ -1,54 +1,163 @@
 // @vitest-environment jsdom
 import * as React from "react";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {PDFSuiteApp} from "../src/App";
 import pkg from "../package.json";
 
-afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+const memoryStorage = (() => {
+  let store: Record<string, string> = {};
+  return {
+    getItem: (key: string) => (key in store ? store[key] : null),
+    setItem: (key: string, value: string) => {store[key] = String(value);},
+    removeItem: (key: string) => {delete store[key];},
+    clear: () => {store = {};},
+    key: (index: number) => Object.keys(store)[index] ?? null,
+    get length() {return Object.keys(store).length;},
+  };
+})();
+
+beforeEach(() => {
+  Object.defineProperty(window, "localStorage", {value: memoryStorage, configurable: true});
+  memoryStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  memoryStorage.clear();
+});
 
 describe("esperienza utente semplificata", () => {
-  it("mostra tutti gli strumenti e permette di cercarli dalla Home", () => {
-    render(<PDFSuiteApp/>);
-    expect(screen.getAllByRole("button", {name: /Converti in PDF\/A/i}).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", {name: /Oscura dati/i}).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", {name: /Calendario/i}).length).toBeGreaterThan(0);
-    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(7);
-    fireEvent.change(screen.getByLabelText("Cerca uno strumento"), {target: {value: "pagoPA"}});
-    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(1);
-    expect(screen.getByRole("heading", {name: "1 risultato"})).not.toBeNull();
-    fireEvent.click(screen.getByLabelText("Cancella ricerca"));
-    expect(document.querySelectorAll(".homeToolCard")).toHaveLength(7);
+  it("mostra la nuova Dashboard Home personalizzabile senza le vecchie card di lancio", async () => {
+    const postBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {
+          ok: true,
+          json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true}),
+        };
+      }
+      if (url === "/api/config/dashboard") {
+        if (init?.method === "POST") {
+          const parsed = JSON.parse(String(init.body || "{}"));
+          postBodies.push(parsed);
+          return {ok: true, json: async () => parsed};
+        }
+        return {ok: true, json: async () => ({
+          order: ["calendario", "trasparenza", "affidamenti5k", "spazi", "palestre", "manifestazioni"],
+          hidden: [],
+          sizes: {
+            calendario: "normal",
+            trasparenza: "normal",
+            affidamenti5k: "normal",
+            spazi: "normal",
+            palestre: "normal",
+            manifestazioni: "normal",
+          },
+        })};
+      }
+      return {ok: true, json: async () => ({})};
+    }));
+
+    const view = render(<PDFSuiteApp/>);
+    expect(screen.getByRole("heading", {level: 1, name: "Dashboard"})).not.toBeNull();
+    expect(view.container.querySelectorAll(".homeToolCard")).toHaveLength(0);
+    expect(view.container.querySelectorAll(".roleCard")).toHaveLength(0);
+
+    // Verifica pulsante Dashboard in cima alla barra laterale e accesso a strumenti/funzioni dalla sidebar
+    expect(screen.getByTitle("Dashboard")).not.toBeNull();
+    expect(screen.getByTitle("Converti in PDF/A")).not.toBeNull();
+    expect(screen.getByTitle("Oscura dati")).not.toBeNull();
+    expect(screen.getByTitle("Calendario")).not.toBeNull();
+
+    // Verifica le 6 macro-sezioni e gli alert segnaposto Lorem ipsum
+    const sections = view.container.querySelectorAll(".dashSection");
+    expect(sections).toHaveLength(6);
+    expect(screen.getByRole("heading", {level: 2, name: "Calendario ed Eventi"})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Trasparenza"})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Affidamenti < 5k"})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Gestione spazi"})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Gestione palestre"})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Manifestazioni"})).not.toBeNull();
+    expect(view.container.querySelectorAll(".dashAlertCard").length).toBeGreaterThanOrEqual(12);
+    expect(screen.getAllByText(/Lorem ipsum/i).length).toBeGreaterThan(0);
+
+    // Personalizzazione vista: ridimensionamento, riordino e visibilità con persistenza locale + API
+    fireEvent.click(screen.getByRole("button", {name: /Personalizza vista/i}));
+    fireEvent.click(screen.getByRole("button", {name: "Dimensione Ampio per Calendario ed Eventi"}));
+    expect(view.container.querySelector('[data-section-id="calendario"]')?.getAttribute("data-size")).toBe("wide");
+
+    fireEvent.click(screen.getByRole("button", {name: "Sposta giù Calendario ed Eventi"}));
+    const orderedIds = Array.from(view.container.querySelectorAll(".dashSection")).map(el => el.getAttribute("data-section-id"));
+    expect(orderedIds[0]).toBe("trasparenza");
+    expect(orderedIds[1]).toBe("calendario");
+
+    fireEvent.click(screen.getByLabelText("Mostra sezione Manifestazioni"));
+    expect(view.container.querySelectorAll(".dashSection")).toHaveLength(5);
+
+    const savedLocal = JSON.parse(window.localStorage.getItem("assistente_pa_dashboard_prefs_v1") || "{}");
+    expect(savedLocal.sizes.calendario).toBe("wide");
+    expect(savedLocal.hidden).toContain("manifestazioni");
+    expect(savedLocal.order[0]).toBe("trasparenza");
+    await waitFor(() => expect(postBodies.length).toBeGreaterThanOrEqual(3));
+
+    fireEvent.click(screen.getByRole("button", {name: /Ripristina predefiniti/i}));
+    expect(view.container.querySelectorAll(".dashSection")).toHaveLength(6);
+    expect(view.container.querySelector('[data-section-id="calendario"]')?.getAttribute("data-size")).toBe("normal");
   });
 
-  it("analizza automaticamente un file e usa schede di revisione compatte", async () => {
+  it("apre Edit PDF dalla sidebar e carica uno o più PDF/.p7m mostrando le miniature", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {
+          ok: true,
+          json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true}),
+        };
+      }
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
       calls.push(url);
-      if (url === "/api/upload") return {ok: true, json: async () => ({filename: "Documento.pdf", pages: 2, signatureFlag: 0})};
-      if (url === "/api/analyze") return {ok: true, json: async () => ({segments: [
-        {id: "m1", label: "Divisione manuale", name: "Documento_01", start: 1, end: 2,
-          review: false, note: "", first: "", last: "", cf: "", recognized: false},
-      ]})};
+      if (url === "/api/edit-pdf/upload") {
+        return {
+          ok: true,
+          json: async () => ({
+            docId: "doc_abc123",
+            filename: "Documento.pdf",
+            originalFilename: "Documento.pdf.p7m",
+            pages: 2,
+            signatureFlag: 1,
+            hasSignatures: true,
+            extractedFromP7m: true,
+            p7mLayers: 1,
+            pageSizes: [
+              {page: 1, width: 595, height: 842, rotation: 0},
+              {page: 2, width: 595, height: 842, rotation: 0},
+            ],
+          }),
+        };
+      }
       throw new Error(`Richiesta inattesa: ${url}`);
     }));
     const view = render(<PDFSuiteApp/>);
-    fireEvent.click(view.container.querySelector(".homeToolCard.amber") as HTMLButtonElement);
-    expect(screen.getByRole("heading", {name: "Seleziona il tuo PDF"})).not.toBeNull();
-    const file = new File(["%PDF-1.7 test"], "Documento.pdf", {type: "application/pdf"});
-    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-1.7 test").buffer});
-    fireEvent.change(view.container.querySelector('.uploadCard input[type="file"]') as HTMLInputElement, {target: {files: [file]}});
-    await waitFor(() => expect(screen.getByRole("heading", {name: "Controlla i risultati"})).not.toBeNull());
-    expect(calls).toEqual(["/api/upload", "/api/analyze"]);
-    expect(view.container.querySelectorAll(".docCard")).toHaveLength(1);
-    const editor = view.container.querySelector("details.groupEditor") as HTMLDetailsElement;
-    expect(editor.open).toBe(false);
-    fireEvent.click(screen.getByText("Modifica nome e pagine"));
-    expect(editor.open).toBe(true);
-    expect(screen.getByLabelText("Nome del PDF Divisione manuale")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "Scarica ZIP"}));
-    expect(screen.getByRole("dialog", {name: "Esporta documenti"})).not.toBeNull();
+    expect(screen.queryByTitle("Dividi moduli")).toBeNull();
+    expect(screen.queryByTitle("Separa avvisi pagoPA")).toBeNull();
+    expect(screen.queryByTitle("Dividi per pagine")).toBeNull();
+
+    fireEvent.click(screen.getByTitle("Edit PDF"));
+    expect(screen.getByRole("heading", {level: 1, name: "Edit PDF"})).not.toBeNull();
+
+    const file = new File(["p7m-bytes"], "Documento.pdf.p7m", {type: "application/pkcs7-mime"});
+    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("p7m-bytes").buffer});
+    fireEvent.change(view.container.querySelector('.editpdf-page input[type="file"]') as HTMLInputElement, {target: {files: [file]}});
+    await waitFor(() => expect(view.container.querySelectorAll(".editpdf-thumb-card")).toHaveLength(2));
+    expect(calls).toEqual(["/api/edit-pdf/upload"]);
+    expect(screen.getByText(".p7m sbustato")).not.toBeNull();
   });
 
   it("mostra lo stato del canale e la sezione aggiornamenti in Impostazioni", () => {
@@ -62,7 +171,234 @@ describe("esperienza utente semplificata", () => {
     }
     fireEvent.click(screen.getByTitle("Impostazioni"));
     expect(screen.getByRole("heading", {name: "Impostazioni e informazioni"})).not.toBeNull();
+    expect(screen.getByRole("heading", {name: "Profilo Operatore"})).not.toBeNull();
     expect(screen.getByText(isBeta ? /Beta \(Test \/ Pre-release\)/i : /Stabile \(Produzione\)/i)).not.toBeNull();
     expect(screen.getByRole("button", {name: /Controlla aggiornamenti/i})).not.toBeNull();
+  });
+
+  it("mostra la modale guidata al primo avvio se il profilo operatore non è configurato e permette la modifica in Impostazioni", async () => {
+    let profile = {first_name: "", last_name: "", email: "", full_name: "", configured: false};
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/ai") {
+        return {ok: true, json: async () => ({hasApiKey: false, apiKeySource: "none", apiKeyMasked: "", geminiModels: [], operatorProfile: profile})};
+      }
+      if (url === "/api/pii/status") return {ok: true, json: async () => ({downloads: {ner: {status: "idle"}, ocr: {status: "idle"}}})};
+      if (url === "/api/config/operator") {
+        if (init?.method === "POST") {
+          const body = JSON.parse(String(init.body || "{}"));
+          profile = {
+            first_name: body.first_name,
+            last_name: body.last_name,
+            email: body.email,
+            full_name: `${body.first_name} ${body.last_name}`.trim(),
+            configured: true,
+          };
+          return {ok: true, json: async () => profile};
+        }
+        return {ok: true, json: async () => profile};
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    render(<PDFSuiteApp/>);
+    await waitFor(() => expect(screen.getByRole("heading", {name: /Configura il tuo Profilo Operatore/i})).not.toBeNull());
+
+    // Validazione email non valida
+    fireEvent.change(screen.getByLabelText("Nome operatore"), {target: {value: "Elena"}});
+    fireEvent.change(screen.getByLabelText("Cognome operatore"), {target: {value: "Verdi"}});
+    fireEvent.change(screen.getByLabelText("Email operatore"), {target: {value: "email-sbagliata"}});
+    fireEvent.click(screen.getByRole("button", {name: /Salva profilo e continua/i}));
+    expect(screen.getByText(/indirizzo email valido/i)).not.toBeNull();
+
+    // Salvataggio valido -> chiude la modale
+    fireEvent.change(screen.getByLabelText("Email operatore"), {target: {value: "elena.verdi@comune.salo.bs.it"}});
+    fireEvent.click(screen.getByRole("button", {name: /Salva profilo e continua/i}));
+    await waitFor(() => expect(screen.queryByRole("heading", {name: /Configura il tuo Profilo Operatore/i})).toBeNull());
+
+    // Modifica in Impostazioni
+    fireEvent.click(screen.getByTitle("Impostazioni"));
+    await waitFor(() => expect((screen.getByLabelText("Nome operatore impostazioni") as HTMLInputElement).value).toBe("Elena"));
+    fireEvent.change(screen.getByLabelText("Cognome operatore impostazioni"), {target: {value: "Neri"}});
+    fireEvent.click(screen.getByRole("button", {name: /Salva profilo operatore/i}));
+    await waitFor(() => expect(screen.getByText(/Attivo: Elena Neri \(elena\.verdi@comune\.salo\.bs\.it\)/i)).not.toBeNull());
+  });
+
+  it("mostra la modale bloccante quando la versione è inferiore a min_required_version", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {ok: true, json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true})};
+      }
+      if (url === "/api/startup/safety") {
+        return {
+          ok: true,
+          json: async () => ({
+            paths: {valid: true, checked: [], missing: [], suspendedSyncTargets: []},
+            versionPolicy: {
+              currentVersion: "0.15.0-beta.6",
+              minRequiredVersion: "0.15.0-beta.7",
+              blocked: true,
+              source: "sharepoint",
+              reason: "Nuovo schema eventi JSON obbligatorio.",
+            },
+            migration: {ranNow: false, migratedToVersion: "", scannedCount: 0, migratedCount: 0, spacesNormalized: 0, auditFallbacksAdded: 0, errors: []},
+            legacyResidues: {archiveFolderName: "_archivio_obsoleti", items: [], pending: [], count: 0, pendingCount: 0},
+          }),
+        };
+      }
+      return {ok: true, json: async () => ({})};
+    }));
+
+    render(<PDFSuiteApp/>);
+    await waitFor(() => expect(screen.getByRole("alertdialog")).not.toBeNull());
+    expect(screen.getByRole("heading", {name: /Versione obsoleta: aggiornamento richiesto/i})).not.toBeNull();
+    expect(screen.getByText(/v0\.15\.0-beta\.7/i)).not.toBeNull();
+    expect(screen.getByText(/Nuovo schema eventi JSON obbligatorio/i)).not.toBeNull();
+  });
+
+  it("mostra la modale guidata per percorsi mancanti e salva i nuovi percorsi", async () => {
+    let repairedPayload: any = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {ok: true, json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true})};
+      }
+      if (url === "/api/startup/safety") {
+        return {
+          ok: true,
+          json: async () => ({
+            paths: {
+              valid: false,
+              checked: [],
+              missing: [
+                {
+                  key: "spaceReportsDir",
+                  configKey: "spaceReportsDir",
+                  syncTarget: "spaceReports",
+                  label: "Cartella report sale",
+                  path: "C:\\Vecchio\\ReportSale",
+                  exists: false,
+                  optional: true,
+                  reason: "La cartella non esiste più.",
+                },
+              ],
+              suspendedSyncTargets: ["spaceReports"],
+            },
+            versionPolicy: {currentVersion: "0.15.0-beta.7", minRequiredVersion: "0.15.0-beta.7", blocked: false, source: "local", reason: ""},
+            migration: {ranNow: false, migratedToVersion: "0.15.0-beta.7", scannedCount: 0, migratedCount: 0, spacesNormalized: 0, auditFallbacksAdded: 0, errors: []},
+            legacyResidues: {archiveFolderName: "_archivio_obsoleti", items: [], pending: [], count: 0, pendingCount: 0},
+          }),
+        };
+      }
+      if (url === "/api/startup/paths/repair" && init?.method === "POST") {
+        repairedPayload = JSON.parse(String(init.body || "{}"));
+        return {
+          ok: true,
+          json: async () => ({
+            safety: {
+              paths: {valid: true, checked: [], missing: [], suspendedSyncTargets: []},
+              versionPolicy: {currentVersion: "0.15.0-beta.7", minRequiredVersion: "0.15.0-beta.7", blocked: false, source: "local", reason: ""},
+              migration: {ranNow: false, migratedToVersion: "0.15.0-beta.7", scannedCount: 0, migratedCount: 0, spacesNormalized: 0, auditFallbacksAdded: 0, errors: []},
+              legacyResidues: {archiveFolderName: "_archivio_obsoleti", items: [], pending: [], count: 0, pendingCount: 0},
+            },
+          }),
+        };
+      }
+      return {ok: true, json: async () => ({})};
+    }));
+
+    render(<PDFSuiteApp/>);
+    await waitFor(() => expect(screen.getByRole("heading", {name: /Cartelle configurate non trovate/i})).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("Nuovo percorso per Cartella report sale"), {
+      target: {value: "C:\\SharePoint\\NuoviReportSale"},
+    });
+    fireEvent.click(screen.getByRole("button", {name: /Salva percorsi e riprendi/i}));
+    await waitFor(() => expect(screen.queryByRole("heading", {name: /Cartelle configurate non trovate/i})).toBeNull());
+    expect(repairedPayload).toEqual({spaceReportsDir: "C:\\SharePoint\\NuoviReportSale"});
+  });
+
+  it("mostra l'avviso per residui obsoleti su SharePoint con i pulsanti Sposta in _archivio_obsoleti e Ignora", async () => {
+    let archivedCalled = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {ok: true, json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true})};
+      }
+      if (url === "/api/startup/safety") {
+        return {
+          ok: true,
+          json: async () => ({
+            paths: {valid: true, checked: [], missing: [], suspendedSyncTargets: []},
+            versionPolicy: {currentVersion: "0.15.0-beta.7", minRequiredVersion: "0.15.0-beta.7", blocked: false, source: "local", reason: ""},
+            migration: {ranNow: false, migratedToVersion: "0.15.0-beta.7", scannedCount: 0, migratedCount: 0, spacesNormalized: 0, auditFallbacksAdded: 0, errors: []},
+            legacyResidues: {
+              archiveFolderName: "_archivio_obsoleti",
+              count: 1,
+              pendingCount: 1,
+              items: [
+                {
+                  path: "C:\\SharePoint\\Calendario\\Vecchio_Report.pdf",
+                  normPath: "c:\\sharepoint\\calendario\\vecchio_report.pdf",
+                  baseDir: "C:\\SharePoint\\Calendario",
+                  relativePath: "Vecchio_Report.pdf",
+                  name: "Vecchio_Report.pdf",
+                  location: "Cartella principale",
+                  itemType: "file",
+                  kind: "legacy_root_export",
+                  reason: "File obsoleto.",
+                  size: 123,
+                },
+              ],
+              pending: [
+                {
+                  path: "C:\\SharePoint\\Calendario\\Vecchio_Report.pdf",
+                  normPath: "c:\\sharepoint\\calendario\\vecchio_report.pdf",
+                  baseDir: "C:\\SharePoint\\Calendario",
+                  relativePath: "Vecchio_Report.pdf",
+                  name: "Vecchio_Report.pdf",
+                  location: "Cartella principale",
+                  itemType: "file",
+                  kind: "legacy_root_export",
+                  reason: "File obsoleto.",
+                  size: 123,
+                },
+              ],
+            },
+          }),
+        };
+      }
+      if (url === "/api/startup/legacy-residues/archive" && init?.method === "POST") {
+        archivedCalled = true;
+        return {
+          ok: true,
+          json: async () => ({
+            archivedCount: 1,
+            locked: [],
+            safety: {
+              paths: {valid: true, checked: [], missing: [], suspendedSyncTargets: []},
+              versionPolicy: {currentVersion: "0.15.0-beta.7", minRequiredVersion: "0.15.0-beta.7", blocked: false, source: "local", reason: ""},
+              migration: {ranNow: false, migratedToVersion: "0.15.0-beta.7", scannedCount: 0, migratedCount: 0, spacesNormalized: 0, auditFallbacksAdded: 0, errors: []},
+              legacyResidues: {archiveFolderName: "_archivio_obsoleti", items: [], pending: [], count: 0, pendingCount: 0},
+            },
+          }),
+        };
+      }
+      return {ok: true, json: async () => ({})};
+    }));
+
+    render(<PDFSuiteApp/>);
+    await waitFor(() => expect(screen.getByRole("heading", {name: /Rilevati file o cartelle obsoleti/i})).not.toBeNull());
+    expect(screen.getByText("Vecchio_Report.pdf")).not.toBeNull();
+    expect(screen.getByRole("button", {name: "Ignora"})).not.toBeNull();
+    const archiveBtn = screen.getByRole("button", {name: /Sposta in `_archivio_obsoleti`/i});
+    fireEvent.click(archiveBtn);
+    await waitFor(() => expect(screen.queryByRole("heading", {name: /Rilevati file o cartelle obsoleti/i})).toBeNull());
+    expect(archivedCalled).toBe(true);
   });
 });

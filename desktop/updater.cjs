@@ -123,6 +123,7 @@ async function fetchLatestRelease(currentVersion, options = {}) {
           channel: 'beta',
           releaseUrl: release.html_url || GITHUB_RELEASES_PAGE_URL,
           notes: String(release.body || ''),
+          assets: Array.isArray(release.assets) ? release.assets : [],
           ...selected,
         };
       }
@@ -151,6 +152,7 @@ async function fetchLatestRelease(currentVersion, options = {}) {
     channel: 'stable',
     releaseUrl: data.html_url || `${GITHUB_REPO_URL}/releases/latest`,
     notes: String(data.body || ''),
+    assets: Array.isArray(data.assets) ? data.assets : [],
     ...selected,
   };
 }
@@ -256,6 +258,136 @@ function launchSilentInstaller(installerPath) {
   child.unref();
 }
 
+function readLocalVersionPolicy() {
+  const candidates = [];
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, 'version.json'));
+  }
+  candidates.push(path.resolve(__dirname, '..', 'version.json'));
+  for (const filePath of candidates) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    } catch (_) {
+      // ignora file non leggibile o corrotto
+    }
+  }
+  return null;
+}
+
+function isAllowedGithubDownloadUrl(rawUrl) {
+  try {
+    const parsedUrl = new URL(String(rawUrl || ''));
+    return (
+      parsedUrl.protocol === 'https:' &&
+      /(^|\.)github(usercontent)?\.com$/i.test(parsedUrl.hostname)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+async function fetchRemoteVersionPolicy(options = {}) {
+  const fetchImpl = options.fetch || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') return null;
+
+  const channel = options.channel || getChannel(options.currentVersion);
+  const branch = channel === 'beta' ? 'dev' : 'main';
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': `AssistentePA/${options.currentVersion || '0.0.0'}`,
+  };
+
+  const candidates = [];
+  const assets = Array.isArray(options.release?.assets) ? options.release.assets : [];
+  const versionAsset = assets.find((a) => String(a?.name || '').trim().toLowerCase() === 'version.json');
+  if (versionAsset && isAllowedGithubDownloadUrl(versionAsset.browser_download_url)) {
+    candidates.push(versionAsset.browser_download_url);
+  }
+  candidates.push(`https://raw.githubusercontent.com/${GITHUB_REPO}/${branch}/version.json`);
+
+  for (const targetUrl of candidates) {
+    try {
+      const resp = await fetchImpl(targetUrl, {
+        headers,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      if (data && typeof data === 'object') {
+        return data;
+      }
+    } catch (_) {
+      // fallback al candidato successivo o null se offline
+    }
+  }
+  return null;
+}
+
+function _extractMinVersion(policyObj) {
+  if (!policyObj || typeof policyObj !== 'object') return { version: null, reason: '' };
+  const raw = String(policyObj.min_required_version || policyObj.minRequiredVersion || '')
+    .trim()
+    .replace(/^v/i, '');
+  const parsed = parseVersion(raw);
+  if (!parsed) return { version: null, reason: '' };
+  return {
+    version: parsed.raw,
+    reason: String(policyObj.reason || '').trim(),
+  };
+}
+
+function evaluateVersionPolicy(currentVersion, { remotePolicy = null, localPolicy = null } = {}) {
+  const currentParsed = parseVersion(currentVersion);
+  const current = currentParsed ? currentParsed.raw : String(currentVersion || '').trim().replace(/^v/i, '');
+  const localInfo = _extractMinVersion(localPolicy);
+  const remoteInfo = _extractMinVersion(remotePolicy);
+
+  let minRequiredVersion = localInfo.version;
+  let reason = localInfo.reason;
+  let source = localInfo.version ? 'local' : '';
+
+  if (remoteInfo.version) {
+    if (!minRequiredVersion || compareVersions(remoteInfo.version, minRequiredVersion) > 0) {
+      minRequiredVersion = remoteInfo.version;
+      reason = remoteInfo.reason || reason;
+      source = 'github';
+    } else if (compareVersions(remoteInfo.version, minRequiredVersion) === 0 && remoteInfo.reason && !reason) {
+      reason = remoteInfo.reason;
+    }
+  }
+
+  const blocked = Boolean(
+    currentParsed && minRequiredVersion && compareVersions(currentParsed, minRequiredVersion) < 0
+  );
+
+  return {
+    currentVersion: current,
+    minRequiredVersion,
+    blocked,
+    reason,
+    source: source || 'local',
+  };
+}
+
+async function checkVersionPolicy(currentVersion, options = {}) {
+  const localPolicy = options.localPolicy !== undefined ? options.localPolicy : readLocalVersionPolicy();
+  const remotePolicy =
+    options.remotePolicy !== undefined
+      ? options.remotePolicy
+      : await fetchRemoteVersionPolicy({
+          currentVersion,
+          channel: options.channel || getChannel(currentVersion),
+          release: options.release,
+          fetch: options.fetch,
+        });
+  return evaluateVersionPolicy(currentVersion, { remotePolicy, localPolicy });
+}
+
 function findUninstaller(execPath) {
   if (!execPath) return null;
   const candidate = path.join(path.dirname(execPath), 'unins000.exe');
@@ -287,4 +419,8 @@ module.exports = {
   launchSilentInstaller,
   findUninstaller,
   launchUninstaller,
+  readLocalVersionPolicy,
+  fetchRemoteVersionPolicy,
+  evaluateVersionPolicy,
+  checkVersionPolicy,
 };

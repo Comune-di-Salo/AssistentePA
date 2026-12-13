@@ -99,3 +99,36 @@ test('installer.iss non usa taskkill /T in KillProcessesInDir (evita auto-termin
   assert.ok(body.includes('taskkill /F /PID'), 'KillProcessesInDir deve chiudere solo i singoli PID');
   assert.ok(!/taskkill[^\r\n]*\/T\b/i.test(body), 'KillProcessesInDir non deve mai usare /T');
 });
+
+test('evaluateVersionPolicy e checkVersionPolicy bloccano versioni inferiori a min_required_version', async () => {
+  const localPol = { min_required_version: '0.15.0-beta.7', reason: 'Schema v2' };
+  const blockedLocal = updater.evaluateVersionPolicy('0.15.0-beta.6', { localPolicy: localPol });
+  assert.equal(blockedLocal.blocked, true);
+  assert.equal(blockedLocal.minRequiredVersion, '0.15.0-beta.7');
+
+  const okLocal = updater.evaluateVersionPolicy('0.15.0-beta.7', { localPolicy: localPol });
+  assert.equal(okLocal.blocked, false);
+
+  const fakeFetch = async (url) => {
+    if (String(url).includes('version.json')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ min_required_version: '0.15.0-beta.8', reason: 'Fix critico SharePoint' }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const remoteCheck = await updater.checkVersionPolicy('0.15.0-beta.7', {
+    channel: 'beta',
+    release: {
+      assets: [{ name: 'version.json', browser_download_url: 'https://github.com/Comune-di-Salo/AssistentePA/releases/download/v0.15.0-beta.8/version.json' }],
+    },
+    localPolicy: localPol,
+    fetch: fakeFetch,
+  });
+  assert.equal(remoteCheck.blocked, true);
+  assert.equal(remoteCheck.minRequiredVersion, '0.15.0-beta.8');
+  assert.equal(remoteCheck.source, 'github');
+});

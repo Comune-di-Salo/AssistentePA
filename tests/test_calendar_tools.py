@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 import tempfile
 import zipfile
+from datetime import date as dt_date, datetime as dt_datetime, timedelta as dt_timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -23,8 +25,12 @@ def _with_isolated_env(fn):
     with tempfile.TemporaryDirectory(prefix="cal_test_cfg_") as cfg_dir:
         prev = os.environ.get("ASSISTENTE_PA_DATA_DIR")
         os.environ["ASSISTENTE_PA_DATA_DIR"] = cfg_dir
+        real_window = calendar_tools.rolling_export_window
+        # Orologio congelato: la finestra mobile di 6 mesi non deve dipendere dalla data di esecuzione.
+        frozen = lambda today=None: real_window(today or __import__("datetime").date(2026, 12, 1))
         try:
-            return fn(Path(cfg_dir))
+            with mock.patch.object(calendar_tools, "rolling_export_window", side_effect=frozen):
+                return fn(Path(cfg_dir))
         finally:
             if prev is None:
                 os.environ.pop("ASSISTENTE_PA_DATA_DIR", None)
@@ -135,7 +141,7 @@ def test_exports_docx_xlsx_pdf_and_roundtrip_import():
                 "startDate": "2026-12-24",
                 "endDate": "2026-12-24",
                 "startTime": "16:00",
-                "space": "Piazza V. Emanuele II",
+                "space": "Fossa - Piazza V. Emanuele II",
                 "backupSpace": "Sala Provveditori",
                 "category": "manifestazione",
                 "status": "confermato",
@@ -267,8 +273,9 @@ def test_locked_file_and_readonly_resilience():
 
             with mock.patch.object(calendar_tools, "_atomic_write_bytes", side_effect=flaky_write):
                 pub = calendar_tools.publish_exports(root)
-                assert len(pub["locked"]) == 1
-                assert pub["locked"][0]["format"] == "docx"
+                # 1 docx nella cartella principale + 1 docx nella cartella annuale 2027
+                assert len(pub["locked"]) == 2
+                assert {item["format"] for item in pub["locked"]} == {"docx"}
                 assert "Calendario_Eventi.xlsx" in pub["written"]
                 assert "Calendario_Eventi_uso_interno.pdf" in pub["written"]
                 assert "Calendario_Eventi_pubblico.pdf" in pub["written"]
@@ -304,13 +311,13 @@ def test_spaces_migration_custom_duplicate_guard_and_cleanup():
             assert "Biblioteca Auditorium" in names
             assert "Biblioteca Spazio Bimbi" in names
             assert "Biblioteca Salotto Cultura" in names
-            assert "Centro Sociale Sala CONFERENZE" in names
+            assert "Centro Sociale Sala Conferenze" in names
             assert "Centro Sociale Saletta di ritrovo" in names
             assert "Centro Sociale Saletta Bar" in names
             assert "Centro Sociale Palestra" in names
             assert "Centro Sociale Segreteria" in names
             assert "Centro Sociale Locale adiacente alla segreteria" in names
-            assert "Fossa Piazza Vittorio Emanuele II" in names
+            assert "Fossa - Piazza V. Emanuele II" in names
             assert "Biblioteca" not in names
             assert "Centro Sociale" not in names
 
@@ -331,7 +338,7 @@ def test_spaces_migration_custom_duplicate_guard_and_cleanup():
                 "startDate": "2026-12-24",
                 "endDate": "2026-12-24",
                 "startTime": "",
-                "space": "Piazza V. Emanuele II",
+                "space": "Fossa - Piazza V. Emanuele II",
                 "backupSpace": "Sala Provveditori",
             })
             calendar_tools.save_event(root, {
@@ -339,7 +346,7 @@ def test_spaces_migration_custom_duplicate_guard_and_cleanup():
                 "startDate": "2026-12-24",
                 "endDate": "2026-12-24",
                 "startTime": "16:00",
-                "space": "Piazza V. Emanuele II",
+                "space": "Fossa - Piazza V. Emanuele II",
                 "backupSpace": "Sala Provveditori",
                 "serviceNote": "ANC",
             })
@@ -519,7 +526,7 @@ def test_text_normalization_classification_and_anc_exports():
                         "title": "Evento confermato incompleto",
                         "startDate": "2027-05-01",
                         "endDate": "2027-05-01",
-                        "space": "Fossa Piazza Vittorio Emanuele II",
+                        "space": "Fossa - Piazza V. Emanuele II",
                         "status": "confermato",
                     },
                     validate_required=True,
@@ -536,7 +543,7 @@ def test_text_normalization_classification_and_anc_exports():
                         "title": "Bozza senza note",
                         "startDate": "2027-05-02",
                         "endDate": "2027-05-02",
-                        "space": "Fossa Piazza Vittorio Emanuele II",
+                        "space": "Fossa - Piazza V. Emanuele II",
                         "status": "da_confermare",
                     },
                     validate_required=True,
@@ -551,7 +558,7 @@ def test_text_normalization_classification_and_anc_exports():
                     "title": "Bozza completa",
                     "startDate": "2027-05-02",
                     "endDate": "2027-05-02",
-                    "space": "Fossa Piazza Vittorio Emanuele II",
+                    "space": "Fossa - Piazza V. Emanuele II",
                     "status": "da_confermare",
                     "internalNotes": "In attesa conferma associazione",
                 },
@@ -570,6 +577,1130 @@ def test_text_normalization_classification_and_anc_exports():
     _with_isolated_env(_run)
 
 
+def test_multiformat_importers_and_excel_grid():
+    def _run(_cfg_dir: Path):
+        spaces = [dict(s) for s in calendar_tools.DEFAULT_SPACES]
+
+        # 1) PDF classico verticale: continuazione tra pagine + ANC allineato al 2° evento + orari virgola + FOSSA
+        doc = fitz.open()
+        p1 = doc.new_page(width=595, height=842)
+        p1.insert_text((105, 62), "DICEMBRE 2026", fontsize=14)
+        p1.insert_text((34, 120), "11", fontsize=11)
+        p1.insert_text((62, 120), "VEN", fontsize=10)
+        p1.insert_text((105, 118), "Venerdì 11 dicembre ore 16,30", fontsize=10)
+        p1.insert_text((105, 134), "Incontro mattutino", fontsize=10)
+        p1.insert_text((105, 150), "BIBLIOTECA", fontsize=10)
+        # Secondo evento stesso giorno con ANC allineato verticalmente al 2° blocco
+        p1.insert_text((105, 220), "Venerdì 11 dicembre | ore 20,30", fontsize=10)
+        p1.insert_text((105, 236), "Dalle 18 alle 22.00 apertura", fontsize=10)
+        p1.insert_text((105, 252), '"Da Barbie a Oppenheimer"', fontsize=10)
+        p1.insert_text((445, 230), "ANC", fontsize=10)
+        # Evento a cavallo pagina 1 -> pagina 2
+        p1.insert_text((34, 760), "13", fontsize=11)
+        p1.insert_text((62, 760), "DOM", fontsize=10)
+        p1.insert_text((105, 760), "Domenica 13 dicembre ore 17.00", fontsize=10)
+        p1.insert_text((105, 776), "MERCATINO VINTAGE", fontsize=10)
+        p2 = doc.new_page(width=595, height=842)
+        p2.insert_text((105, 60), "FOSSA", fontsize=10)
+        pdf_bytes = doc.tobytes()
+        doc.close()
+
+        res_pdf = calendar_tools.import_events_from_bytes("classico.pdf", pdf_bytes, mode="local")
+        assert res_pdf["engineUsed"] == "local"
+        assert res_pdf["parsedCount"] == 3
+        ev_map = {e["title"]: e for e in res_pdf["events"]}
+        barbie = next(e for e in res_pdf["events"] if "barbie" in e["title"].lower())
+        assert barbie["startTime"] == "20:30"
+        assert "18" in barbie["openingTime"] and "apertura" in barbie["openingTime"].lower()
+        assert barbie["ancRequested"] is True
+        incontro = next(e for e in res_pdf["events"] if "incontro" in e["title"].lower())
+        assert incontro["startTime"] == "16:30"
+        assert incontro["ancRequested"] is False  # ANC era allineato al 2° evento, non al 1°!
+        mercatino = next(e for e in res_pdf["events"] if "mercatino" in e["title"].lower())
+        assert mercatino["startDate"] == "2026-12-13"
+        assert mercatino["space"] == "Fossa - Piazza V. Emanuele II"
+
+        # 2) DOCX con <w:br/>, evidenziazioni e spazi multipli
+        doc_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:tbl>
+              <w:tr><w:tc><w:p><w:r><w:t>GENNAIO 2027</w:t></w:r></w:p></w:tc></w:tr>
+              <w:tr>
+                <w:tc><w:p><w:r><w:t>15</w:t></w:r></w:p></w:tc>
+                <w:tc><w:p><w:r><w:t>VEN</w:t></w:r></w:p></w:tc>
+                <w:tc>
+                  <w:p>
+                    <w:r><w:rPr><w:highlight w:val="green"/></w:rPr><w:t>Sala provveditori</w:t></w:r>
+                    <w:r><w:t>MOSTRA ARTE SALÒ</w:t><w:br/><w:t>ore 18.00</w:t></w:r>
+                  </w:p>
+                  <w:p/>
+                  <w:p>
+                    <w:r><w:rPr><w:color w:val="CC0000"/></w:rPr><w:t>Spettacolo da definire</w:t><w:br/><w:t>Sala Provveditori + sala giunta</w:t></w:r>
+                  </w:p>
+                </w:tc>
+                <w:tc><w:p><w:r><w:t>ANC</w:t></w:r></w:p></w:tc>
+              </w:tr>
+            </w:tbl>
+          </w:body>
+        </w:document>"""
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, "w") as zf:
+            zf.writestr("word/document.xml", doc_xml.encode("utf-8"))
+        res_docx = calendar_tools.import_events_from_bytes("classico.docx", docx_buf.getvalue(), mode="local")
+        assert res_docx["parsedCount"] == 2
+        mostra = next(e for e in res_docx["events"] if "mostra" in e["title"].lower())
+        assert mostra["space"] == "Sala Provveditori"
+        assert mostra["startTime"] == "18:00"
+        spett = next(e for e in res_docx["events"] if "spettacolo" in e["title"].lower())
+        assert spett["status"] == "da_confermare"
+        assert "Sala Giunta" in spett["internalNotes"] or spett["backupSpace"] == "Sala Giunta"
+
+        # 3) Excel griglia settimanale stile Centro Sociale (riga 1 giorni, riga 2 sale, riga 3+ fasce orarie)
+        wb = openpyxl.Workbook()
+        ws1 = wb.active
+        ws1.title = "23 febbraio- 1 marzo 2026"
+        ws1.cell(1, 2, "Orario")
+        ws1.cell(1, 3, "23 Lunedì")
+        ws1.cell(1, 4, "24 Martedì")
+        ws1.cell(1, 5, "25 Mercoledì")
+        ws1.cell(1, 6, "28 Sabato")
+        ws1.cell(1, 8, "29 Domenica")  # Refuso reale: 2026 non è bisestile -> 01/03/2026!
+        # Riga 2: intestazione sale per ciascun giorno
+        ws1.cell(2, 3, "Sala CONFERENZE")
+        ws1.cell(2, 4, "Sala CONFERENZE")
+        ws1.cell(2, 5, "Sala CONFERENZE")
+        ws1.cell(2, 6, "Sala CONFERENZE")
+        ws1.cell(2, 7, "Saletta Bar")
+        ws1.cell(2, 8, "Sala CONFERENZE")
+        # Sabato 28: evento multi-slot con drag-fill onda1/onda2 su due sale (col 6 e col 7)
+        ws1.cell(3, 2, "09:00 - 10:00")
+        ws1.cell(4, 2, "10:00 - 11:00")
+        ws1.cell(3, 6, "onda1")
+        ws1.cell(4, 6, "onda2")
+        ws1.cell(3, 7, "onda1")
+        ws1.cell(4, 7, "onda2")
+        # Sabato 28: evento annullato e uno da confermare (????)
+        ws1.cell(5, 2, "14:00 - 15:00")
+        ws1.cell(5, 6, "Riunione condominio annullata")
+        ws1.cell(6, 2, "15:00 - 16:00")
+        ws1.cell(6, 6, "Incontro associazione ???? NO PAGAMENTO")
+        # Domenica 1 marzo: nota orchestra alle 09:00 + ballo 15:00-17:00
+        ws1.cell(3, 8, "15:00-19:00 ORCHESTRA MARCO")
+        ws1.cell(6, 8, "Ballo liscio con orchestra")
+        ws1.cell(7, 2, "16:00 - 17:00")
+        ws1.cell(7, 8, "Ballo liscio con orchestra")
+
+        # Secondo foglio con refuso mese + anno mancante (inferito dal foglio 1) + Orario spostato a colonna 5
+        ws2 = wb.create_sheet("1-7 stettembre")
+        ws2.cell(1, 5, "Orario")
+        ws2.cell(1, 6, "1 Martedì")
+        ws2.cell(1, 7, "2 Mercoledì")
+        ws2.cell(1, 8, "3 Giovedì")
+        ws2.cell(1, 9, "4 Venerdì")
+        ws2.cell(1, 10, "5 Sabato")
+        for c_i in range(6, 11):
+            ws2.cell(2, c_i, "Sala CONFERENZE")
+        ws2.cell(3, 5, "18:00 - 19:00")
+        ws2.cell(4, 5, "19:00 - 20:00")
+        ws2.cell(5, 5, "20:00 - 21:00")
+        ws2.cell(5, 7, "20:30 Conferenza serale")
+
+        xlsx_buf = io.BytesIO()
+        wb.save(xlsx_buf)
+        res_xlsx = calendar_tools.import_events_from_bytes("PLANNING_2026.xlsx", xlsx_buf.getvalue(), mode="local")
+        assert res_xlsx["engineUsed"] == "local"
+        assert any("29 Domenica" in w and "01/03/2026" in w for w in res_xlsx["warnings"])
+        # Multi-sala su Sabato 28 produce 2 eventi (uno per sala) con fascia fusa 09:00-11:00
+        onda_evs = [e for e in res_xlsx["events"] if "onda" in e["title"].lower()]
+        assert len(onda_evs) == 2
+        assert {e["space"] for e in onda_evs} == {"Centro Sociale Sala Conferenze", "Centro Sociale Saletta Bar"}
+        assert all(e["startTime"] == "09:00" and e["endTime"] == "11:00" for e in onda_evs)
+        ann = next(e for e in res_xlsx["events"] if "condominio" in e["title"].lower())
+        assert ann["status"] == "annullato"
+        bozza = next(e for e in res_xlsx["events"] if "associazione" in e["title"].lower())
+        assert bozza["status"] == "da_confermare"
+        assert "no pagamento" in bozza["internalNotes"].lower()
+        ballo = next(e for e in res_xlsx["events"] if "ballo" in e["title"].lower())
+        assert ballo["startDate"] == "2026-03-01"
+        assert "orchestra marco" in (ballo["organizer"] + " " + ballo["description"]).lower()
+        assert ballo["endTime"] == "19:00"
+        sett_ev = next(e for e in res_xlsx["events"] if "conferenza serale" in e["title"].lower())
+        assert sett_ev["startDate"] == "2026-09-02"
+        assert sett_ev["startTime"] == "20:30"
+
+        # 4) Excel tabellare round-trip (Calendario_Eventi.xlsx di Assistente PA)
+        exported_xlsx = calendar_tools.build_xlsx_bytes(
+            [calendar_tools.normalize_event({
+                "title": "Rassegna estiva",
+                "description": "Serata musicale",
+                "startDate": "2027-07-10",
+                "endDate": "2027-07-10",
+                "startTime": "21:00",
+                "endTime": "23:00",
+                "space": "Piazza Vittoria",
+                "category": "evento",
+                "organizer": "Comune",
+                "ancRequested": True,
+                "ancNotes": "Presidio evento",
+            }, spaces)],
+            spaces,
+            {"title": "CALENDARIO EVENTI"},
+        )
+        res_xlsx_tab = calendar_tools.import_events_from_bytes("Calendario_Eventi.xlsx", exported_xlsx, mode="local")
+        assert res_xlsx_tab["parsedCount"] == 1
+        assert res_xlsx_tab["events"][0]["title"] == "Rassegna estiva"
+        assert res_xlsx_tab["events"][0]["ancRequested"] is True
+
+        # 5) ICS / ICAL / VCS (singolo evento + ricorrente RRULE con EXDATE + giornata intera)
+        ics_text = "\r\n".join([
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "BEGIN:VEVENT",
+            "DTSTART:20270301T170000",
+            "DTEND:20270301T183000",
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "EXDATE:20270308T170000",
+            "SUMMARY:Corso lettura",
+            "DESCRIPTION:Laboratorio settimanale",
+            "LOCATION:Biblioteca Auditorium",
+            "CATEGORIES:Cultura",
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            "DTSTART;VALUE=DATE:20270425",
+            "DTEND;VALUE=DATE:20270426",
+            "SUMMARY:Festa della Liberazione",
+            "LOCATION:Piazza Vittoria",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]).encode("utf-8")
+        res_ics = calendar_tools.import_events_from_bytes("invito.ics", ics_text, mode="local")
+        assert res_ics["sourceKind"] == "ics"
+        assert res_ics["parsedCount"] == 3  # 2 occorrenze Corso lettura (8 marzo escluso) + 25 aprile
+        corso_dates = sorted(e["startDate"] for e in res_ics["events"] if "corso lettura" in e["title"].lower())
+        assert corso_dates == ["2027-03-01", "2027-03-15"]
+        lib = next(e for e in res_ics["events"] if "liberazione" in e["title"].lower())
+        assert lib["startDate"] == "2027-04-25" and lib["endDate"] == "2027-04-25"
+
+        # 6) CSV italiano con punto e virgola
+        csv_bytes = (
+            "Data;Ora inizio;Ora fine;Evento;Luogo;Organizzatore;ANC\n"
+            "18/05/2027;10:00;12:00;Consiglio dei ragazzi;Sala Provveditori;Comune;Sì - Apertura sala\n"
+        ).encode("utf-8")
+        res_csv = calendar_tools.import_events_from_bytes("eventi.csv", csv_bytes, mode="local")
+        assert res_csv["sourceKind"] == "csv"
+        assert res_csv["parsedCount"] == 1
+        assert res_csv["events"][0]["startDate"] == "2027-05-18"
+        assert res_csv["events"][0]["space"] == "Sala Provveditori"
+        assert res_csv["events"][0]["ancRequested"] is True
+
+        # 7) JSON (singolo evento) e XML (xCal + generico)
+        json_bytes = (
+            '{"title": "Assemblea soci", "startDate": "2027-06-03", "startTime": "18:00", '
+            '"location": "Sala Giunta", "status": "da_confermare"}'
+        ).encode("utf-8")
+        res_json = calendar_tools.import_events_from_bytes("evento.json", json_bytes, mode="local")
+        assert res_json["sourceKind"] == "json"
+        assert res_json["parsedCount"] == 1
+        assert res_json["events"][0]["space"] == "Sala Giunta"
+        assert res_json["events"][0]["status"] == "da_confermare"
+
+        xml_bytes = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            "<calendario><evento>"
+            "<titolo>Saggio musicale</titolo><data>2027-06-20</data><ora_inizio>20:30</ora_inizio>"
+            "<luogo>Duomo</luogo><organizzatore>Banda di Salò</organizzatore>"
+            "</evento></calendario>"
+        ).encode("utf-8")
+        res_xml = calendar_tools.import_events_from_bytes("calendario.xml", xml_bytes, mode="local")
+        assert res_xml["sourceKind"] == "xml"
+        assert res_xml["parsedCount"] == 1
+        assert res_xml["events"][0]["space"] == "Duomo"
+
+    _with_isolated_env(_run)
+
+
+def test_auto_ai_escalation_ocr_before_ai_and_selective_commit():
+    def _run(_cfg_dir: Path):
+        import calendar_importers
+        import pii_ocr
+        import trasparenza_assistant
+
+        # Crea un PDF "scansionato" (pagina vuota senza testo -> pages_to_ocr la marca da OCR)
+        scan_doc = fitz.open()
+        scan_doc.new_page(width=595, height=842)
+        scanned_pdf_bytes = scan_doc.tobytes()
+        scan_doc.close()
+
+        # 1) Se PDF scansionato e modelli OCR mancanti -> errore chiaro e AI NON chiamata
+        with (
+            mock.patch.object(config_store, "get_effective_api_keys", return_value=[{"provider": "gemini", "key": "fake-key"}]),
+            mock.patch.object(trasparenza_assistant, "check_internet_connection", return_value={"online": True}),
+            mock.patch.object(pii_ocr, "pages_to_ocr", return_value=[0]),
+            mock.patch.object(pii_ocr, "ocr_pdf", return_value={"available": False, "pages": {}, "ocr_pages": []}),
+            mock.patch.object(trasparenza_assistant, "generate_gemini_response") as ai_mock,
+        ):
+            try:
+                calendar_tools.import_events_from_bytes("scansione.pdf", scanned_pdf_bytes, mode="auto")
+                raise AssertionError("Atteso ValueError quando mancano i modelli OCR locali su PDF scansionato")
+            except ValueError as exc:
+                assert "ocr" in str(exc).lower()
+            ai_mock.assert_not_called()
+
+        # 2) PDF scansionato con OCR disponibile -> esegue SEMPRE prima OCR interno e manda SOLO testo estratto all'AI
+        captured_prompts: list[str] = []
+
+        def fake_ai(messages, **_kwargs):
+            captured_prompts.append(messages[0]["parts"][0]["text"])
+            payload = (
+                '{"events": [{'
+                '"title": "Convegno lago di Garda", '
+                '"description": "Incontro pubblico sulla mobilità", '
+                '"startDate": "2027-09-14", "endDate": "2027-09-14", '
+                '"startTime": "18:00", "endTime": "20:00", '
+                '"space": "Sala Provveditori", "category": "incontro", '
+                '"nature": "comunale", "visibility": "pubblico", '
+                '"organizer": "Comune", "status": "confermato", '
+                '"ancRequested": true, "ancNotes": "Apertura sala ore 17:30", '
+                '"campiEstraneiIgnorati": "dati personali inutili"'
+                "}]}"
+            )
+            return payload, "gemini-2.5-flash", "Google Gemini"
+
+        with (
+            mock.patch.object(config_store, "get_effective_api_keys", return_value=[{"provider": "gemini", "key": "fake-key"}]),
+            mock.patch.object(trasparenza_assistant, "check_internet_connection", return_value={"online": True}),
+            mock.patch.object(pii_ocr, "pages_to_ocr", return_value=[0]),
+            mock.patch.object(
+                pii_ocr,
+                "ocr_pdf",
+                return_value={
+                    "available": True,
+                    "pages": {0: {"text": "14 settembre 2027 ore 18:00 Convegno lago di Garda - Sala Provveditori (ANC apertura 17:30)"}},
+                    "ocr_pages": [0],
+                },
+            ) as ocr_mock,
+            mock.patch.object(trasparenza_assistant, "generate_gemini_response", side_effect=fake_ai),
+        ):
+            res_ai = calendar_tools.import_events_from_bytes("scansione.pdf", scanned_pdf_bytes, mode="auto")
+            ocr_mock.assert_called_once()
+            assert res_ai["engineUsed"] == "ai"
+            assert res_ai["ocrUsed"] is True
+            assert res_ai["modelUsed"] == "gemini-2.5-flash"
+            assert len(captured_prompts) == 1
+            assert "Convegno lago di Garda" in captured_prompts[0]
+            assert res_ai["parsedCount"] == 1
+            ev = res_ai["events"][0]
+            assert ev["title"] == "Convegno lago di Garda"
+            assert ev["space"] == "Sala Provveditori"
+            assert ev["ancRequested"] is True
+            assert "campiEstraneiIgnorati" not in ev
+
+        # 3) Commit selettivo + deduplicazione incrociata tra file Comune e file Centro Sociale
+        with tempfile.TemporaryDirectory(prefix="cal_sel_commit_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            calendar_tools.save_event(root, {
+                "title": "Da Itaca a Cefalonia - Cristina De Rossi",
+                "startDate": "2026-12-04",
+                "endDate": "2026-12-04",
+                "startTime": "20:30",
+                "space": "Centro Sociale Sala Conferenze",
+            })
+            # Tentativo commit selettivo con 1 duplicato (con refuso) + 1 evento nuovo
+            res_commit = calendar_tools.commit_imported_events(root, [
+                {
+                    "title": "Da itaca a cefalionia Cristina de Rossi",
+                    "startDate": "2026-12-04",
+                    "endDate": "2026-12-04",
+                    "startTime": "20:30",
+                    "space": "Centro Sociale Sala Conferenze",
+                },
+                {
+                    "title": "Nuovo evento selezionato",
+                    "startDate": "2026-12-18",
+                    "endDate": "2026-12-18",
+                    "startTime": "17:00",
+                    "space": "Biblioteca Auditorium",
+                },
+            ])
+            assert res_commit["importedCount"] == 1
+            assert res_commit["duplicateCount"] == 1
+            loaded = calendar_tools.load_events(root)
+            assert len(loaded) == 2
+
+    _with_isolated_env(_run)
+
+
+
+# ---------------------------------------------------------------------------
+# Punto 9: anagrafica spazi, "Altro" e normalizzazione
+# ---------------------------------------------------------------------------
+
+def test_default_spaces_cleanup_and_aliases():
+    names = [s["name"] for s in calendar_tools.DEFAULT_SPACES]
+    for removed in ("Saletta Vantini", "Piazza V. Emanuele II", "Fossa Piazza Vittorio Emanuele II",
+                    "Oratorio di Villa di Sal\u00f2", "Palestra comunale"):
+        assert removed not in names
+    assert "Centro Sociale Sala Conferenze" in names
+    assert "Centro Sociale Sala CONFERENZE" not in names
+    assert "Fossa - Piazza V. Emanuele II" in names
+
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_spaces_old_") as sp_dir:
+            root = Path(sp_dir)
+            (root / "_dati_calendario").mkdir(parents=True, exist_ok=True)
+            old = [
+                {"id": "saletta_vantini", "name": "Saletta Vantini", "color": "#4ade80", "textColor": "#000000", "domain": "spazi", "checkConflicts": True},
+                {"id": "piazza_emanuele", "name": "Piazza V. Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
+                {"id": "fossa_piazza_vittorio_emanuele", "name": "Fossa Piazza Vittorio Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
+                {"id": "oratorio_villa", "name": "Oratorio di Villa di Sal\u00f2", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
+                {"id": "palestra_comunale", "name": "Palestra comunale", "color": "#fed7aa", "textColor": "#7c2d12", "domain": "palestre", "checkConflicts": True},
+                {"id": "centro_sociale_sala_conferenze", "name": "Centro Sociale Sala CONFERENZE", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+                {"id": "sala_giunta", "name": "Sala Giunta", "color": "#22c55e", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
+            ]
+            calendar_tools._atomic_write_json(root / "_dati_calendario" / "spazi.json", old)
+            names2 = [s["name"] for s in calendar_tools.load_spaces(root)]
+            assert names2.count("Fossa - Piazza V. Emanuele II") == 1
+            assert "Centro Sociale Sala Conferenze" in names2
+            for gone in ("Saletta Vantini", "Piazza V. Emanuele II", "Fossa Piazza Vittorio Emanuele II",
+                         "Oratorio di Villa di Sal\u00f2", "Palestra comunale"):
+                assert gone not in names2
+            # eventi storici con il vecchio nome vengono ricondotti alla voce ufficiale
+            ev = calendar_tools.normalize_event({"title": "Mercatino", "startDate": "2027-02-01",
+                                                 "space": "Fossa Piazza Vittorio Emanuele II"}, calendar_tools.load_spaces(root))
+            assert ev["space"] == "Fossa - Piazza V. Emanuele II"
+            ev = calendar_tools.normalize_event({"title": "X", "startDate": "2027-02-01",
+                                                 "space": "centro sociale sala CONFERENZE"}, calendar_tools.load_spaces(root))
+            assert ev["space"] == "Centro Sociale Sala Conferenze"
+
+            # Verifica rimozione voci obsolete indipendentemente dall'id e Title Case esatto
+            (root / "_dati_calendario").mkdir(parents=True, exist_ok=True)
+            custom_id_old = [
+                {"id": "custom_palestra", "name": "Pelestra Comunelae", "color": "#fed7aa", "textColor": "#7c2d12", "domain": "palestre", "checkConflicts": True},
+                {"id": "custom_cs", "name": "CENTRO SOCIALE SALA CONFERENZE", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+            ]
+            calendar_tools._atomic_write_json(root / "_dati_calendario" / "spazi.json", custom_id_old)
+            migrated_custom = [s["name"] for s in calendar_tools.load_spaces(root)]
+            assert "Pelestra Comunelae" not in migrated_custom
+            assert "Centro Sociale Sala Conferenze" in migrated_custom
+            assert "Fossa - Piazza V. Emanuele II" in migrated_custom
+
+    _with_isolated_env(_run)
+
+
+def test_space_fuzzy_resolution_thresholds():
+    import calendar_importers
+    from core import ai_adapter
+
+    spaces = [dict(s) for s in calendar_tools.DEFAULT_SPACES]
+    assert calendar_tools.resolve_space_name("Sala Provveditori", spaces)["status"] == "exact"
+    r = calendar_tools.resolve_space_name("Sala Provvedditori", spaces)  # refuso
+    assert r["status"] == "auto" and r["name"] == "Sala Provveditori"
+    r = calendar_tools.resolve_space_name("Auditorium Ceccato", spaces)
+    assert r["status"] in ("auto", "ambiguous") and r["name"] == "Auditorium P. Ceccato"
+    r = calendar_tools.resolve_space_name("Villa Galnica", spaces)
+    assert r["status"] == "none" and r["name"] == "Villa Galnica"
+    # Nessuna voce creata automaticamente: il testo libero resta tale
+    assert calendar_tools.canonical_space_name("Villa Galnica", spaces) == "Villa Galnica"
+
+    # Dubbio semantico (0.70 <= score < 0.90) in fase di importazione -> chiama match_room_name dall'adapter AI centrale
+    calendar_importers._AI_SPACE_CACHE.clear()
+    with mock.patch.object(ai_adapter, "match_room_name", return_value="Centro Sociale Saletta di ritrovo") as m_ai:
+        matched = calendar_importers._match_space_to_catalog("Saletta Ritrovo Sociale", spaces)
+        assert matched == "Centro Sociale Saletta di ritrovo"
+        m_ai.assert_called_once()
+
+    # Nessuna corrispondenza plausibile -> mantiene testo non mappato senza aggiungerlo a DEFAULT_SPACES
+    calendar_importers._AI_SPACE_CACHE.clear()
+    with mock.patch.object(ai_adapter, "match_room_name", return_value=""):
+        unmapped = calendar_importers._match_space_to_catalog("Villa Galnica Parco", spaces)
+        assert unmapped == "Villa Galnica Parco"
+        assert all(s["name"] != "Villa Galnica Parco" for s in spaces)
+
+
+def test_p7m_import_and_ai_adapter_escalation():
+    from core import ai_adapter
+    from core.p7m import build_test_p7m
+    import trasparenza_assistant
+
+    def _run(_cfg_dir: Path):
+        # 1) .pdf.p7m sbustato automaticamente e convertito in singoli JSON con UUID univoco
+        doc = fitz.open()
+        p1 = doc.new_page(width=595, height=842)
+        p1.insert_text((105, 62), "MARZO 2027", fontsize=14)
+        p1.insert_text((34, 120), "10", fontsize=11)
+        p1.insert_text((62, 120), "MER", fontsize=10)
+        p1.insert_text((105, 118), "Mercoledì 10 marzo ore 18.00", fontsize=10)
+        p1.insert_text((105, 134), "Incontro pubblico P7M", fontsize=10)
+        p1.insert_text((105, 150), "Sala Giunta", fontsize=10)
+        pdf_bytes = doc.tobytes()
+        doc.close()
+        p7m_bytes = build_test_p7m(pdf_bytes)
+
+        with tempfile.TemporaryDirectory(prefix="cal_p7m_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            res = calendar_tools.import_events_from_bytes("calendario_firmato.pdf.p7m", p7m_bytes, root, commit=True)
+            assert res["extractedFromP7m"] is True
+            assert res["sourceKind"] == "pdf"
+            assert res["importedCount"] == 1
+            json_files = list((root / "_dati_calendario" / "eventi").glob("*.json"))
+            assert len(json_files) == 1
+
+        # 2) JSON con record privo di campi obbligatori -> attiva extract_calendar_events da ai_adapter
+        incomplete_json = json.dumps({"note": "Evento il 20 maggio 2027 alle 20:00 in Sala Giunta: Concerto di maggio"}).encode("utf-8")
+        with (
+            mock.patch.object(config_store, "get_effective_api_keys", return_value=[{"provider": "gemini", "key": "fake"}]),
+            mock.patch.object(trasparenza_assistant, "check_internet_connection", return_value={"online": True}),
+            mock.patch.object(
+                ai_adapter,
+                "extract_calendar_events",
+                return_value={
+                    "events": [{"title": "Concerto di maggio", "startDate": "2027-05-20", "startTime": "20:00", "space": "Sala Giunta"}],
+                    "modelUsed": "gemini-2.5-flash",
+                    "providerUsed": "Google Gemini",
+                    "cached": False,
+                    "error": "",
+                },
+            ) as mock_ext,
+        ):
+            res_ai = calendar_tools.import_events_from_bytes("note.json", incomplete_json, mode="auto")
+            mock_ext.assert_called_once()
+            assert res_ai["engineUsed"] == "ai"
+            assert res_ai["parsedCount"] == 1
+            assert res_ai["events"][0]["title"] == "Concerto di maggio"
+
+    _with_isolated_env(_run)
+
+
+# ---------------------------------------------------------------------------
+# Punti 5/6: report per sala + archivio annuale
+# ---------------------------------------------------------------------------
+
+def test_space_reports_centro_sociale_sections_and_provveditori():
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_rep_root_") as sp_dir, tempfile.TemporaryDirectory(prefix="cal_rep_out_") as out_dir:
+            root, out = Path(sp_dir), Path(out_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False, "spaceReportsDir": str(out)})
+            calendar_tools.save_event(root, {"title": "Conferenza A", "startDate": "2026-12-20", "space": "Centro Sociale Sala Conferenze"})
+            calendar_tools.save_event(root, {"title": "Torneo Bar", "startDate": "2026-12-21", "space": "Centro Sociale Saletta Bar"})
+            calendar_tools.save_event(root, {"title": "Giunta Straordinaria", "startDate": "2026-12-22", "space": "Sala Provveditori"})
+            calendar_tools.save_event(root, {"title": "Evento Futuro", "startDate": "2027-09-10", "space": "Sala Provveditori"})
+            res = calendar_tools.publish_exports(root)
+            assert res["spaceReports"]["locked"] == []
+            for fmt in ("docx", "pdf", "xlsx"):
+                assert (out / f"Centro_Sociale.{fmt}").is_file()
+                assert (out / f"Sala_Provveditori.{fmt}").is_file()
+                assert (out / "2026" / f"Centro_Sociale_2026.{fmt}").is_file()
+                assert (out / "2027" / f"Sala_Provveditori_2027.{fmt}").is_file()
+            # l'evento di settembre 2027 e' fuori dalla finestra di 6 mesi ma presente nell'archivio annuale
+            wb = openpyxl.load_workbook(out / "Sala_Provveditori.xlsx")
+            titles = [str(c.value) for row in wb.active.iter_rows(min_row=4) for c in row]
+            assert "Giunta Straordinaria" in titles and "Evento Futuro" not in titles
+            wb27 = openpyxl.load_workbook(out / "2027" / "Sala_Provveditori_2027.xlsx")
+            assert "Evento Futuro" in [str(c.value) for row in wb27.active.iter_rows(min_row=4) for c in row]
+            # Centro Sociale: un foglio distinto per sala, mai accorpati
+            wbc = openpyxl.load_workbook(out / "Centro_Sociale.xlsx")
+            assert len(wbc.sheetnames) >= 6
+            by_sheet = {n: [str(c.value) for row in wbc[n].iter_rows(min_row=4) for c in row] for n in wbc.sheetnames}
+            conf = next(v for k, v in by_sheet.items() if "Conferenze" in k)
+            bar = next(v for k, v in by_sheet.items() if "Bar" in k)
+            assert "Conferenza A" in conf and "Torneo Bar" not in conf
+            assert "Torneo Bar" in bar and "Conferenza A" not in bar
+            with zipfile.ZipFile(out / "Centro_Sociale.docx") as zf:
+                xml = zf.read("word/document.xml").decode("utf-8")
+            assert "Sala Conferenze" in xml and "Saletta Bar" in xml and "Conferenza A" in xml
+            with fitz.open(out / "Centro_Sociale.pdf") as doc:
+                text = "".join(p.get_text() for p in doc)
+            assert "Conferenza A" in text and "Torneo Bar" in text
+
+    _with_isolated_env(_run)
+
+
+# ---------------------------------------------------------------------------
+# Punto 8: Elimina tutti con backup 30 giorni e ripristino; eliminazione multipla
+# ---------------------------------------------------------------------------
+
+def test_clear_all_backup_restore_expiry_and_delete_snapshot():
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_trash_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            for i, d in enumerate(("2026-12-20", "2027-01-15")):
+                calendar_tools.save_event(root, {"title": f"Evento {i}", "startDate": d, "space": "Sala Giunta"})
+            calendar_tools.publish_exports(root)
+            # storico di un anno passato: deve restare intatto
+            hist = root / "2025"
+            hist.mkdir()
+            (hist / "Calendario_Eventi_2025.xlsx").write_bytes(b"storico")
+
+            res = calendar_tools.clear_all_events_with_backup(root, today=dt_date(2026, 12, 10))
+            assert res["removedCount"] == 2 and res["backup"]["id"]
+            assert calendar_tools.load_events(root) == []
+            assert not (root / "Calendario_Eventi.xlsx").exists()
+            assert not (root / "2026").exists() and not (root / "2027").exists()
+            assert (hist / "Calendario_Eventi_2025.xlsx").read_bytes() == b"storico"
+            backup_dir = root / "_dati_calendario" / "_backup_eventi" / res["backup"]["id"]
+            assert backup_dir.is_dir()
+
+            details = calendar_tools.get_trash_snapshot_details(root, res["backup"]["id"])
+            assert len(details["events"]) == 2
+            assert details["snapshot"]["storageLocation"] == "_dati_calendario/_backup_eventi"
+
+            snaps = calendar_tools.list_trash_snapshots(root)
+            assert len(snaps) == 1 and snaps[0]["eventCount"] == 2
+            # ripristino
+            rr = calendar_tools.restore_trash_snapshot(root, snaps[0]["id"])
+            assert rr["restoredCount"] == 2
+            assert len(calendar_tools.load_events(root)) == 2
+
+            # secondo backup coesistente (stesso secondo -> suffisso)
+            res2 = calendar_tools.clear_all_events_with_backup(root, today=dt_date(2026, 12, 10))
+            assert res2["backup"]["id"] != res["backup"]["id"]
+            assert len(calendar_tools.list_trash_snapshots(root)) == 2
+
+            # scadenza automatica a 30 giorni
+            man_path = root / "_dati_calendario" / "_backup_eventi" / res["backup"]["id"] / "manifest.json"
+            man = json.loads(man_path.read_text(encoding="utf-8"))
+            man["expiresAt"] = (dt_datetime.now() - dt_timedelta(days=1)).isoformat()
+            man_path.write_text(json.dumps(man), encoding="utf-8")
+            assert calendar_tools.purge_expired_trash(root) == 1
+            assert len(calendar_tools.list_trash_snapshots(root)) == 1
+            # eliminazione manuale definitiva
+            assert calendar_tools.delete_trash_snapshot(root, res2["backup"]["id"]) is True
+            assert calendar_tools.list_trash_snapshots(root) == []
+
+            # retrocompatibilità lettura/ripristino da eventuale backup legacy in <root>/_backup_eventi/
+            legacy_snap = root / "_backup_eventi" / "20261101-120000"
+            (legacy_snap / "eventi").mkdir(parents=True, exist_ok=True)
+            leg_ev = calendar_tools.normalize_event({"title": "Evento Legacy", "startDate": "2026-12-28", "space": "Sala Giunta"})
+            (legacy_snap / "eventi" / f"{leg_ev['id']}.json").write_text(json.dumps(leg_ev), encoding="utf-8")
+            (legacy_snap / "manifest.json").write_text(json.dumps({
+                "id": "20261101-120000",
+                "createdAt": dt_datetime.now().isoformat(),
+                "expiresAt": (dt_datetime.now() + dt_timedelta(days=10)).isoformat(),
+                "eventCount": 1,
+                "years": [2026],
+            }), encoding="utf-8")
+            assert len(calendar_tools.list_trash_snapshots(root)) == 1
+            assert calendar_tools.restore_trash_snapshot(root, "20261101-120000")["restoredCount"] == 1
+            assert calendar_tools.delete_trash_snapshot(root, "20261101-120000") is True
+
+    _with_isolated_env(_run)
+
+
+def test_delete_events_updates_year_archives():
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_delmany_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            a = calendar_tools.save_event(root, {"title": "Uno", "startDate": "2027-03-01", "space": "Sala Giunta"})[0]
+            b = calendar_tools.save_event(root, {"title": "Due", "startDate": "2027-03-02", "space": "Sala Giunta"})[0]
+            calendar_tools.publish_exports(root)
+            assert (root / "2027" / "Calendario_Eventi_2027.xlsx").is_file()
+
+            # Resilienza a blocco temporaneo su uno dei .json sorgente
+            real_unlink = Path.unlink
+
+            def flaky_unlink(self_path: Path, missing_ok: bool = False):
+                if self_path.name == f"{a['id']}.json":
+                    raise PermissionError("Bloccato da OneDrive")
+                return real_unlink(self_path, missing_ok=missing_ok)
+
+            with mock.patch.object(Path, "unlink", flaky_unlink):
+                res_partial = calendar_tools.delete_events(root, [a["id"], b["id"]])
+                assert res_partial["deletedCount"] == 1
+                assert res_partial["deletedIds"] == [b["id"]]
+                assert len(res_partial["locked"]) == 1
+                assert res_partial["locked"][0]["filename"] == f"{a['id']}.json"
+
+            res = calendar_tools.delete_events(root, [a["id"]])
+            assert res["deletedCount"] == 1 and res["years"] == [2027]
+            pub = calendar_tools.publish_exports(root, extra_years=set(res["years"]))
+            assert not (root / "2027").exists()
+            assert any("2027" in f for f in pub["removedFiles"])
+
+    _with_isolated_env(_run)
+
+
+# ---------------------------------------------------------------------------
+# Punto 7: esportazione selezione multi-formato rileggibile dall'importatore
+# ---------------------------------------------------------------------------
+
+def test_export_selected_roundtrip_structured_formats():
+    import calendar_exporters
+    import calendar_importers
+
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_expsel_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            ids = []
+            for t, d, st, sp in (("Concerto Estate", "2027-07-01", "21:00", "Duomo"), ("Corso Yoga", "2027-07-03", "18:00", "Sala Giunta")):
+                ids.append(calendar_tools.save_event(root, {"title": t, "startDate": d, "startTime": st, "endTime": "22:00", "space": sp})[0]["id"])
+            spaces = calendar_tools.load_spaces(root)
+            for fmt in ("json", "csv", "xml", "ics", "vcs", "ical"):
+                data, name, mime = calendar_exporters.export_events(root, ids, fmt)
+                assert name.endswith("." + fmt)
+                parsed = calendar_importers.parse_calendar_file(name, data, spaces, mode="local")
+                titles = sorted(e["title"] for e in parsed["events"])
+                assert titles == ["Concerto Estate", "Corso Yoga"], (fmt, titles)
+            for fmt in ("docx", "pdf", "xlsx"):
+                data, name, _ = calendar_exporters.export_events(root, ids[:1], fmt)
+                assert len(data) > 1000
+            try:
+                calendar_exporters.export_events(root, [], "json")
+                raise AssertionError("atteso ValueError")
+            except ValueError:
+                pass
+
+    _with_isolated_env(_run)
+
+
+# ---------------------------------------------------------------------------
+# Punti 5/6: Sync multi-utente SharePoint, scorrimento giornaliero/annuale e destinazione secondaria protetta
+# ---------------------------------------------------------------------------
+
+def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
+    import time
+
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_multiuser_") as sp_dir, tempfile.TemporaryDirectory(prefix="cal_rep_") as rep_dir:
+            root, rep = Path(sp_dir), Path(rep_dir)
+            real_window = calendar_tools.rolling_export_window
+
+            # Giorno 1: 2026-12-31
+            with mock.patch.object(calendar_tools, "rolling_export_window", side_effect=lambda today=None: real_window(today or dt_date(2026, 12, 31))):
+                calendar_tools.save_calendar_config({
+                    "rootDir": str(root),
+                    "spaceReportsDir": str(rep),
+                    "autoExport": True,
+                })
+                calendar_tools.save_event(root, {
+                    "title": "Concerto Fine Anno",
+                    "startDate": "2026-12-31",
+                    "space": "Sala Provveditori",
+                })
+                calendar_tools.save_event(root, {
+                    "title": "Evento Estate 2027",
+                    "startDate": "2027-07-01",
+                    "space": "Sala Provveditori",
+                })
+                calendar_tools.publish_exports(root)
+
+                # Simula un secondo collega che crea un nuovo file .json direttamente su SharePoint/OneDrive
+                colleague_id = "evt_20270115_collega1"
+                colleague_ev = calendar_tools.normalize_event({
+                    "id": colleague_id,
+                    "title": "Incontro Collega SharePoint",
+                    "startDate": "2027-01-15",
+                    "space": "Centro Sociale Sala Conferenze",
+                })
+                time.sleep(0.02)
+                calendar_tools._atomic_write_json(root / "_dati_calendario" / "eventi" / f"{colleague_id}.json", colleague_ev)
+
+                # Refresh (get_calendar_state) rileva la variazione mtime senza alcuna modifica locale
+                st_refresh = calendar_tools.get_calendar_state()
+                assert st_refresh["syncStatus"]["autoSynced"] is True
+                assert "external_changes" in st_refresh["syncStatus"]["reasons"]
+                wb = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
+                titles_root = [str(c.value) for row in wb["Calendario Eventi"].iter_rows(min_row=2) for c in row]
+                assert "Incontro Collega SharePoint" in titles_root
+                assert "Evento Estate 2027" not in titles_root  # oltre i 6 mesi dal 31/12/2026
+                # Il report annuale 2027 invece include Evento Estate 2027
+                assert (rep / "2027" / "Sala_Provveditori_2027.xlsx").is_file()
+
+                # Nessuna modifica ulteriore -> secondo get_calendar_state() non risincronizza
+                st_idle = calendar_tools.get_calendar_state()
+                assert st_idle["syncStatus"]["autoSynced"] is False
+
+            # Giorno 2: cambio data e cambio d'anno (2027-01-01) senza modifiche agli eventi
+            # 2027-07-01 ora rientra nella finestra mobile 2027-01-01 -> 2027-07-01!
+            with mock.patch.object(calendar_tools, "rolling_export_window", side_effect=lambda today=None: real_window(today or dt_date(2027, 1, 1))):
+                st_new_day = calendar_tools.get_calendar_state()
+                assert st_new_day["syncStatus"]["autoSynced"] is True
+                assert "daily_rollover" in st_new_day["syncStatus"]["reasons"]
+                assert st_new_day["syncStatus"]["lastSyncDate"] == "2027-01-01"
+                wb_jan = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
+                titles_jan = [str(c.value) for row in wb_jan["Calendario Eventi"].iter_rows(min_row=2) for c in row]
+                assert "Evento Estate 2027" in titles_jan
+                assert "Concerto Fine Anno" not in titles_jan
+                assert (root / "2027" / "Calendario_Eventi_2027.xlsx").is_file()
+                assert (root / "2026" / "Calendario_Eventi_2026.xlsx").is_file()
+
+    _with_isolated_env(_run)
+
+
+def test_centro_sociale_secondary_protection_and_anti_tamper():
+    import calendar_space_reports
+
+    def _run(_cfg_dir: Path):
+        with (
+            tempfile.TemporaryDirectory(prefix="cal_sec_root_") as sp_dir,
+            tempfile.TemporaryDirectory(prefix="cal_sec_prim_") as prim_dir,
+            tempfile.TemporaryDirectory(prefix="cal_sec_out_") as sec_dir,
+        ):
+            root, prim, sec = Path(sp_dir), Path(prim_dir), Path(sec_dir)
+
+            # Impedisci la configurazione identica a rootDir o spaceReportsDir
+            calendar_tools.save_calendar_config({"rootDir": str(root), "spaceReportsDir": str(prim), "autoExport": True})
+            for invalid_sec in (str(root), str(prim)):
+                try:
+                    calendar_tools.save_calendar_config({"centroSocialeSecondaryDir": invalid_sec})
+                    raise AssertionError("Atteso ValueError per percorso secondario uguale a root o report principali")
+                except ValueError:
+                    pass
+
+            calendar_tools.save_calendar_config({"centroSocialeSecondaryDir": str(sec)})
+            calendar_tools.save_event(root, {"title": "Incontro Conferenze", "startDate": "2026-12-20", "space": "Centro Sociale Sala Conferenze"})
+            calendar_tools.save_event(root, {"title": "Torneo Bar", "startDate": "2026-12-22", "space": "Centro Sociale Saletta Bar"})
+            calendar_tools.save_event(root, {"title": "Evento Annullato CS", "startDate": "2026-12-23", "space": "Centro Sociale Palestra", "status": "annullato"})
+            calendar_tools.save_event(root, {"title": "Riunione Provveditori", "startDate": "2026-12-24", "space": "Sala Provveditori"})
+            calendar_tools.save_event(root, {"title": "Evento CS Anno Prossimo", "startDate": "2027-09-10", "space": "Centro Sociale Segreteria"})
+
+            pub = calendar_tools.publish_exports(root)
+            assert pub["locked"] == []
+            assert pub["centroSocialeSecondaryReports"] is not None
+
+            # Nella destinazione secondaria devono esistere SOLO i file Centro Sociale (mai Sala Provveditori)
+            for fmt in ("docx", "pdf", "xlsx"):
+                main_f = sec / f"Centro_Sociale.{fmt}"
+                y26_f = sec / "2026" / f"Centro_Sociale_2026.{fmt}"
+                y27_f = sec / "2027" / f"Centro_Sociale_2027.{fmt}"
+                assert main_f.is_file()
+                assert y26_f.is_file()
+                assert y27_f.is_file()
+                assert calendar_space_reports.is_file_readonly(main_f) is True
+                assert calendar_space_reports.is_file_readonly(y26_f) is True
+                assert calendar_space_reports.is_file_readonly(y27_f) is True
+                assert not (sec / f"Sala_Provveditori.{fmt}").exists()
+
+            # Verifica protezione documento .xlsx e sezioni distinte + esclusione eventi annullati
+            wb = openpyxl.load_workbook(sec / "Centro_Sociale.xlsx")
+            assert wb.security.lockStructure is True
+            assert len(wb.sheetnames) >= 6
+            for sname in wb.sheetnames:
+                ws = wb[sname]
+                assert ws.protection.sheet is True
+                vals = [str(c.value) for row in ws.iter_rows(min_row=4) for c in row]
+                assert "Evento Annullato CS" not in vals
+                assert "Riunione Provveditori" not in vals
+            by_sheet = {n: [str(c.value) for row in wb[n].iter_rows(min_row=4) for c in row] for n in wb.sheetnames}
+            assert "Incontro Conferenze" in next(v for k, v in by_sheet.items() if "Conferenze" in k)
+            assert "Incontro Conferenze" not in next(v for k, v in by_sheet.items() if "Bar" in k)
+
+            # Verifica protezione documento .docx (word/settings.xml)
+            with zipfile.ZipFile(sec / "Centro_Sociale.docx", "r") as zf:
+                assert "word/settings.xml" in zf.namelist()
+                settings_xml = zf.read("word/settings.xml").decode("utf-8")
+                assert 'w:documentProtection w:edit="readOnly" w:enforcement="1"' in settings_xml
+
+            # Verifica hash salvati localmente
+            sync_state = calendar_tools._load_local_sync_state(root)
+            assert "Centro_Sociale.xlsx" in sync_state["secondaryFiles"]
+            assert "2026/Centro_Sociale_2026.pdf" in sync_state["secondaryFiles"]
+
+            # Test anti-manomissione 1: contenuto alterato su .xlsx -> ripristino forzato + riapplicazione read-only
+            target_xlsx = sec / "Centro_Sociale.xlsx"
+            calendar_space_reports._clear_readonly(target_xlsx)
+            target_xlsx.write_bytes(b"corrotto manualmente")
+            st1 = calendar_tools.get_calendar_state()
+            assert st1["syncStatus"]["autoSynced"] is True
+            assert "secondary_tampered" in st1["syncStatus"]["reasons"]
+            assert "Centro_Sociale.xlsx" in st1["syncStatus"]["restoredSecondaryFiles"]
+            assert calendar_space_reports.is_file_readonly(target_xlsx) is True
+            wb_restored = openpyxl.load_workbook(target_xlsx)
+            assert wb_restored.security.lockStructure is True
+
+            # Test anti-manomissione 2: rimozione solo attributo sola lettura su .pdf (contenuto invariato)
+            target_pdf = sec / "Centro_Sociale.pdf"
+            calendar_space_reports._clear_readonly(target_pdf)
+            assert calendar_space_reports.is_file_readonly(target_pdf) is False
+            st2 = calendar_tools.get_calendar_state()
+            assert "secondary_tampered" in st2["syncStatus"]["reasons"]
+            assert "Centro_Sociale.pdf" in st2["syncStatus"]["restoredSecondaryFiles"]
+            assert calendar_space_reports.is_file_readonly(target_pdf) is True
+
+            # Test resilienza anti-lock su cartella secondaria (PermissionError su singolo file non manda in crash)
+            real_atomic = calendar_tools._atomic_write_bytes
+
+            def fail_sec_docx(path: Path, data: bytes):
+                if path == sec / "Centro_Sociale.docx":
+                    raise PermissionError("Bloccato da Word")
+                return real_atomic(path, data)
+
+            with mock.patch.object(calendar_tools, "_atomic_write_bytes", side_effect=fail_sec_docx):
+                pub_lock = calendar_tools.publish_exports(root)
+                assert any(item["filename"] == "Centro_Sociale.docx" for item in pub_lock["locked"])
+                assert (sec / "Centro_Sociale.xlsx").is_file()
+                assert (sec / "Centro_Sociale.pdf").is_file()
+
+    _with_isolated_env(_run)
+
+
+def _assert_audit_absent_in_export_bytes(fmt: str, data: bytes, forbidden_tokens: tuple[str, ...]) -> None:
+    """Verifica che nessun token operatore/audit compaia nei byte o testo estratto dell'export."""
+    if fmt == "pdf":
+        doc = fitz.open(stream=data, filetype="pdf")
+        try:
+            text = "\n".join(page.get_text("text") for page in doc)
+        finally:
+            doc.close()
+        low = text.lower()
+    elif fmt in ("docx", "xlsx"):
+        parts: list[str] = []
+        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+            for name in zf.namelist():
+                if name.endswith(".xml"):
+                    parts.append(zf.read(name).decode("utf-8", errors="ignore"))
+        low = "\n".join(parts).lower()
+    else:
+        low = data.decode("utf-8", errors="ignore").lower()
+
+    for tok in forbidden_tokens:
+        assert tok.lower() not in low, f"Token audit/operatore {tok!r} trovato in export {fmt}!"
+
+
+def test_operator_profile_audit_bulk_import_and_export_exclusion():
+    def _run(cfg_dir: Path):
+        import calendar_exporters
+        import calendar_space_reports
+
+        sentinel_name_a = "ZetaSentinella OperatoreUno"
+        sentinel_email_a = "zeta.uno@audit-test.invalid"
+        sentinel_name_b = "OmegaSentinella OperatoreDue"
+        sentinel_email_b = "omega.due@audit-test.invalid"
+        forbidden = (
+            sentinel_name_a,
+            sentinel_email_a,
+            sentinel_name_b,
+            sentinel_email_b,
+            "created_by",
+            "updated_by",
+            "Inserito da",
+            "Modificato da",
+        )
+
+        with (
+            tempfile.TemporaryDirectory(prefix="cal_audit_sp_") as sp_dir,
+            tempfile.TemporaryDirectory(prefix="cal_audit_rep_") as rep_dir,
+            tempfile.TemporaryDirectory(prefix="cal_audit_sec_") as sec_dir,
+        ):
+            root = Path(sp_dir)
+            rep = Path(rep_dir)
+            sec = Path(sec_dir)
+
+            # 1. Profilo operatore locale salvato in config.json (NON su SharePoint)
+            op_a = config_store.save_operator_profile({
+                "first_name": "ZetaSentinella",
+                "last_name": "OperatoreUno",
+                "email": sentinel_email_a,
+            })
+            assert op_a["configured"] is True
+            assert (cfg_dir / "config.json").is_file()
+
+            calendar_tools.save_calendar_config({
+                "rootDir": str(root),
+                "spaceReportsDir": str(rep),
+                "centroSocialeSecondaryDir": str(sec),
+                "autoExport": True,
+            })
+            assert not (root / "_dati_calendario" / "config.json").exists()
+            assert not (root / "_dati_calendario" / "operator_profile.json").exists()
+
+            # 2. Inserimento singolo con Operatore A -> created_by == updated_by == Operatore A
+            saved_a = calendar_tools.save_event(root, {
+                "title": "Concerto Audit Test",
+                "startDate": "2027-01-15",
+                "endDate": "2027-01-15",
+                "startTime": "20:00",
+                "endTime": "22:00",
+                "space": "Centro Sociale Sala Conferenze",
+                "category": "evento",
+                "organizer": "Comune",
+                "ancRequested": True,
+                "ancNotes": "Presidio",
+            })
+            ev_id = saved_a[0]["id"]
+            ev_json = json.loads((root / "_dati_calendario" / "eventi" / f"{ev_id}.json").read_text(encoding="utf-8"))
+            assert ev_json["created_by"]["full_name"] == sentinel_name_a
+            assert ev_json["created_by"]["email"] == sentinel_email_a
+            assert ev_json["updated_by"]["full_name"] == sentinel_name_a
+            assert ev_json["updated_by"]["email"] == sentinel_email_a
+            created_at_a = ev_json["created_by"]["at"]
+
+            # 3. Modifica successiva con Operatore B -> created_by resta A, updated_by diventa B
+            config_store.save_operator_profile({
+                "first_name": "OmegaSentinella",
+                "last_name": "OperatoreDue",
+                "email": sentinel_email_b,
+            })
+            with mock.patch.object(calendar_tools, "_now_iso", return_value="2027-01-02T11:22:33"):
+                calendar_tools.save_event(root, {
+                    **ev_json,
+                    "title": "Concerto Audit Test Aggiornato",
+                })
+            ev_after = json.loads((root / "_dati_calendario" / "eventi" / f"{ev_id}.json").read_text(encoding="utf-8"))
+            assert ev_after["created_by"] == {"full_name": sentinel_name_a, "email": sentinel_email_a, "at": created_at_a}
+            assert ev_after["updated_by"] == {"full_name": sentinel_name_b, "email": sentinel_email_b, "at": "2027-01-02T11:22:33"}
+
+            # move_event e mark_anc_notified preservano created_by e aggiornano updated_by
+            with mock.patch.object(calendar_tools, "_now_iso", return_value="2027-01-03T09:15:00"):
+                moved = calendar_tools.move_event(root, ev_id, "2027-01-16")
+            assert moved["created_by"]["full_name"] == sentinel_name_a
+            assert moved["updated_by"] == {"full_name": sentinel_name_b, "email": sentinel_email_b, "at": "2027-01-03T09:15:00"}
+
+            # 4. Retrocompatibilita' con vecchio JSON privo di created_by / updated_by
+            legacy_path = root / "_dati_calendario" / "eventi" / "evt_legacy_old.json"
+            legacy_path.write_text(json.dumps({
+                "id": "evt_legacy_old",
+                "title": "Vecchio Evento Senza Audit",
+                "startDate": "2027-02-10",
+                "endDate": "2027-02-10",
+                "startTime": "10:00",
+                "endTime": "12:00",
+                "space": "Sala Provveditori",
+                "category": "incontro",
+                "status": "confermato",
+                "organizer": "Comune",
+            }), encoding="utf-8")
+            loaded = calendar_tools.load_events(root)
+            legacy_loaded = next(e for e in loaded if e["id"] == "evt_legacy_old")
+            assert "created_by" not in legacy_loaded
+            assert "updated_by" not in legacy_loaded
+
+            # 5. Importazione massiva multi-formato (JSON con vecchio autore estraneo, CSV, ICS, XML, XLSX, DOCX, PDF, P7M)
+            # Tutti gli eventi importati ereditano Operatore B corrente!
+            json_bulk = json.dumps([
+                {
+                    "title": "Evento Bulk JSON",
+                    "startDate": "2027-03-01",
+                    "endDate": "2027-03-01",
+                    "startTime": "09:00",
+                    "endTime": "10:00",
+                    "space": "Sala Provveditori",
+                    "created_by": {"full_name": "Autore Esterno Falso", "email": "altro@esterno.it", "at": "2020-01-01T00:00:00"},
+                }
+            ]).encode("utf-8")
+            res_json = calendar_tools.import_events_from_bytes("bulk.json", json_bulk, root, commit=True)
+            assert res_json["importedCount"] == 1
+
+            csv_bulk = (
+                "Data inizio;Ora inizio;Ora fine;Evento;Luogo;Organizzatore\n"
+                "2027-03-02;14:00;16:00;Evento Bulk CSV;Centro Sociale Sala Conferenze;Comune\n"
+            ).encode("utf-8")
+            res_csv = calendar_tools.import_events_from_bytes("bulk.csv", csv_bulk, root, commit=False)
+            assert res_csv["newCount"] == 1
+            res_commit = calendar_tools.commit_imported_events(root, res_csv["events"])
+            assert res_commit["importedCount"] == 1
+
+            ics_bulk = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
+                "UID:bulk-ics-1@test\r\nDTSTART:20270303T100000\r\nDTEND:20270303T113000\r\n"
+                "SUMMARY:Evento Bulk ICS\r\nLOCATION:Sala Provveditori\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            ).encode("utf-8")
+            assert calendar_tools.import_events_from_bytes("bulk.ics", ics_bulk, root, commit=True)["importedCount"] == 1
+
+            xml_bulk = (
+                '<?xml version="1.0" encoding="UTF-8"?><calendario><evento>'
+                "<title>Evento Bulk XML</title><startDate>2027-03-04</startDate><endDate>2027-03-04</endDate>"
+                "<startTime>15:00</startTime><endTime>17:00</endTime><space>Sala Provveditori</space>"
+                "</evento></calendario>"
+            ).encode("utf-8")
+            assert calendar_tools.import_events_from_bytes("bulk.xml", xml_bulk, root, commit=True)["importedCount"] == 1
+
+            # Verifica su DOCX, PDF e P7M riutilizzando export pulito con date dedicate
+            sample_events_for_doc = [
+                calendar_tools.normalize_event({
+                    "id": "evt_doc_src",
+                    "title": "Evento Bulk DOCX",
+                    "startDate": "2027-03-05",
+                    "endDate": "2027-03-05",
+                    "startTime": "18:00",
+                    "endTime": "19:30",
+                    "space": "Sala Provveditori",
+                    "organizer": "Comune",
+                }),
+            ]
+            docx_bytes = calendar_tools.build_docx_bytes(sample_events_for_doc, calendar_tools.DEFAULT_SPACES, {"entityName": "Città di Salò", "title": "CALENDARIO", "banner": ""})
+            assert calendar_tools.import_events_from_bytes("bulk.docx", docx_bytes, root, commit=True)["importedCount"] == 1
+
+            sample_events_for_pdf = [
+                calendar_tools.normalize_event({
+                    "id": "evt_pdf_src",
+                    "title": "Evento Bulk PDF",
+                    "startDate": "2027-03-06",
+                    "endDate": "2027-03-06",
+                    "startTime": "11:00",
+                    "endTime": "12:00",
+                    "space": "Sala Provveditori",
+                    "organizer": "Comune",
+                }),
+            ]
+            pdf_bytes = calendar_tools.build_pdf_bytes(sample_events_for_pdf, calendar_tools.DEFAULT_SPACES, {"entityName": "Città di Salò", "title": "CALENDARIO", "banner": ""})
+            assert calendar_tools.import_events_from_bytes("bulk.pdf", pdf_bytes, root, commit=True)["importedCount"] == 1
+
+            from core.p7m import build_test_p7m
+            sample_events_for_p7m = [
+                calendar_tools.normalize_event({
+                    "id": "evt_p7m_src",
+                    "title": "Evento Bulk P7M",
+                    "startDate": "2027-03-07",
+                    "endDate": "2027-03-07",
+                    "startTime": "16:00",
+                    "endTime": "17:00",
+                    "space": "Sala Provveditori",
+                    "organizer": "Comune",
+                }),
+            ]
+            p7m_pdf = calendar_tools.build_pdf_bytes(sample_events_for_p7m, calendar_tools.DEFAULT_SPACES, {"entityName": "Città di Salò", "title": "CALENDARIO", "banner": ""})
+            p7m_bytes = build_test_p7m(p7m_pdf)
+            assert calendar_tools.import_events_from_bytes("bulk.pdf.p7m", p7m_bytes, root, commit=True)["importedCount"] == 1
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["Data", "Ora inizio", "Ora fine", "Evento", "Spazio", "Organizzatore"])
+            ws.append(["2027-03-08", "09:30", "11:00", "Evento Bulk XLSX", "Sala Provveditori", "Comune"])
+            xlsx_buf = io.BytesIO()
+            wb.save(xlsx_buf)
+            assert calendar_tools.import_events_from_bytes("bulk.xlsx", xlsx_buf.getvalue(), root, commit=True)["importedCount"] == 1
+
+            all_events = calendar_tools.load_events(root)
+            bulk_titles = {
+                "Evento Bulk JSON", "Evento Bulk CSV", "Evento Bulk ICS", "Evento Bulk XML",
+                "Evento Bulk DOCX", "Evento Bulk PDF", "Evento Bulk P7M", "Evento Bulk XLSX",
+            }
+            for title in bulk_titles:
+                found_ev = next((e for e in all_events if title.lower() in e["title"].lower()), None)
+                assert found_ev is not None, f"Evento importato mancante: {title}"
+                assert found_ev["created_by"]["full_name"] == sentinel_name_b
+                assert found_ev["created_by"]["email"] == sentinel_email_b
+                assert found_ev["updated_by"]["full_name"] == sentinel_name_b
+                assert found_ev["updated_by"]["email"] == sentinel_email_b
+
+            # 6. Verifica rigorosa esclusione TOTALE da tutti gli export e report
+            calendar_tools.publish_exports(root)
+            for p in root.glob("*"):
+                if p.is_file():
+                    _assert_audit_absent_in_export_bytes(p.suffix.lstrip("."), p.read_bytes(), forbidden)
+            for p in (root / "2027").glob("*"):
+                if p.is_file():
+                    _assert_audit_absent_in_export_bytes(p.suffix.lstrip("."), p.read_bytes(), forbidden)
+
+            for dest_dir in (rep, sec):
+                for p in dest_dir.rglob("*"):
+                    if p.is_file():
+                        _assert_audit_absent_in_export_bytes(p.suffix.lstrip("."), p.read_bytes(), forbidden)
+
+            all_ids = [e["id"] for e in all_events]
+            for fmt in calendar_exporters.ALL_FORMATS:
+                exp_bytes, _fname, _mime = calendar_exporters.export_events(root, all_ids, fmt)
+                _assert_audit_absent_in_export_bytes(fmt, exp_bytes, forbidden)
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_single_folder_storage_crud_move_and_conflicts()
     test_exports_docx_xlsx_pdf_and_roundtrip_import()
@@ -577,6 +1708,18 @@ def main():
     test_spaces_migration_custom_duplicate_guard_and_cleanup()
     test_extended_events_schedule_holidays_conflicts_and_exports()
     test_text_normalization_classification_and_anc_exports()
+    test_multiformat_importers_and_excel_grid()
+    test_auto_ai_escalation_ocr_before_ai_and_selective_commit()
+    test_default_spaces_cleanup_and_aliases()
+    test_space_fuzzy_resolution_thresholds()
+    test_p7m_import_and_ai_adapter_escalation()
+    test_space_reports_centro_sociale_sections_and_provveditori()
+    test_clear_all_backup_restore_expiry_and_delete_snapshot()
+    test_delete_events_updates_year_archives()
+    test_export_selected_roundtrip_structured_formats()
+    test_multiuser_sharepoint_mtime_and_daily_year_rollover()
+    test_centro_sociale_secondary_protection_and_anti_tamper()
+    test_operator_profile_audit_bulk_import_and_export_exclusion()
     print("OK — test_calendar_tools.py: tutti i test superati.")
 
 

@@ -13,12 +13,14 @@ from __future__ import annotations
 import base64
 import calendar as pycal
 import datetime as dt
+import difflib
 import hashlib
 import html
 import io
 import json
 import os
 import re
+import shutil
 import unicodedata
 import uuid
 import zipfile
@@ -33,11 +35,15 @@ from openpyxl.utils import get_column_letter
 import pymupdf as fitz
 
 import config_store
+import startup_safety
 
 DATA_SUBDIR = "_dati_calendario"
 EVENTS_SUBDIR = "eventi"
 SPACES_FILE = "spazi.json"
 META_FILE = "meta.json"
+TRASH_SUBDIR = "_backup_eventi"
+TRASH_RETENTION_DAYS = 30
+ROLLING_EXPORT_MONTHS = 6
 
 ENGINE_DIR = Path(__file__).resolve().parent
 DEFAULT_LOGO_PATH = ENGINE_DIR / "assets" / "comune_salo_logo.png"
@@ -151,27 +157,23 @@ DEFAULT_SPACES: list[dict[str, Any]] = [
     {"id": "sala_provveditori", "name": "Sala Provveditori", "color": "#00e600", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
     {"id": "sala_giunta", "name": "Sala Giunta", "color": "#22c55e", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
     {"id": "sala_consiglio", "name": "Sala Consiglio", "color": "#16a34a", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
-    {"id": "saletta_vantini", "name": "Saletta Vantini", "color": "#4ade80", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
     {"id": "sala_appalti", "name": "Sala Appalti", "color": "#86efac", "textColor": "#0b2e13", "domain": "spazi", "checkConflicts": True},
     {"id": "biblioteca_auditorium", "name": "Biblioteca Auditorium", "color": "#e81cff", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "biblioteca_spazio_bimbi", "name": "Biblioteca Spazio Bimbi", "color": "#d946ef", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "biblioteca_salotto_cultura", "name": "Biblioteca Salotto Cultura", "color": "#c026d3", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "auditorium_ceccato", "name": "Auditorium P. Ceccato", "color": "#fde047", "textColor": "#3b2f00", "domain": "spazi", "checkConflicts": True},
-    {"id": "centro_sociale_sala_conferenze", "name": "Centro Sociale Sala CONFERENZE", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
+    {"id": "centro_sociale_sala_conferenze", "name": "Centro Sociale Sala Conferenze", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_saletta_ritrovo", "name": "Centro Sociale Saletta di ritrovo", "color": "#22d3ee", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_saletta_bar", "name": "Centro Sociale Saletta Bar", "color": "#38bdf8", "textColor": "#082f49", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_palestra", "name": "Centro Sociale Palestra", "color": "#06b6d4", "textColor": "#ffffff", "domain": "palestre", "checkConflicts": True},
     {"id": "centro_sociale_segreteria", "name": "Centro Sociale Segreteria", "color": "#67e8f9", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_locale_segreteria", "name": "Centro Sociale Locale adiacente alla segreteria", "color": "#a5f3fc", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "piazza_vittoria", "name": "Piazza Vittoria", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
-    {"id": "piazza_emanuele", "name": "Piazza V. Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
-    {"id": "fossa_piazza_vittorio_emanuele", "name": "Fossa Piazza Vittorio Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
+    {"id": "fossa_piazza_emanuele", "name": "Fossa - Piazza V. Emanuele II", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "piazza_serenissima", "name": "Piazza Serenissima", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "duomo", "name": "Duomo", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "centro_lungolago", "name": "Centro storico / Lungolago", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
     {"id": "giardino_baden_powell", "name": "Giardino Baden Powell", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
-    {"id": "oratorio_villa", "name": "Oratorio di Villa di Salò", "color": "#e2e8f0", "textColor": "#1e293b", "domain": "manifestazioni", "checkConflicts": False},
-    {"id": "palestra_comunale", "name": "Palestra comunale", "color": "#fed7aa", "textColor": "#7c2d12", "domain": "palestre", "checkConflicts": True},
     {"id": "online", "name": "On line", "color": "#dbeafe", "textColor": "#1e3a8a", "domain": "istituzionale", "checkConflicts": False},
     {"id": "da_definire", "name": "Da definire", "color": "#fef3c7", "textColor": "#92400e", "domain": "spazi", "checkConflicts": False},
 ]
@@ -257,6 +259,16 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
     _atomic_write_bytes(path, raw)
 
 
+def _norm_dir_str(path_str: str) -> str:
+    clean = str(path_str or "").strip()
+    if not clean:
+        return ""
+    try:
+        return os.path.normcase(str(Path(clean).expanduser().resolve()))
+    except OSError:
+        return os.path.normcase(clean)
+
+
 def get_calendar_config() -> dict[str, Any]:
     cfg = config_store.load_config()
     return {
@@ -267,10 +279,25 @@ def get_calendar_config() -> dict[str, Any]:
         "docSubtitle": str(cfg.get("calendar_doc_subtitle") or "").strip(),
         "docBanner": str(cfg.get("calendar_doc_banner") or "BOZZA INTERNA UFFICIO – non divulgare").strip(),
         "entityName": str(cfg.get("calendar_entity_name") or "Città di Salò").strip() or "Città di Salò",
+        "spaceReportsDir": str(cfg.get("calendar_space_reports_dir") or "").strip(),
+        "centroSocialeSecondaryDir": str(cfg.get("calendar_centro_sociale_secondary_dir") or "").strip(),
     }
 
 
+def _resolve_optional_dir(raw_val: Any, label: str) -> str:
+    rep_str = str(raw_val or "").strip()
+    if not rep_str:
+        return ""
+    rp = Path(rep_str).expanduser()
+    if not rp.exists():
+        raise ValueError(f"La cartella {label} non esiste: {rep_str}")
+    if not rp.is_dir():
+        raise ValueError(f"Il percorso indicato non è una cartella: {rep_str}")
+    return str(rp.resolve())
+
+
 def save_calendar_config(patch: dict[str, Any]) -> dict[str, Any]:
+    prev_cfg = get_calendar_config()
     mapped: dict[str, Any] = {}
     if "rootDir" in patch:
         root_str = str(patch.get("rootDir") or "").strip()
@@ -295,12 +322,40 @@ def save_calendar_config(patch: dict[str, Any]) -> dict[str, Any]:
         mapped["calendar_doc_banner"] = patch.get("docBanner")
     if "entityName" in patch:
         mapped["calendar_entity_name"] = patch.get("entityName")
+    if "spaceReportsDir" in patch:
+        mapped["calendar_space_reports_dir"] = _resolve_optional_dir(patch.get("spaceReportsDir"), "report sale")
+    if "centroSocialeSecondaryDir" in patch:
+        mapped["calendar_centro_sociale_secondary_dir"] = _resolve_optional_dir(
+            patch.get("centroSocialeSecondaryDir"), "secondaria Centro Sociale"
+        )
+
+    eff_root = mapped["calendar_root_dir"] if "calendar_root_dir" in mapped else prev_cfg["rootDir"]
+    eff_rep = mapped["calendar_space_reports_dir"] if "calendar_space_reports_dir" in mapped else prev_cfg["spaceReportsDir"]
+    eff_sec = (
+        mapped["calendar_centro_sociale_secondary_dir"]
+        if "calendar_centro_sociale_secondary_dir" in mapped
+        else prev_cfg["centroSocialeSecondaryDir"]
+    )
+    if eff_sec:
+        norm_sec = _norm_dir_str(eff_sec)
+        if eff_root and norm_sec == _norm_dir_str(eff_root):
+            raise ValueError("La cartella secondaria del Centro Sociale deve essere diversa dalla cartella principale del calendario.")
+        if eff_rep and norm_sec == _norm_dir_str(eff_rep):
+            raise ValueError("La cartella secondaria del Centro Sociale deve essere diversa dalla cartella report sale principale.")
+
     config_store.save_config(mapped)
     cfg = get_calendar_config()
     if cfg["rootDir"]:
         root = Path(cfg["rootDir"])
-        if check_folder_writable(root):
+        if "centroSocialeSecondaryDir" in patch and _norm_dir_str(prev_cfg.get("centroSocialeSecondaryDir", "")) != _norm_dir_str(cfg.get("centroSocialeSecondaryDir", "")):
+            st = _load_local_sync_state(root)
+            st["secondaryDir"] = _norm_dir_str(cfg.get("centroSocialeSecondaryDir", ""))
+            st["secondaryFiles"] = {}
+            _save_local_sync_state(root, st)
+        if check_folder_writable(root) and not startup_safety.evaluate_version_policy(root)["blocked"]:
             ensure_data_structure(root, cfg)
+            startup_safety.migrate_events_if_needed(root)
+            startup_safety.stamp_sharepoint_min_version(root)
     return cfg
 
 
@@ -330,6 +385,7 @@ def check_folder_writable(root: Path) -> bool:
 
 
 def ensure_data_structure(root: Path, cfg: dict[str, Any] | None = None) -> None:
+    startup_safety.assert_version_compatible(root)
     d_dir = _data_dir(root)
     e_dir = _events_dir(root)
     d_dir.mkdir(parents=True, exist_ok=True)
@@ -338,6 +394,7 @@ def ensure_data_structure(root: Path, cfg: dict[str, Any] | None = None) -> None
     if not sp_path.is_file():
         _atomic_write_json(sp_path, DEFAULT_SPACES)
     meta_path = d_dir / META_FILE
+    local_pol = startup_safety.load_local_version_policy()
     if not meta_path.is_file():
         c = cfg or get_calendar_config()
         _atomic_write_json(
@@ -349,8 +406,13 @@ def ensure_data_structure(root: Path, cfg: dict[str, Any] | None = None) -> None
                 "banner": c.get("docBanner", "BOZZA INTERNA UFFICIO – non divulgare"),
                 "lastUpdated": _now_iso(),
                 "lastExported": "",
+                "schema_version": local_pol["schema_version"],
+                "min_required_version": local_pol["min_required_version"],
+                "min_required_reason": local_pol["reason"],
             },
         )
+    else:
+        startup_safety.stamp_sharepoint_min_version(root)
 
 
 def _normalize_space(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -401,27 +463,156 @@ def find_duplicate_space(name: str, spaces: list[dict[str, Any]]) -> dict[str, A
     return None
 
 
+# Spazi eliminati dall'anagrafica predefinita e alias di nomi storici -> nome ufficiale attuale.
+OBSOLETE_SPACE_KEYS = {
+    _normalize_space_key(n)
+    for n in (
+        "Saletta Vantini",
+        "Piazza V. Emanuele II",
+        "Piazza Vittorio Emanuele II",
+        "Fossa Piazza Vittorio Emanuele II",
+        "Oratorio di Villa di Sal\u00f2",
+        "Oratorio Villa di Sal\u00f2",
+        "Oratorio Villa Sal\u00f2",
+        "Palestra comunale",
+        "Pelestra Comunelae",
+        "Pelestra Comunale",
+        "Palestra Comunelae",
+        "Palestra Comunlae",
+        "Pelestra Comunae",
+    )
+}
+LEGACY_SPACE_ALIASES = {
+    _normalize_space_key("Fossa Piazza Vittorio Emanuele II"): "Fossa - Piazza V. Emanuele II",
+    _normalize_space_key("Fossa Piazza V. Emanuele II"): "Fossa - Piazza V. Emanuele II",
+}
+FOSSA_SPACE_NAME = "Fossa - Piazza V. Emanuele II"
+
+
+def _is_obsolete_space(name: str) -> bool:
+    key = _normalize_space_key(name)
+    if key in LEGACY_SPACE_ALIASES:
+        return False
+    return key in OBSOLETE_SPACE_KEYS
+
+
 def _migrate_legacy_spaces(spaces: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """Sostituisce i vecchi spazi generici Biblioteca / Centro Sociale e aggiunge eventuali nuovi spazi di default."""
+    """Allinea l'anagrafica salvata a quella ufficiale: sostituisce i vecchi spazi generici,
+    elimina gli spazi dismessi per nome normalizzato, rinomina le voci storiche e aggiunge quelle nuove."""
     ids = {s["id"] for s in spaces}
     changed = False
     out: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    cs_conf_key = _normalize_space_key("Centro Sociale Sala Conferenze")
     for sp in spaces:
+        key = _normalize_space_key(sp.get("name", ""))
         if sp["id"] == "biblioteca" and "biblioteca_auditorium" not in ids:
-            out.extend(dict(x) for x in _BIBLIOTECA_NEW_SPACES)
+            for x in _BIBLIOTECA_NEW_SPACES:
+                xk = _normalize_space_key(x["name"])
+                if xk not in seen_keys:
+                    out.append(dict(x))
+                    seen_keys.add(xk)
             changed = True
         elif sp["id"] == "centro_sociale" and "centro_sociale_sala_conferenze" not in ids:
-            out.extend(dict(x) for x in _CENTRO_SOCIALE_NEW_SPACES)
+            for x in _CENTRO_SOCIALE_NEW_SPACES:
+                xk = _normalize_space_key(x["name"])
+                if xk not in seen_keys:
+                    out.append(dict(x))
+                    seen_keys.add(xk)
+            changed = True
+        elif key in LEGACY_SPACE_ALIASES and sp.get("name") != LEGACY_SPACE_ALIASES[key]:
+            changed = True  # sostituita dalla voce ufficiale aggiunta sotto
+        elif _is_obsolete_space(sp.get("name", "")):
             changed = True
         else:
+            if (sp["id"] == "centro_sociale_sala_conferenze" or key == cs_conf_key) and sp.get("name") != "Centro Sociale Sala Conferenze":
+                sp = dict(sp)
+                sp["name"] = "Centro Sociale Sala Conferenze"
+                changed = True
+            if key in seen_keys:
+                changed = True
+                continue
+            seen_keys.add(key)
             out.append(sp)
-    # Assicura che "Fossa Piazza Vittorio Emanuele II" sia presente nel catalogo
-    if not find_duplicate_space("Fossa Piazza Vittorio Emanuele II", out):
-        fossa_sp = next(s for s in DEFAULT_SPACES if s["id"] == "fossa_piazza_vittorio_emanuele")
-        insert_idx = next((i + 1 for i, s in enumerate(out) if s["id"] == "piazza_emanuele"), len(out))
+    if not find_duplicate_space(FOSSA_SPACE_NAME, out):
+        fossa_sp = next(s for s in DEFAULT_SPACES if s["id"] == "fossa_piazza_emanuele")
+        insert_idx = next((i + 1 for i, s in enumerate(out) if s["id"] == "piazza_vittoria"), len(out))
         out.insert(insert_idx, dict(fossa_sp))
         changed = True
     return (out, changed)
+
+
+def _levenshtein_distance(s1: str, s2: str) -> int:
+    """Distanza di Levenshtein esatta tra due stringhe."""
+    if s1 == s2:
+        return 0
+    if len(s1) < len(s2):
+        s1, s2 = s2, s1
+    if not s2:
+        return len(s1)
+    prev_row = list(range(len(s2) + 1))
+    for i, c1 in enumerate(s1):
+        curr_row = [i + 1]
+        for j, c2 in enumerate(s2):
+            insertions = prev_row[j + 1] + 1
+            deletions = curr_row[j] + 1
+            substitutions = prev_row[j] + (0 if c1 == c2 else 1)
+            curr_row.append(min(insertions, deletions, substitutions))
+        prev_row = curr_row
+    return prev_row[-1]
+
+
+def _levenshtein_similarity(s1: str, s2: str) -> float:
+    if not s1 or not s2:
+        return 0.0
+    if s1 == s2:
+        return 1.0
+    max_len = max(len(s1), len(s2))
+    return max(0.0, 1.0 - (_levenshtein_distance(s1, s2) / max_len))
+
+
+def _similarity(a: str, b: str) -> float:
+    """Similarita' 0..1 basata su distanza di Levenshtein normalizzata (insensibile all'ordine dei token)."""
+    ka, kb = _normalize_space_key(a), _normalize_space_key(b)
+    if not ka or not kb:
+        return 0.0
+    r1 = _levenshtein_similarity(ka, kb)
+    r2 = _levenshtein_similarity(" ".join(sorted(ka.split())), " ".join(sorted(kb.split())))
+    return max(r1, r2)
+
+
+SPACE_AUTO_MATCH = 0.90
+SPACE_AI_MATCH = 0.70
+
+
+def resolve_space_name(raw: str, spaces: list[dict[str, Any]]) -> dict[str, Any]:
+    """Confronta un nome di spazio libero con l'anagrafica ufficiale.
+    Restituisce {name, score, status}: status = exact | auto (>=0.90) | ambiguous (0.70-0.90, serve AI) | none."""
+    clean = re.sub(r"\s+", " ", str(raw or "")).strip()
+    if not clean:
+        return {"name": "", "score": 0.0, "status": "none"}
+    key = _normalize_space_key(clean)
+    if key in LEGACY_SPACE_ALIASES:
+        return {"name": LEGACY_SPACE_ALIASES[key], "score": 1.0, "status": "exact"}
+    for sp in spaces:
+        if _normalize_space_key(sp.get("name", "")) == key:
+            return {"name": sp["name"], "score": 1.0, "status": "exact"}
+    best_name, best = "", 0.0
+    for sp in spaces:
+        sc = _similarity(clean, sp.get("name", ""))
+        if sc > best:
+            best_name, best = sp["name"], sc
+    if best >= SPACE_AUTO_MATCH:
+        return {"name": best_name, "score": best, "status": "auto"}
+    if best >= SPACE_AI_MATCH:
+        return {"name": best_name, "score": best, "status": "ambiguous"}
+    return {"name": clean, "score": best, "status": "none"}
+
+
+def canonical_space_name(raw: str, spaces: list[dict[str, Any]]) -> str:
+    """Nome ufficiale se la corrispondenza e' esatta/alias; altrimenti il testo originale (nessuna creazione di voci)."""
+    res = resolve_space_name(raw, spaces)
+    return res["name"] if res["status"] == "exact" else str(raw or "").strip()
 
 
 def load_spaces(root: Path) -> list[dict[str, Any]]:
@@ -433,7 +624,7 @@ def load_spaces(root: Path) -> list[dict[str, Any]]:
                 cleaned = [s for s in (_normalize_space(x) for x in raw) if s]
                 if cleaned:
                     migrated, changed = _migrate_legacy_spaces(cleaned)
-                    if changed and check_folder_writable(root):
+                    if changed and check_folder_writable(root) and not startup_safety.evaluate_version_policy(root)["blocked"]:
                         try:
                             _atomic_write_json(sp_path, migrated)
                         except OSError:
@@ -445,6 +636,7 @@ def load_spaces(root: Path) -> list[dict[str, Any]]:
 
 
 def save_spaces(root: Path, spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     ensure_data_structure(root)
@@ -518,6 +710,7 @@ def load_meta(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _touch_meta(root: Path, *, exported: bool = False) -> dict[str, Any]:
+    startup_safety.assert_version_compatible(root)
     meta = load_meta(root)
     now = _now_iso()
     meta["lastUpdated"] = now
@@ -525,6 +718,13 @@ def _touch_meta(root: Path, *, exported: bool = False) -> dict[str, Any]:
         meta["lastExported"] = now
     if check_folder_writable(root):
         ensure_data_structure(root)
+        local_pol = startup_safety.load_local_version_policy()
+        sp_min, sp_reason = startup_safety.read_sharepoint_min_version(root)
+        local_min = str(local_pol.get("min_required_version") or startup_safety.DEFAULT_MIN_REQUIRED_VERSION)
+        eff_min = sp_min if (sp_min and startup_safety.compare_versions(sp_min, local_min) > 0) else local_min
+        meta["schema_version"] = max(int(meta.get("schema_version") or 0), int(local_pol.get("schema_version") or startup_safety.SCHEMA_VERSION))
+        meta["min_required_version"] = eff_min
+        meta["min_required_reason"] = sp_reason or str(meta.get("min_required_reason") or "") or str(local_pol.get("reason") or "")
         _atomic_write_json(_data_dir(root) / META_FILE, meta)
     return meta
 
@@ -720,6 +920,50 @@ def normalize_calendar_text(raw: str, *, is_title: bool = False) -> str:
     return result.strip()
 
 
+def _normalize_audit_entry(raw: Any) -> dict[str, str] | None:
+    """Normalizza un blocco audit (`created_by` / `updated_by`) se valorizzato; altrimenti None."""
+    if not isinstance(raw, dict) or not raw:
+        return None
+    full_name = re.sub(r"\s+", " ", str(raw.get("full_name") or raw.get("fullName") or "")).strip()[:160]
+    email = str(raw.get("email") or "").strip().lower()[:160]
+    at = str(raw.get("at") or "").strip()[:40]
+    if not (full_name or email or at):
+        return None
+    return {
+        "full_name": full_name,
+        "email": email,
+        "at": at,
+    }
+
+
+def _build_operator_audit(operator: dict[str, Any] | None = None, *, timestamp: str | None = None) -> dict[str, str] | None:
+    """Costruisce il blocco `{full_name, email, at}` dal profilo operatore locale corrente."""
+    src = operator if isinstance(operator, dict) else config_store.get_operator_profile()
+    norm = config_store.normalize_operator_profile(src)
+    if not norm["full_name"] or not norm["email"]:
+        return None
+    return {
+        "full_name": norm["full_name"],
+        "email": norm["email"],
+        "at": str(timestamp or _now_iso()).strip()[:40],
+    }
+
+
+def _strip_audit_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rimuove rigorosamente `created_by` e `updated_by` dagli eventi destinati a qualsiasi export."""
+    cleaned: list[dict[str, Any]] = []
+    for ev in events or []:
+        if not isinstance(ev, dict):
+            continue
+        item = dict(ev)
+        item.pop("created_by", None)
+        item.pop("updated_by", None)
+        item.pop("createdBy", None)
+        item.pop("updatedBy", None)
+        cleaned.append(item)
+    return cleaned
+
+
 def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("Evento non valido")
@@ -806,8 +1050,8 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         anc_notified_at = ""
         service_note = "" if "anc" in legacy_service.lower() else legacy_service
 
-    space_name = str(raw.get("space") or "").strip()[:120]
     space_list = spaces or DEFAULT_SPACES
+    space_name = canonical_space_name(str(raw.get("space") or "").strip()[:120], space_list)
     sp_match = _find_space_meta(space_name, space_list)
     if raw.get("spaceColor"):
         space_color = _normalize_hex_color(str(raw.get("spaceColor")))
@@ -842,7 +1086,7 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
     extended = bool(raw.get("extended", False)) and end_d > start_d
     schedule = _normalize_schedule(raw.get("schedule"))
 
-    return {
+    out = {
         "id": eid,
         "title": title[:220],
         "description": normalize_calendar_text(str(raw.get("description") or ""))[:2000],
@@ -855,7 +1099,7 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         "schedule": schedule,
         "space": space_name,
         "spaceColor": space_color,
-        "backupSpace": str(raw.get("backupSpace") or "").strip()[:120],
+        "backupSpace": canonical_space_name(str(raw.get("backupSpace") or "").strip()[:120], space_list),
         "category": category,
         "nature": nature,
         "visibility": visibility,
@@ -871,6 +1115,15 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         "internalNotes": str(raw.get("internalNotes") or "").strip()[:1000],
         "updatedAt": str(raw.get("updatedAt") or _now_iso()),
     }
+    if isinstance(raw.get("importMeta"), dict) and raw["importMeta"]:
+        out["importMeta"] = dict(raw["importMeta"])
+    created_by = _normalize_audit_entry(raw.get("created_by") if raw.get("created_by") is not None else raw.get("createdBy"))
+    updated_by = _normalize_audit_entry(raw.get("updated_by") if raw.get("updated_by") is not None else raw.get("updatedBy"))
+    if created_by is not None:
+        out["created_by"] = created_by
+    if updated_by is not None:
+        out["updated_by"] = updated_by
+    return out
 
 
 def get_missing_event_fields(ev: dict[str, Any]) -> list[str]:
@@ -949,7 +1202,9 @@ def save_event(
     *,
     repeat_weeks: int = 1,
     validate_required: bool = False,
+    operator: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     ensure_data_structure(root)
@@ -960,7 +1215,22 @@ def save_event(
         if missing:
             st_lbl = STATUS_LABELS.get(base["status"], base["status"]).lower()
             raise ValueError(f"Compila i campi obbligatori per un evento {st_lbl}: {', '.join(missing)}.")
-    base["updatedAt"] = _now_iso()
+    now_iso = _now_iso()
+    base["updatedAt"] = now_iso
+    audit_now = _build_operator_audit(operator, timestamp=now_iso)
+
+    raw_id = str(raw_event.get("id") or "").strip()
+    existing_path = _events_dir(root) / f"{base['id']}.json"
+    is_existing_update = bool(raw_id) and existing_path.is_file()
+    existing_created_by: dict[str, str] | None = None
+    if is_existing_update:
+        try:
+            existing_raw = json.loads(existing_path.read_text(encoding="utf-8"))
+            existing_created_by = _normalize_audit_entry(
+                existing_raw.get("created_by") if existing_raw.get("created_by") is not None else existing_raw.get("createdBy")
+            )
+        except Exception:
+            existing_created_by = None
 
     count = max(1, min(52, int(repeat_weeks or 1)))
     saved: list[dict[str, Any]] = []
@@ -974,6 +1244,19 @@ def save_event(
             ev["id"] = f"evt_{next_start.strftime('%Y%m%d')}_{uuid.uuid4().hex[:8]}"
             ev["startDate"] = next_start.isoformat()
             ev["endDate"] = (next_start + dt.timedelta(days=span_days)).isoformat()
+
+        if idx == 0 and is_existing_update:
+            if existing_created_by is not None:
+                ev["created_by"] = dict(existing_created_by)
+            else:
+                ev.pop("created_by", None)
+            if audit_now is not None:
+                ev["updated_by"] = dict(audit_now)
+        else:
+            if audit_now is not None:
+                ev["created_by"] = dict(audit_now)
+                ev["updated_by"] = dict(audit_now)
+
         target = _events_dir(root) / f"{ev['id']}.json"
         _atomic_write_json(target, ev)
         ev_out = dict(ev)
@@ -984,8 +1267,15 @@ def save_event(
     return saved
 
 
-def mark_anc_notified(root: Path, event_id: str, *, notified: bool = True) -> dict[str, Any]:
+def mark_anc_notified(
+    root: Path,
+    event_id: str,
+    *,
+    notified: bool = True,
+    operator: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Segna un evento con richiesta ANC come già notificato (o da notificare) ad ANC."""
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     safe_id = str(event_id or "").strip()
@@ -998,16 +1288,27 @@ def mark_anc_notified(root: Path, event_id: str, *, notified: bool = True) -> di
     ev = normalize_event(json.loads(target.read_text(encoding="utf-8")), spaces)
     if not ev.get("ancRequested"):
         raise ValueError("Questo evento non ha una richiesta ANC attiva.")
+    now_iso = _now_iso()
     ev["ancNotified"] = bool(notified)
-    ev["ancNotifiedAt"] = _now_iso() if notified else ""
-    ev["updatedAt"] = _now_iso()
+    ev["ancNotifiedAt"] = now_iso if notified else ""
+    ev["updatedAt"] = now_iso
+    audit_now = _build_operator_audit(operator, timestamp=now_iso)
+    if audit_now is not None:
+        ev["updated_by"] = dict(audit_now)
     _atomic_write_json(target, ev)
     _touch_meta(root, exported=False)
     ev["missingFields"] = get_missing_event_fields(ev)
     return ev
 
 
-def move_event(root: Path, event_id: str, new_start_date: str) -> dict[str, Any]:
+def move_event(
+    root: Path,
+    event_id: str,
+    new_start_date: str,
+    *,
+    operator: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     safe_id = str(event_id or "").strip()
@@ -1022,40 +1323,65 @@ def move_event(root: Path, event_id: str, new_start_date: str) -> dict[str, Any]
     old_end = _parse_iso_date(ev["endDate"])
     new_start = _parse_iso_date(new_start_date)
     span = (old_end - old_start).days
+    now_iso = _now_iso()
     ev["startDate"] = new_start.isoformat()
     ev["endDate"] = (new_start + dt.timedelta(days=span)).isoformat()
-    ev["updatedAt"] = _now_iso()
+    ev["updatedAt"] = now_iso
+    audit_now = _build_operator_audit(operator, timestamp=now_iso)
+    if audit_now is not None:
+        ev["updated_by"] = dict(audit_now)
     _atomic_write_json(target, ev)
     _touch_meta(root, exported=False)
     return ev
 
 
+def _same_or_compatible_space(sa: str, sb: str) -> bool:
+    """Due spazi sono compatibili per deduplica solo se uguali o se uno dei due è generico/vuoto.
+    Due sale distinte dello stesso complesso (es. Sala CONFERENZE vs Saletta Bar) NON sono duplicati."""
+    if not sa or not sb or sa == sb:
+        return True
+    for generic in ("centro sociale", "biblioteca"):
+        if (sa == generic and sb.startswith(generic)) or (sb == generic and sa.startswith(generic)):
+            return True
+    return False
+
+
 def _are_duplicate_events(ev_a: dict[str, Any], ev_b: dict[str, Any]) -> bool:
-    """Riconosce eventi duplicati anche con piccole differenze di virgolette, accenti o orario."""
+    """Riconosce eventi duplicati anche con piccole differenze di virgolette, accenti, refusi o orario."""
     if ev_a.get("startDate") != ev_b.get("startDate"):
         return False
     ta = _normalize_text_key(ev_a.get("title", ""))
     tb = _normalize_text_key(ev_b.get("title", ""))
     if not ta or not tb:
         return False
-    if ta == tb:
-        sa = _normalize_space_key(ev_a.get("space", ""))
-        sb = _normalize_space_key(ev_b.get("space", ""))
-        # Stesso giorno e stesso titolo normalizzato: duplicato salvo spazi chiaramente diversi ed entrambi valorizzati
-        if not sa or not sb or sa == sb:
-            return True
-    # Confronto parole significative se stessa sala (o stessa sala di riserva) e stesso orario (o uno dei due vuoto)
     sa = _normalize_space_key(ev_a.get("space", ""))
     sb = _normalize_space_key(ev_b.get("space", ""))
-    if sa and sb and sa == sb:
+    if ta == tb:
+        # Stesso giorno e stesso titolo normalizzato: duplicato salvo spazi chiaramente diversi ed entrambi valorizzati
+        if _same_or_compatible_space(sa, sb):
+            return True
+    # Confronto parole significative / similarità se stessa sala (o stesso complesso, es. Centro Sociale)
+    # e stesso orario (o uno dei due vuoto)
+    if sa and sb and _same_or_compatible_space(sa, sb):
         t1, t2 = ev_a.get("startTime", ""), ev_b.get("startTime", "")
         if not t1 or not t2 or t1 == t2:
+            if len(ta) >= 8 and len(tb) >= 8 and (ta in tb or tb in ta):
+                return True
             wa = {w for w in ta.split() if len(w) >= 3}
             wb = {w for w in tb.split() if len(w) >= 3}
             if wa and wb:
                 jaccard = len(wa & wb) / len(wa | wb)
-                if jaccard >= 0.72:
+                if jaccard >= 0.58:
                     return True
+            if difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.78:
+                return True
+            # Controllo incrociato titolo <-> descrizione (es. "Diario di viaggio" + sottotitolo nel file Comune vs titolo diretto in Excel)
+            da = _normalize_text_key(ev_a.get("description", ""))
+            db = _normalize_text_key(ev_b.get("description", ""))
+            if len(ta) >= 10 and db and ta in db:
+                return True
+            if len(tb) >= 10 and da and tb in da:
+                return True
     return False
 
 
@@ -1075,8 +1401,9 @@ def find_duplicate_pairs(events: list[dict[str, Any]]) -> list[tuple[dict[str, A
     return pairs
 
 
-def cleanup_duplicates(root: Path) -> dict[str, Any]:
+def cleanup_duplicates(root: Path, *, operator: dict[str, Any] | None = None) -> dict[str, Any]:
     """Unisce e rimuove i doppioni nella cartella eventi, mantenendo la versione più completa."""
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     spaces = load_spaces(root)
@@ -1105,7 +1432,11 @@ def cleanup_duplicates(root: Path) -> dict[str, Any]:
                 keep["endDate"] = drop["endDate"]
                 changed = True
             if changed:
-                keep["updatedAt"] = _now_iso()
+                now_iso = _now_iso()
+                keep["updatedAt"] = now_iso
+                audit_now = _build_operator_audit(operator, timestamp=now_iso)
+                if audit_now is not None:
+                    keep["updated_by"] = dict(audit_now)
                 _atomic_write_json(_events_dir(root) / f"{keep['id']}.json", keep)
             target_drop = _events_dir(root) / f"{drop['id']}.json"
             target_drop.unlink(missing_ok=True)
@@ -1119,8 +1450,9 @@ def cleanup_duplicates(root: Path) -> dict[str, Any]:
     return {"removedCount": len(removed_ids), "mergedPairs": merged_count}
 
 
-def normalize_all_event_texts(root: Path) -> int:
+def normalize_all_event_texts(root: Path, *, operator: dict[str, Any] | None = None) -> int:
     """Rilegge, regolarizza (maiuscole/spazi/tag/ANC) e risalva tutti gli eventi esistenti."""
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     e_dir = _events_dir(root)
@@ -1135,7 +1467,11 @@ def normalize_all_event_texts(root: Path) -> int:
             raw = json.loads(path.read_text(encoding="utf-8"))
             norm = normalize_event(raw, spaces)
             if norm != raw:
-                norm["updatedAt"] = _now_iso()
+                now_iso = _now_iso()
+                norm["updatedAt"] = now_iso
+                audit_now = _build_operator_audit(operator, timestamp=now_iso)
+                if audit_now is not None:
+                    norm["updated_by"] = dict(audit_now)
                 _atomic_write_json(path, norm)
                 updated += 1
         except Exception:
@@ -1147,6 +1483,7 @@ def normalize_all_event_texts(root: Path) -> int:
 
 def clear_all_events(root: Path) -> int:
     """Elimina tutti i file evento JSON nella cartella calendario."""
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     e_dir = _events_dir(root)
@@ -1164,6 +1501,7 @@ def clear_all_events(root: Path) -> int:
 
 
 def delete_event(root: Path, event_id: str) -> bool:
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
     safe_id = str(event_id or "").strip()
@@ -1300,8 +1638,12 @@ def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] 
     return conflicts
 
 
+def _safe_export_prefix(prefix: str) -> str:
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(prefix or "Calendario_Eventi").strip()).strip(" .") or "Calendario_Eventi"
+
+
 def _export_file_paths(root: Path, prefix: str) -> dict[str, Path]:
-    safe_prefix = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(prefix or "Calendario_Eventi").strip()).strip(" .") or "Calendario_Eventi"
+    safe_prefix = _safe_export_prefix(prefix)
     return {
         "xlsx": root / f"{safe_prefix}.xlsx",
         "docx": root / f"{safe_prefix}.docx",
@@ -1309,6 +1651,85 @@ def _export_file_paths(root: Path, prefix: str) -> dict[str, Path]:
         "pdf_public": root / f"{safe_prefix}_pubblico.pdf",
         "pdf_anc": root / f"{safe_prefix}_ANC.pdf",
     }
+
+
+def _year_export_file_paths(root: Path, prefix: str, year: int) -> dict[str, Path]:
+    """Percorsi dei 5 file annuali, es. `2026/Calendario_Eventi_2026.xlsx`."""
+    return _export_file_paths(root / str(int(year)), f"{_safe_export_prefix(prefix)}_{int(year)}")
+
+
+def _add_months(d: dt.date, months: int) -> dt.date:
+    total = d.year * 12 + (d.month - 1) + months
+    y, m = total // 12, total % 12 + 1
+    return dt.date(y, m, min(d.day, pycal.monthrange(y, m)[1]))
+
+
+def rolling_export_window(today: dt.date | None = None) -> tuple[dt.date, dt.date]:
+    """Finestra dei 5 file principali: da oggi ai successivi 6 mesi."""
+    start = today or dt.date.today()
+    return start, _add_months(start, ROLLING_EXPORT_MONTHS)
+
+
+def _event_overlaps_range(ev: dict[str, Any], start: dt.date, end: dt.date) -> bool:
+    """Vero se l'evento è attivo in almeno un giorno del periodo (inclusi quelli già iniziati e ancora in corso)."""
+    s = str(ev.get("startDate") or "")
+    e = str(ev.get("endDate") or s)
+    return bool(s) and s <= end.isoformat() and e >= start.isoformat()
+
+
+def _event_years(ev: dict[str, Any]) -> set[int]:
+    try:
+        y0 = _parse_iso_date(ev["startDate"]).year
+        y1 = _parse_iso_date(ev.get("endDate") or ev["startDate"]).year
+    except Exception:
+        return set()
+    return set(range(y0, max(y0, y1) + 1))
+
+
+def event_years_by_ids(root: Path, ids: list[str]) -> set[int]:
+    """Anni coinvolti dagli eventi indicati (da leggere PRIMA di modificarli/eliminarli)."""
+    years: set[int] = set()
+    e_dir = _events_dir(root)
+    for raw_id in ids or []:
+        safe_id = str(raw_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
+            continue
+        path = e_dir / f"{safe_id}.json"
+        if not path.is_file():
+            continue
+        try:
+            years |= _event_years(json.loads(path.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    return years
+
+
+def _list_year_folders(root: Path) -> list[int]:
+    years: list[int] = []
+    if not root.is_dir():
+        return years
+    for child in root.iterdir():
+        if child.is_dir() and re.fullmatch(r"(19|20|21)\d{2}", child.name):
+            years.append(int(child.name))
+    return sorted(years)
+
+
+def _describe_year_exports(root: Path, prefix: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for year in _list_year_folders(root):
+        files = []
+        for fmt, p in _year_export_file_paths(root, prefix, year).items():
+            if p.is_file():
+                try:
+                    st = p.stat()
+                    mtime = dt.datetime.fromtimestamp(st.st_mtime).replace(microsecond=0).isoformat()
+                    size = st.st_size
+                except OSError:
+                    mtime, size = "", 0
+                files.append({"format": fmt, "filename": p.name, "path": str(p), "exists": True, "size": size, "updatedAt": mtime})
+        if files:
+            out.append({"year": year, "folder": str(root / str(year)), "files": files})
+    return out
 
 
 def _describe_export_files(root: Path, prefix: str) -> list[dict[str, Any]]:
@@ -1335,10 +1756,106 @@ def _describe_export_files(root: Path, prefix: str) -> list[dict[str, Any]]:
     return result
 
 
+def _sync_state_path() -> Path:
+    return config_store.get_data_dir() / "calendar_sync_state.json"
+
+
+def _root_sync_key(root: Path) -> str:
+    try:
+        return os.path.normcase(str(root.resolve()))
+    except OSError:
+        return os.path.normcase(str(root))
+
+
+def _load_all_sync_states() -> dict[str, Any]:
+    path = _sync_state_path()
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def _load_local_sync_state(root: Path) -> dict[str, Any]:
+    all_states = _load_all_sync_states()
+    entry = all_states.get(_root_sync_key(root))
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def _save_local_sync_state(root: Path, entry: dict[str, Any]) -> None:
+    try:
+        all_states = _load_all_sync_states()
+        all_states[_root_sync_key(root)] = entry
+        _atomic_write_json(_sync_state_path(), all_states)
+    except OSError:
+        pass
+
+
+def compute_events_fingerprint(root: Path) -> str:
+    """Impronta leggera basata su mtime_ns e size dei file .json in _dati_calendario/eventi/ e spazi.json."""
+    entries: list[tuple[str, int, int]] = []
+    e_dir = _events_dir(root)
+    if e_dir.is_dir():
+        try:
+            with os.scandir(e_dir) as it:
+                for de in it:
+                    if not de.name.endswith(".json") or de.name.startswith("."):
+                        continue
+                    try:
+                        st = de.stat()
+                        entries.append((f"e/{de.name}", int(st.st_mtime_ns), int(st.st_size)))
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+    sp_path = _data_dir(root) / SPACES_FILE
+    if sp_path.is_file():
+        try:
+            st = sp_path.stat()
+            entries.append((SPACES_FILE, int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            pass
+    entries.sort(key=lambda item: item[0])
+    h = hashlib.sha256()
+    for name, mtime_ns, size in entries:
+        h.update(f"{name}:{mtime_ns}:{size}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _has_any_event_files(root: Path) -> bool:
+    e_dir = _events_dir(root)
+    if not e_dir.is_dir():
+        return False
+    try:
+        with os.scandir(e_dir) as it:
+            for de in it:
+                if de.name.endswith(".json") and not de.name.startswith("."):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _config_sync_signature(cfg: dict[str, Any]) -> str:
+    parts = [
+        str(cfg.get("filePrefix") or ""),
+        str(cfg.get("docTitle") or ""),
+        str(cfg.get("docSubtitle") or ""),
+        str(cfg.get("docBanner") or ""),
+        str(cfg.get("entityName") or ""),
+        _norm_dir_str(str(cfg.get("spaceReportsDir") or "")),
+        _norm_dir_str(str(cfg.get("centroSocialeSecondaryDir") or "")),
+    ]
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
 def get_calendar_state() -> dict[str, Any]:
     cfg = get_calendar_config()
     root_str = cfg["rootDir"]
     if not root_str:
+        safety = startup_safety.run_startup_safety_checks(cfg, run_migration=False)
         return {
             "configured": False,
             "exists": False,
@@ -1358,16 +1875,28 @@ def get_calendar_state() -> dict[str, Any]:
             "conflicts": [],
             "duplicateCount": 0,
             "exportFiles": [],
+            "syncStatus": {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""},
+            "operatorProfile": config_store.get_operator_profile(),
+            "versionBlocked": bool(safety["versionPolicy"]["blocked"]),
+            "versionPolicy": safety["versionPolicy"],
+            "suspendedPaths": list(safety["paths"]["suspendedSyncTargets"]),
+            "pathValidation": safety["paths"],
+            "legacyResidues": safety["legacyResidues"],
+            "migration": safety["migration"],
         }
 
     root = Path(root_str)
     exists = root.is_dir()
     writable = check_folder_writable(root) if exists else False
-    if exists and writable:
+    safety = startup_safety.run_startup_safety_checks(cfg, run_migration=True)
+    version_blocked = bool(safety["versionPolicy"]["blocked"])
+    suspended_paths = list(safety["paths"]["suspendedSyncTargets"])
+    db_ready = bool(exists and "root" not in suspended_paths and "database" not in suspended_paths)
+    if db_ready and writable and not version_blocked:
         ensure_data_structure(root, cfg)
-    spaces = load_spaces(root) if exists else [dict(s) for s in DEFAULT_SPACES]
-    events = load_events(root, spaces) if exists else []
-    meta = load_meta(root, cfg) if exists else {
+    spaces = load_spaces(root) if db_ready else [dict(s) for s in DEFAULT_SPACES]
+    events = load_events(root, spaces) if db_ready else []
+    meta = load_meta(root, cfg) if db_ready else {
         "entityName": cfg["entityName"],
         "title": cfg["docTitle"],
         "subtitle": cfg["docSubtitle"],
@@ -1375,9 +1904,35 @@ def get_calendar_state() -> dict[str, Any]:
         "lastUpdated": "",
         "lastExported": "",
     }
+    trash: list[dict[str, Any]] = []
+    sync_status: dict[str, Any] = {
+        "autoSynced": False,
+        "reasons": [],
+        "locked": [],
+        "restoredSecondaryFiles": [],
+        "lastSyncDate": "",
+    }
+    if db_ready and writable and not version_blocked:
+        try:
+            purge_expired_trash(root)
+        except Exception:
+            pass
+        try:
+            sync_status = sync_if_needed(root, cfg, events=events, spaces=spaces, meta=meta)
+            if sync_status.get("autoSynced"):
+                meta = load_meta(root, cfg)
+        except Exception:
+            pass
+    if db_ready:
+        try:
+            trash = list_trash_snapshots(root)
+        except Exception:
+            trash = []
     conflicts = detect_conflicts(events, spaces)
     duplicate_count = len(find_duplicate_pairs(events))
-    export_files = _describe_export_files(root, cfg["filePrefix"]) if exists else []
+    export_files = _describe_export_files(root, cfg["filePrefix"]) if db_ready else []
+    year_exports = _describe_year_exports(root, cfg["filePrefix"]) if db_ready else []
+    win_start, win_end = rolling_export_window()
     return {
         "configured": True,
         "exists": exists,
@@ -1390,6 +1945,17 @@ def get_calendar_state() -> dict[str, Any]:
         "conflicts": conflicts,
         "duplicateCount": duplicate_count,
         "exportFiles": export_files,
+        "yearExports": year_exports,
+        "rollingWindow": {"start": win_start.isoformat(), "end": win_end.isoformat()},
+        "trash": trash,
+        "syncStatus": sync_status,
+        "operatorProfile": config_store.get_operator_profile(),
+        "versionBlocked": version_blocked,
+        "versionPolicy": safety["versionPolicy"],
+        "suspendedPaths": suspended_paths,
+        "pathValidation": safety["paths"],
+        "legacyResidues": safety["legacyResidues"],
+        "migration": safety["migration"],
     }
 
 
@@ -2802,52 +3368,740 @@ def build_anc_pdf_bytes(events: list[dict[str, Any]], meta: dict[str, Any]) -> b
         return pdf_doc.tobytes(garbage=3, deflate=True)
 
 
-def publish_exports(root: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+def _build_export_payloads(events: list[dict[str, Any]], spaces: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str, bytes]:
+    clean_events = _strip_audit_from_events(events)
+    return {
+        "xlsx": build_xlsx_bytes(clean_events, spaces, meta),
+        "docx": build_docx_bytes(clean_events, spaces, meta, public_mode=False),
+        "pdf_internal": build_pdf_bytes(clean_events, spaces, meta, public_mode=False),
+        "pdf_public": build_pdf_bytes(clean_events, spaces, meta, public_mode=True),
+        "pdf_anc": build_anc_pdf_bytes(clean_events, meta),
+    }
+
+
+def _write_export_set(
+    paths: dict[str, Path],
+    payloads: dict[str, bytes],
+    label_prefix: str,
+    written: list[str],
+    locked: list[dict[str, str]],
+) -> None:
+    for fmt, target in paths.items():
+        label = f"{label_prefix}{target.name}"
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write_bytes(target, payloads[fmt])
+            written.append(label)
+        except PermissionError:
+            locked.append({
+                "format": fmt,
+                "filename": label,
+                "reason": "File attualmente aperto in un altro programma (es. Word/Excel/PDF). Chiudilo e riprova.",
+            })
+        except OSError as exc:
+            locked.append({"format": fmt, "filename": label, "reason": str(exc)})
+
+
+def _remove_year_export_files(root: Path, prefix: str, year: int, locked: list[dict[str, str]]) -> list[str]:
+    """Elimina i 5 file di un anno (e la cartella, se resta vuota)."""
+    removed: list[str] = []
+    for fmt, p in _year_export_file_paths(root, prefix, year).items():
+        if not p.is_file():
+            continue
+        try:
+            p.unlink()
+            removed.append(f"{year}/{p.name}")
+        except OSError as exc:
+            locked.append({"format": fmt, "filename": f"{year}/{p.name}", "reason": str(exc)})
+    folder = root / str(year)
+    try:
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    except OSError:
+        pass
+    return removed
+
+
+def publish_exports(
+    root: Path,
+    cfg: dict[str, Any] | None = None,
+    *,
+    today: dt.date | None = None,
+    extra_years: set[int] | None = None,
+) -> dict[str, Any]:
+    """Aggiorna i file del calendario in SharePoint:
+    - cartella principale: 5 file con gli eventi da oggi ai successivi 6 mesi (sovrascritti);
+    - sottocartelle `AAAA/`: 5 file con tutti gli eventi di ciascun anno solare.
+    `extra_years` = anni toccati da una modifica/eliminazione: se restano senza eventi, i loro file vengono rimossi.
+    """
     c = cfg or get_calendar_config()
+    startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: impossibile aggiornare i 5 file export.")
     ensure_data_structure(root, c)
     spaces = load_spaces(root)
-    events = load_events(root, spaces)
+    events = _strip_audit_from_events(load_events(root, spaces))
     meta = load_meta(root, c)
-    paths = _export_file_paths(root, c["filePrefix"])
-
-    payloads: dict[str, bytes] = {
-        "xlsx": build_xlsx_bytes(events, spaces, meta),
-        "docx": build_docx_bytes(events, spaces, meta, public_mode=False),
-        "pdf_internal": build_pdf_bytes(events, spaces, meta, public_mode=False),
-        "pdf_public": build_pdf_bytes(events, spaces, meta, public_mode=True),
-        "pdf_anc": build_anc_pdf_bytes(events, meta),
-    }
+    prefix = c["filePrefix"]
 
     written: list[str] = []
+    year_written: list[str] = []
+    removed_files: list[str] = []
     locked: list[dict[str, str]] = []
-    for fmt, target in paths.items():
-        try:
-            _atomic_write_bytes(target, payloads[fmt])
-            written.append(target.name)
-        except PermissionError:
-            locked.append({
-                "format": fmt,
-                "filename": target.name,
-                "reason": "File attualmente aperto in un altro programma (es. Word/Excel/PDF). Chiudilo e riprova.",
-            })
-        except OSError as exc:
-            locked.append({
-                "format": fmt,
-                "filename": target.name,
-                "reason": str(exc),
-            })
 
-    if written:
+    # 1) Cartella principale: finestra mobile da oggi a +6 mesi
+    win_start, win_end = rolling_export_window(today)
+    today_date = win_start
+    window_events = [ev for ev in events if _event_overlaps_range(ev, win_start, win_end)]
+    meta_window = dict(meta)
+    meta_window["subtitle"] = c.get("docSubtitle") or f"Dal {win_start.strftime('%d/%m/%Y')} al {win_end.strftime('%d/%m/%Y')}"
+    _write_export_set(
+        _export_file_paths(root, prefix),
+        _build_export_payloads(window_events, spaces, meta_window),
+        "",
+        written,
+        locked,
+    )
+
+    # 2) Cartelle annuali: tutti gli eventi dell'anno solare (gli eventi a cavallo d'anno finiscono in entrambi)
+    years_with_events: set[int] = set()
+    for ev in events:
+        years_with_events |= _event_years(ev)
+    existing_current_future_years = {y for y in _list_year_folders(root) if y >= today_date.year}
+    for year in sorted(years_with_events | existing_current_future_years | set(extra_years or set())):
+        y_start, y_end = dt.date(year, 1, 1), dt.date(year, 12, 31)
+        year_events = [ev for ev in events if _event_overlaps_range(ev, y_start, y_end)]
+        if not year_events:
+            removed_files.extend(_remove_year_export_files(root, prefix, year, locked))
+            continue
+        meta_year = dict(meta)
+        meta_year["subtitle"] = f"Anno {year}"
+        _write_export_set(
+            _year_export_file_paths(root, prefix, year),
+            _build_export_payloads(year_events, spaces, meta_year),
+            f"{year}/",
+            year_written,
+            locked,
+        )
+
+    suspended_paths: list[str] = []
+    space_reports: dict[str, Any] | None = None
+    rep_dir_str = str(c.get("spaceReportsDir") or "").strip()
+    if rep_dir_str:
+        rep_dir = Path(rep_dir_str)
+        if not rep_dir.is_dir():
+            suspended_paths.append("spaceReports")
+            space_reports = {"written": [], "yearWritten": [], "removedFiles": [], "locked": [], "suspended": True, "dir": rep_dir_str}
+        else:
+            try:
+                import calendar_space_reports
+                space_reports = calendar_space_reports.publish_space_reports(
+                    rep_dir, events, spaces, meta, c, today=today_date
+                )
+                locked.extend(space_reports.get("locked") or [])
+            except Exception as exc:  # il fallimento dei report sale non deve bloccare i file principali
+                space_reports = {"written": [], "yearWritten": [], "removedFiles": [], "locked": [], "error": str(exc)}
+                locked.append({"format": "space_reports", "filename": rep_dir_str, "reason": str(exc)})
+
+    local_state = _load_local_sync_state(root)
+    sec_dir_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
+    sec_dir_norm = _norm_dir_str(sec_dir_str)
+    prev_sec_hashes = (
+        dict(local_state.get("secondaryFiles") or {})
+        if sec_dir_norm and _norm_dir_str(str(local_state.get("secondaryDir") or "")) == sec_dir_norm
+        else {}
+    )
+    secondary_reports: dict[str, Any] | None = None
+    restored_secondary_files: list[str] = []
+    updated_sec_hashes: dict[str, str] = {}
+    if sec_dir_str:
+        sec_dir_path = Path(sec_dir_str)
+        if not sec_dir_path.is_dir():
+            suspended_paths.append("centroSocialeSecondary")
+            secondary_reports = {
+                "written": [],
+                "yearWritten": [],
+                "removedFiles": [],
+                "locked": [],
+                "fileHashes": prev_sec_hashes,
+                "restoredFiles": [],
+                "suspended": True,
+                "dir": sec_dir_str,
+            }
+            updated_sec_hashes = prev_sec_hashes
+        else:
+            try:
+                import calendar_space_reports
+                secondary_reports = calendar_space_reports.publish_space_reports(
+                    sec_dir_path,
+                    events,
+                    spaces,
+                    meta,
+                    c,
+                    today=today_date,
+                    groups={"centro_sociale"},
+                    protect_readonly=True,
+                    previous_hashes=prev_sec_hashes,
+                )
+                locked.extend(secondary_reports.get("locked") or [])
+                restored_secondary_files = list(secondary_reports.get("restoredFiles") or [])
+                updated_sec_hashes = dict(secondary_reports.get("fileHashes") or {})
+            except Exception as exc:
+                secondary_reports = {
+                    "written": [],
+                    "yearWritten": [],
+                    "removedFiles": [],
+                    "locked": [],
+                    "fileHashes": prev_sec_hashes,
+                    "restoredFiles": [],
+                    "error": str(exc),
+                }
+                updated_sec_hashes = prev_sec_hashes
+                locked.append({"format": "centro_sociale_secondary", "filename": sec_dir_str, "reason": str(exc)})
+
+    _save_local_sync_state(
+        root,
+        {
+            "lastSyncDate": today_date.isoformat(),
+            "lastSyncAt": _now_iso(),
+            "eventsFingerprint": compute_events_fingerprint(root),
+            "configSignature": _config_sync_signature(c),
+            "secondaryDir": sec_dir_norm,
+            "secondaryFiles": updated_sec_hashes,
+        },
+    )
+
+    if written or year_written:
         _touch_meta(root, exported=True)
 
     return {
+        "spaceReports": space_reports,
+        "centroSocialeSecondaryReports": secondary_reports,
+        "restoredSecondaryFiles": restored_secondary_files,
+        "suspendedPaths": suspended_paths,
         "written": written,
+        "yearWritten": year_written,
+        "removedFiles": removed_files,
         "locked": locked,
         "updatedAt": _now_iso(),
-        "exportFiles": _describe_export_files(root, c["filePrefix"]),
+        "rollingWindow": {"start": win_start.isoformat(), "end": win_end.isoformat()},
+        "exportFiles": _describe_export_files(root, prefix),
+        "yearExports": _describe_year_exports(root, prefix),
     }
+
+
+def sync_if_needed(
+    root: Path,
+    cfg: dict[str, Any] | None = None,
+    *,
+    today: dt.date | None = None,
+    events: list[dict[str, Any]] | None = None,
+    spaces: list[dict[str, Any]] | None = None,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Controlla scorrimento data giornaliera, modifiche JSON da altri utenti e integrità destinazione secondaria."""
+    c = cfg or get_calendar_config()
+    if startup_safety.evaluate_version_policy(root)["blocked"]:
+        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "versionBlocked": True}
+    if not root.is_dir() or not _data_dir(root).is_dir() or not _events_dir(root).is_dir():
+        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "suspendedPaths": ["root", "database"]}
+    if not check_folder_writable(root):
+        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+
+    today_date = rolling_export_window(today)[0]
+    today_str = today_date.isoformat()
+    local_state = _load_local_sync_state(root)
+    cur_fp = compute_events_fingerprint(root)
+    cur_cfg_sig = _config_sync_signature(c)
+    meta_obj = meta if meta is not None else load_meta(root, c)
+    has_events = bool(events) if events is not None else _has_any_event_files(root)
+
+    last_sync_date = str(local_state.get("lastSyncDate") or "")
+    last_exported_date = str(meta_obj.get("lastExported") or "")[:10]
+    prev_fp = str(local_state.get("eventsFingerprint") or "")
+    prev_cfg_sig = str(local_state.get("configSignature") or "")
+
+    sec_dir_str = str(c.get("centroSocialeSecondaryDir") or "").strip()
+    sec_dir_exists = bool(sec_dir_str) and Path(sec_dir_str).is_dir()
+    sec_dir_norm = _norm_dir_str(sec_dir_str)
+    prev_sec_dir = _norm_dir_str(str(local_state.get("secondaryDir") or ""))
+    prev_hashes = dict(local_state.get("secondaryFiles") or {}) if (sec_dir_norm and prev_sec_dir == sec_dir_norm) else {}
+
+    reasons: list[str] = []
+    effective_sync_date = last_sync_date or last_exported_date
+    if (has_events or bool(prev_fp)) and effective_sync_date < today_str:
+        reasons.append("daily_rollover")
+    if (prev_fp and prev_fp != cur_fp) or (not prev_fp and has_events):
+        if "external_changes" not in reasons:
+            reasons.append("external_changes")
+    if (has_events or bool(prev_fp)) and (
+        (prev_cfg_sig and prev_cfg_sig != cur_cfg_sig)
+        or (sec_dir_exists and not prev_hashes and has_events)
+    ):
+        reasons.append("config_changed")
+
+    if sec_dir_exists and prev_hashes:
+        try:
+            import calendar_space_reports
+            if calendar_space_reports.detect_secondary_tampering(Path(sec_dir_str), prev_hashes):
+                reasons.append("secondary_tampered")
+        except Exception:
+            pass
+
+    if c.get("autoExport") and reasons and (has_events or prev_fp != cur_fp):
+        pub = publish_exports(root, c, today=today_date)
+        return {
+            "autoSynced": True,
+            "reasons": reasons,
+            "locked": pub.get("locked") or [],
+            "restoredSecondaryFiles": pub.get("restoredSecondaryFiles") or [],
+            "suspendedPaths": pub.get("suspendedPaths") or [],
+            "lastSyncDate": today_str,
+        }
+
+    if "secondary_tampered" in reasons and sec_dir_exists:
+        try:
+            import calendar_space_reports
+            sp_list = spaces if spaces is not None else load_spaces(root)
+            ev_list = events if events is not None else load_events(root, sp_list)
+            sec_res = calendar_space_reports.publish_space_reports(
+                Path(sec_dir_str),
+                ev_list,
+                sp_list,
+                meta_obj,
+                c,
+                today=today_date,
+                groups={"centro_sociale"},
+                protect_readonly=True,
+                previous_hashes=prev_hashes,
+            )
+            local_state["secondaryDir"] = sec_dir_norm
+            local_state["secondaryFiles"] = dict(sec_res.get("fileHashes") or {})
+            _save_local_sync_state(root, local_state)
+            return {
+                "autoSynced": True,
+                "reasons": ["secondary_tampered"],
+                "locked": sec_res.get("locked") or [],
+                "restoredSecondaryFiles": sec_res.get("restoredFiles") or [],
+                "lastSyncDate": last_sync_date,
+            }
+        except Exception as exc:
+            return {
+                "autoSynced": False,
+                "reasons": ["secondary_tampered"],
+                "locked": [{"format": "centro_sociale_secondary", "filename": sec_dir_str, "reason": str(exc)}],
+                "restoredSecondaryFiles": [],
+                "lastSyncDate": last_sync_date,
+            }
+
+    return {
+        "autoSynced": False,
+        "reasons": [],
+        "locked": [],
+        "restoredSecondaryFiles": [],
+        "lastSyncDate": last_sync_date,
+    }
+
+
+def sync_calendar_on_startup() -> dict[str, Any]:
+    """Sincronizza all'avvio del backend locale se configurato (cambio data o modifiche SharePoint)."""
+    try:
+        cfg = get_calendar_config()
+        safety = startup_safety.run_startup_safety_checks(cfg, run_migration=True)
+        if safety["versionPolicy"]["blocked"]:
+            return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "versionBlocked": True}
+        suspended = list(safety["paths"]["suspendedSyncTargets"])
+        if "root" in suspended or "database" in suspended:
+            return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "suspendedPaths": suspended}
+        root_str = cfg.get("rootDir") or ""
+        if not root_str:
+            return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+        root = Path(root_str)
+        if not root.is_dir() or not check_folder_writable(root):
+            return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+        ensure_data_structure(root, cfg)
+        return sync_if_needed(root, cfg)
+    except Exception:
+        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+
+
+# ---------------------------------------------------------------------------
+# Eliminazione multipla, eliminazione massiva con backup 30 giorni e ripristino
+# ---------------------------------------------------------------------------
+
+def delete_events(root: Path, ids: list[str]) -> dict[str, Any]:
+    """Elimina più eventi (file JSON) gestendo in modo sicuro eventuali file bloccati.
+    Restituisce conteggio, ID eliminati, anni coinvolti ed eventuali file bloccati."""
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    clean_ids = [str(x or "").strip() for x in (ids or [])]
+    clean_ids = [x for x in clean_ids if re.fullmatch(r"[A-Za-z0-9_-]{4,64}", x)]
+    years: set[int] = set()
+    deleted = 0
+    deleted_ids: list[str] = []
+    locked: list[dict[str, str]] = []
+    for safe_id in dict.fromkeys(clean_ids):
+        target = _events_dir(root) / f"{safe_id}.json"
+        if not target.is_file():
+            continue
+        ev_years: set[int] = set()
+        try:
+            ev_years = _event_years(json.loads(target.read_text(encoding="utf-8")))
+        except Exception:
+            ev_years = set()
+        try:
+            target.unlink()
+            deleted += 1
+            deleted_ids.append(safe_id)
+            years |= ev_years
+        except PermissionError:
+            locked.append({
+                "format": "json",
+                "filename": target.name,
+                "reason": "File evento momentaneamente bloccato dalla sincronizzazione SharePoint/OneDrive. Riprova tra qualche secondo.",
+            })
+        except OSError as exc:
+            locked.append({"format": "json", "filename": target.name, "reason": str(exc)})
+    if deleted:
+        _touch_meta(root, exported=False)
+    return {"deletedCount": deleted, "deletedIds": deleted_ids, "years": sorted(years), "locked": locked}
+
+
+def _trash_dir(root: Path) -> Path:
+    """Backup delle eliminazioni massive in SharePoint: `_dati_calendario/_backup_eventi`."""
+    return _data_dir(root) / TRASH_SUBDIR
+
+
+def _legacy_trash_dir(root: Path) -> Path:
+    """Vecchia posizione backup (<root>/_backup_eventi), mantenuta in lettura per retrocompatibilità."""
+    return root / TRASH_SUBDIR
+
+
+def _iter_trash_roots(root: Path) -> list[Path]:
+    primary = _trash_dir(root)
+    legacy = _legacy_trash_dir(root)
+    roots: list[Path] = []
+    for p in (primary, legacy):
+        if p.is_dir():
+            roots.append(p)
+    return roots
+
+
+def _resolve_snapshot_dir(root: Path, snapshot_id: str) -> Path | None:
+    sid = _valid_snapshot_id(snapshot_id)
+    for base in (_trash_dir(root), _legacy_trash_dir(root)):
+        cand = base / sid
+        if cand.is_dir():
+            return cand
+    return None
+
+
+def _summarize_snapshot_events(events_dir: Path, *, limit: int = 200) -> tuple[list[dict[str, Any]], bool]:
+    items: list[dict[str, Any]] = []
+    if not events_dir.is_dir():
+        return ([], False)
+    for p in events_dir.glob("*.json"):
+        if p.name.startswith("."):
+            continue
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        items.append({
+            "id": str(raw.get("id") or p.stem),
+            "title": str(raw.get("title") or "").strip(),
+            "startDate": str(raw.get("startDate") or ""),
+            "endDate": str(raw.get("endDate") or raw.get("startDate") or ""),
+            "startTime": str(raw.get("startTime") or ""),
+            "space": str(raw.get("space") or ""),
+            "status": str(raw.get("status") or "confermato"),
+        })
+    items.sort(key=lambda e: (e["startDate"], e["startTime"] or "99:99", e["title"].lower()))
+    truncated = len(items) > limit
+    return (items[:limit], truncated)
+
+
+def _valid_snapshot_id(snapshot_id: str) -> str:
+    sid = str(snapshot_id or "").strip()
+    if not re.fullmatch(r"\d{8}-\d{6}(?:-\d{1,3})?", sid):
+        raise ValueError("Identificativo backup non valido")
+    return sid
+
+
+def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, *, today: dt.date | None = None) -> dict[str, Any]:
+    """Elimina TUTTI gli eventi salvando prima un backup in SharePoint (`_dati_calendario/_backup_eventi/`)
+    ripristinabile per 30 giorni. Elimina i file export della cartella principale, le cartelle annuali
+    dell'anno in corso/futuri e aggiorna report sale e cartella secondaria Centro Sociale; gli anni passati restano intatti.
+    """
+    c = cfg or get_calendar_config()
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    ensure_data_structure(root, c)
+    e_dir = _events_dir(root)
+    event_files = [p for p in e_dir.glob("*.json") if not p.name.startswith(".")]
+    if not event_files:
+        return {"removedCount": 0, "backup": None, "removedFiles": [], "locked": []}
+
+    now = dt.datetime.now().replace(microsecond=0)
+    base_id = now.strftime("%Y%m%d-%H%M%S")
+    snap_id = base_id
+    n = 1
+    while (_trash_dir(root) / snap_id).exists() or (_legacy_trash_dir(root) / snap_id).exists():
+        snap_id = f"{base_id}-{n}"
+        n += 1
+    snap_dir = _trash_dir(root) / snap_id
+    (snap_dir / EVENTS_SUBDIR).mkdir(parents=True, exist_ok=True)
+
+    years: set[int] = set()
+    for p in event_files:
+        shutil.copy2(p, snap_dir / EVENTS_SUBDIR / p.name)
+        try:
+            years |= _event_years(json.loads(p.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    sp_path = _data_dir(root) / SPACES_FILE
+    if sp_path.is_file():
+        shutil.copy2(sp_path, snap_dir / SPACES_FILE)
+
+    summary, summary_truncated = _summarize_snapshot_events(snap_dir / EVENTS_SUBDIR, limit=50)
+    manifest = {
+        "id": snap_id,
+        "createdAt": now.isoformat(),
+        "expiresAt": (now + dt.timedelta(days=TRASH_RETENTION_DAYS)).isoformat(),
+        "eventCount": len(event_files),
+        "years": sorted(years),
+        "origin": "clear_all",
+        "storageLocation": f"{DATA_SUBDIR}/{TRASH_SUBDIR}",
+        "eventsSummary": summary,
+        "summaryTruncated": summary_truncated,
+    }
+    _atomic_write_json(snap_dir / "manifest.json", manifest)
+
+    # Verifica integrità del backup prima di cancellare qualsiasi cosa
+    if len(list((snap_dir / EVENTS_SUBDIR).glob("*.json"))) != len(event_files):
+        shutil.rmtree(snap_dir, ignore_errors=True)
+        raise OSError("Backup non riuscito: nessun evento è stato eliminato.")
+
+    removed_events = 0
+    locked: list[dict[str, str]] = []
+    for p in event_files:
+        try:
+            p.unlink(missing_ok=True)
+            removed_events += 1
+        except OSError as exc:
+            locked.append({"format": "json", "filename": p.name, "reason": str(exc)})
+
+    removed_files: list[str] = []
+    for fmt, p in _export_file_paths(root, c["filePrefix"]).items():
+        if p.is_file():
+            try:
+                p.unlink()
+                removed_files.append(p.name)
+            except OSError as exc:
+                locked.append({"format": fmt, "filename": p.name, "reason": str(exc)})
+    cur_year = (today or dt.date.today()).year
+    for year in _list_year_folders(root):
+        if year >= cur_year:
+            removed_files.extend(_remove_year_export_files(root, c["filePrefix"], year, locked))
+
+    if c.get("spaceReportsDir"):
+        try:
+            import calendar_space_reports
+            removed_files.extend(calendar_space_reports.clear_space_reports(Path(c["spaceReportsDir"]), cur_year, locked))
+        except Exception as exc:
+            locked.append({"format": "space_reports", "filename": str(c["spaceReportsDir"]), "reason": str(exc)})
+
+    if c.get("centroSocialeSecondaryDir"):
+        try:
+            import calendar_space_reports
+            removed_files.extend(
+                calendar_space_reports.clear_space_reports(
+                    Path(c["centroSocialeSecondaryDir"]),
+                    cur_year,
+                    locked,
+                    groups={"centro_sociale"},
+                    protect_readonly=True,
+                )
+            )
+        except Exception as exc:
+            locked.append({"format": "centro_sociale_secondary", "filename": str(c["centroSocialeSecondaryDir"]), "reason": str(exc)})
+
+    local_state = _load_local_sync_state(root)
+    if local_state:
+        prev_sec = dict(local_state.get("secondaryFiles") or {})
+        kept_sec: dict[str, str] = {}
+        for rel, h_val in prev_sec.items():
+            if "/" in rel:
+                yr_part = rel.split("/", 1)[0]
+                if yr_part.isdigit() and int(yr_part) < cur_year:
+                    kept_sec[rel] = h_val
+        local_state["secondaryFiles"] = kept_sec
+        local_state["eventsFingerprint"] = compute_events_fingerprint(root)
+        _save_local_sync_state(root, local_state)
+
+    _touch_meta(root, exported=False)
+    return {"removedCount": removed_events, "backup": manifest, "removedFiles": removed_files, "locked": locked}
+
+
+def list_trash_snapshots(root: Path) -> list[dict[str, Any]]:
+    roots = _iter_trash_roots(root)
+    if not roots:
+        return []
+    now = dt.datetime.now()
+    legacy_root = _legacy_trash_dir(root)
+    seen_ids: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for base in roots:
+        for child in base.iterdir():
+            if child.name in seen_ids:
+                continue
+            man_path = child / "manifest.json"
+            if not child.is_dir() or not man_path.is_file():
+                continue
+            try:
+                man = json.loads(man_path.read_text(encoding="utf-8"))
+                expires = dt.datetime.fromisoformat(str(man.get("expiresAt")))
+            except Exception:
+                continue
+            if expires <= now:
+                continue
+            seen_ids.add(child.name)
+            man["id"] = child.name
+            man["daysLeft"] = max(0, (expires - now).days)
+            man["legacy"] = (base == legacy_root)
+            if not isinstance(man.get("eventsSummary"), list):
+                summary, trunc = _summarize_snapshot_events(child / EVENTS_SUBDIR, limit=50)
+                man["eventsSummary"] = summary
+                man["summaryTruncated"] = trunc
+            out.append(man)
+    out.sort(key=lambda m: str(m.get("createdAt") or ""), reverse=True)
+    return out
+
+
+def get_trash_snapshot_details(root: Path, snapshot_id: str) -> dict[str, Any]:
+    """Restituisce metadati e lista completa (ordinata) degli eventi salvati in un backup per ispezione Time-Machine."""
+    snap_dir = _resolve_snapshot_dir(root, snapshot_id)
+    if snap_dir is None or not (snap_dir / "manifest.json").is_file():
+        raise FileNotFoundError("Backup non trovato o già eliminato.")
+    man = json.loads((snap_dir / "manifest.json").read_text(encoding="utf-8"))
+    expires = dt.datetime.fromisoformat(str(man.get("expiresAt")))
+    now = dt.datetime.now()
+    man["id"] = snap_dir.name
+    man["daysLeft"] = max(0, (expires - now).days)
+    man["expired"] = expires <= now
+    events, truncated = _summarize_snapshot_events(snap_dir / EVENTS_SUBDIR, limit=1000)
+    return {
+        "snapshot": man,
+        "events": events,
+        "truncated": truncated,
+    }
+
+
+def purge_expired_trash(root: Path, *, now: dt.datetime | None = None) -> int:
+    """Elimina definitivamente i backup più vecchi di 30 giorni."""
+    roots = _iter_trash_roots(root)
+    if not roots:
+        return 0
+    ref = now or dt.datetime.now()
+    legacy_root = _legacy_trash_dir(root)
+    removed = 0
+    for base in roots:
+        for child in list(base.iterdir()):
+            man_path = child / "manifest.json"
+            if not child.is_dir() or not man_path.is_file():
+                continue
+            try:
+                expires = dt.datetime.fromisoformat(str(json.loads(man_path.read_text(encoding="utf-8")).get("expiresAt")))
+            except Exception:
+                continue
+            if expires <= ref:
+                shutil.rmtree(child, ignore_errors=True)
+                removed += 1
+        if base == legacy_root:
+            try:
+                if base.is_dir() and not any(base.iterdir()):
+                    base.rmdir()
+            except OSError:
+                pass
+    return removed
+
+
+def restore_trash_snapshot(root: Path, snapshot_id: str) -> dict[str, Any]:
+    """Ripristina gli eventi di un backup, saltando quelli già presenti (stesso id o doppione)."""
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    sid = _valid_snapshot_id(snapshot_id)
+    snap_dir = _resolve_snapshot_dir(root, sid)
+    snap_events_dir = (snap_dir / EVENTS_SUBDIR) if snap_dir else None
+    if snap_dir is None or snap_events_dir is None or not snap_events_dir.is_dir():
+        raise FileNotFoundError("Backup non trovato o già eliminato.")
+    man_path = snap_dir / "manifest.json"
+    if man_path.is_file():
+        try:
+            expires = dt.datetime.fromisoformat(str(json.loads(man_path.read_text(encoding="utf-8")).get("expiresAt")))
+            if expires <= dt.datetime.now():
+                raise ValueError("Questo backup ha superato i 30 giorni ed è scaduto.")
+        except ValueError:
+            raise
+        except Exception:
+            pass
+    ensure_data_structure(root)
+    spaces = load_spaces(root)
+    existing = load_events(root, spaces)
+    existing_ids = {e["id"] for e in existing}
+    restored = 0
+    skipped = 0
+    for p in sorted(snap_events_dir.glob("*.json")):
+        try:
+            ev = normalize_event(json.loads(p.read_text(encoding="utf-8")), spaces)
+        except Exception:
+            continue
+        if ev["id"] in existing_ids or any(_are_duplicate_events(ev, ex) for ex in existing):
+            skipped += 1
+            continue
+        _atomic_write_json(_events_dir(root) / f"{ev['id']}.json", ev)
+        existing.append(ev)
+        existing_ids.add(ev["id"])
+        restored += 1
+    if restored:
+        _touch_meta(root, exported=False)
+    return {"restoredCount": restored, "skippedCount": skipped, "snapshotId": sid}
+
+
+def delete_trash_snapshot(root: Path, snapshot_id: str) -> bool:
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    sid = _valid_snapshot_id(snapshot_id)
+    deleted_any = False
+    for base in (_trash_dir(root), _legacy_trash_dir(root)):
+        target = base / sid
+        if target.is_dir():
+            shutil.rmtree(target)
+            deleted_any = True
+        if base == _legacy_trash_dir(root):
+            try:
+                if base.is_dir() and not any(base.iterdir()):
+                    base.rmdir()
+            except OSError:
+                pass
+    return deleted_any
+
+
+def delete_all_trash(root: Path) -> int:
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    removed = 0
+    for snap in list_trash_snapshots(root):
+        if delete_trash_snapshot(root, snap["id"]):
+            removed += 1
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -2858,7 +4112,6 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"sala\s+(?:dei\s+)?provveditori", re.I), "Sala Provveditori"),
     (re.compile(r"sala\s+giunta", re.I), "Sala Giunta"),
     (re.compile(r"sala\s+consigli(?:o|are)", re.I), "Sala Consiglio"),
-    (re.compile(r"saletta\s+vantini", re.I), "Saletta Vantini"),
     (re.compile(r"sala\s+appalti", re.I), "Sala Appalti"),
     (re.compile(r"biblioteca[^\n]*spazio\s+bimbi|spazio\s+bimbi", re.I), "Biblioteca Spazio Bimbi"),
     (re.compile(r"biblioteca[^\n]*salotto\s+cultura|salotto\s+cultura", re.I), "Biblioteca Salotto Cultura"),
@@ -2869,14 +4122,13 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"centro\s+sociale[^\n]*palestra", re.I), "Centro Sociale Palestra"),
     (re.compile(r"centro\s+sociale[^\n]*locale\s+adiacente", re.I), "Centro Sociale Locale adiacente alla segreteria"),
     (re.compile(r"centro\s+sociale[^\n]*segreteria", re.I), "Centro Sociale Segreteria"),
-    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala CONFERENZE"),
+    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala Conferenze"),
     (re.compile(r"piazza\s+vittoria", re.I), "Piazza Vittoria"),
-    (re.compile(r"fossa\s+piazza\s+v(?:ittorio)?\.?\s*emanuele", re.I), "Fossa Piazza Vittorio Emanuele II"),
-    (re.compile(r"piazza\s+v\.?\s*emanuele", re.I), "Piazza V. Emanuele II"),
+    (re.compile(r"fossa\s+piazza\s+v(?:ittorio)?\.?\s*emanuele|fossa\s*-\s*piazza", re.I), "Fossa - Piazza V. Emanuele II"),
+    (re.compile(r"piazza\s+v(?:ittorio)?\.?\s*emanuele", re.I), "Fossa - Piazza V. Emanuele II"),
     (re.compile(r"piazza\s+serenissima", re.I), "Piazza Serenissima"),
     (re.compile(r"\bduomo\b", re.I), "Duomo"),
     (re.compile(r"giardino\s+baden\s+powell", re.I), "Giardino Baden Powell"),
-    (re.compile(r"oratorio\s+di\s+villa", re.I), "Oratorio di Villa di Salò"),
     (re.compile(r"lungolago|centro\s+storico|vie\s+di\s+sal[oò]", re.I), "Centro storico / Lungolago"),
     (re.compile(r"\bon\s*line\b", re.I), "On line"),
     (re.compile(r"sala\s+da\s+definire", re.I), "Da definire"),
@@ -3359,249 +4611,19 @@ def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> li
 
 
 def parse_calendar_pdf(pdf_bytes: bytes, spaces: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Estrae gli eventi dal formato PDF tabellare mensile del Comune di Salò (sia orizzontale 6 col. sia verticale classico)."""
+    """Estrae gli eventi da PDF calendario (delegato al motore modulare calendar_importers)."""
+    import calendar_importers
+
     sp_list = spaces or DEFAULT_SPACES
-    raw_days: list[tuple[dt.date, list[tuple[str, bool, float]], list[str]]] = []
-
-    cur_year: int | None = None
-    cur_month: int | None = None
-    cur_day_num: int | None = None
-    cur_lines: list[tuple[str, bool, float]] = []
-    cur_notes: list[str] = []
-
-    def flush_day():
-        nonlocal cur_day_num, cur_lines, cur_notes
-        if cur_year and cur_month and cur_day_num:
-            max_d = pycal.monthrange(cur_year, cur_month)[1]
-            if 1 <= cur_day_num <= max_d and (cur_lines or cur_notes):
-                raw_days.append((dt.date(cur_year, cur_month, cur_day_num), list(cur_lines), list(cur_notes)))
-        cur_lines = []
-        cur_notes = []
-
-    with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
-        if any(float(p.rect.width or 0) > float(p.rect.height or 0) for p in doc):
-            land_events = _parse_landscape_calendar_pdf(doc, sp_list)
-            if land_events:
-                return land_events
-
-        page_y_offset = 0.0
-        for page_idx, page in enumerate(doc):
-            w = float(page.rect.width or 595.0)
-            # Coordinate X colonne tipiche su A4 portrait:
-            # Col 1 (numero giorno): x < 0.12*w
-            # Col 2 (giorno sett): 0.12*w..0.18*w (o impilato in Col 1)
-            # Col 3 (eventi): 0.10*w..0.72*w
-            # Col 4 (note ANC): x >= 0.72*w
-            day_col_max_x = w * 0.115
-            note_col_min_x = w * 0.72
-
-            d = page.get_text("dict")
-            line_items: list[tuple[float, float, str, bool]] = []
-            for block in d.get("blocks", []):
-                if block.get("type") != 0:
-                    continue
-                for line in block.get("lines", []):
-                    spans = line.get("spans", [])
-                    if not spans:
-                        continue
-                    txt = "".join(s.get("text", "") for s in spans).strip()
-                    if not txt:
-                        continue
-                    x0 = float(line["bbox"][0])
-                    y0 = float(line["bbox"][1])
-                    # Controlla se il testo della riga è prevalentemente rosso (es. #cc0000 / #ff0000)
-                    red_chars = 0
-                    tot_chars = 0
-                    for s in spans:
-                        stxt = s.get("text", "").strip()
-                        if not stxt:
-                            continue
-                        col_int = int(s.get("color", 0))
-                        r = (col_int >> 16) & 0xFF
-                        g = (col_int >> 8) & 0xFF
-                        b = col_int & 0xFF
-                        tot_chars += len(stxt)
-                        if r >= 150 and g <= 85 and b <= 85:
-                            red_chars += len(stxt)
-                    is_red = tot_chars > 0 and (red_chars / tot_chars) >= 0.5
-                    line_items.append((y0, x0, txt, is_red))
-
-            # Ordina per riga (Y con piccola tolleranza) e poi X
-            line_items.sort(key=lambda item: (round(item[0] / 3.0), item[1]))
-
-            for y0, x0, txt, is_red in line_items:
-                # Salta piè di pagina
-                if y0 > float(page.rect.height or 842.0) - 34.0 and "Pagina " in txt:
-                    continue
-                # Salta copertina
-                if page_idx == 0 and any(k in txt.upper() for k in ("CITTÀ DI SALÒ", "CALENDARIO EVENTI", "BOZZA INTERNA", "ULTIMO AGGIORNAMENTO")):
-                    continue
-                m_month = _MONTH_HEADER_RE.match(txt)
-                if m_month:
-                    flush_day()
-                    cur_month = MONTH_NAME_TO_NUM[m_month.group(1).lower()]
-                    cur_year = int(m_month.group(2))
-                    cur_day_num = None
-                    continue
-
-                if cur_year is None or cur_month is None:
-                    continue
-
-                # Colonna numero giorno
-                if x0 < day_col_max_x:
-                    if re.fullmatch(r"\d{1,2}", txt):
-                        num = int(txt)
-                        max_d = pycal.monthrange(cur_year, cur_month)[1]
-                        if 1 <= num <= max_d:
-                            flush_day()
-                            cur_day_num = num
-                            continue
-                    # Typo noto nel documento originale (18 giugno: "V" al posto di "18")
-                    if txt in ("V", "L", "M", "G", "S", "D", "m") and cur_day_num is not None:
-                        continue
-                    if re.fullmatch(r"(?:LUN|MAR|MER|GIO|VEN|SAB|DOM|Lun|Mar|Mer|Gio|Ven|Sab|Dom|Mart|c|ven|sab|dom)", txt):
-                        continue
-
-                # Colonna destra (ANC / note operative)
-                if x0 >= note_col_min_x:
-                    cur_notes.append(txt)
-                    continue
-
-                # Ignora sigla breve giorno nella seconda colonna (es. "MAR", "GIO")
-                if x0 < w * 0.28 and re.fullmatch(r"(?:LUN|MAR|MER|GIO|VEN|SAB|DOM|Lun|Mar|Mer|Gio|Ven|Sab|Dom|L|M|G|V|S|D)", txt):
-                    continue
-
-                if cur_day_num is not None:
-                    cur_lines.append((txt, is_red, page_y_offset + y0))
-
-            page_y_offset += float(page.rect.height or 842.0)
-
-    flush_day()
-
-    parsed_events: list[dict[str, Any]] = []
-    for day_date, day_lines, day_notes in raw_days:
-        service_str = " ".join(day_notes).strip()
-        blocks = _split_day_lines_into_blocks(day_lines)
-        for idx_b, blk in enumerate(blocks):
-            ev = _build_event_from_block(day_date, blk, service_str if idx_b == 0 else "", sp_list)
-            if ev:
-                parsed_events.append(ev)
-
-    return _merge_multiday_duplicates(parsed_events)
+    return list(calendar_importers.parse_pdf_detailed(pdf_bytes, sp_list).get("events") or [])
 
 
 def parse_calendar_docx(docx_bytes: bytes, spaces: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Estrae gli eventi da un file Word (.docx) con tabelle mensili."""
+    """Estrae gli eventi da Word (.docx) calendario (delegato al motore modulare calendar_importers)."""
+    import calendar_importers
+
     sp_list = spaces or DEFAULT_SPACES
-    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-    with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zf:
-        xml_bytes = zf.read("word/document.xml")
-    root_el = ET.fromstring(xml_bytes)
-
-    cur_year: int | None = None
-    cur_month: int | None = None
-    parsed_events: list[dict[str, Any]] = []
-
-    def extract_cell_lines(tc: ET.Element) -> list[tuple[str, bool, float]]:
-        out: list[tuple[str, bool, float]] = []
-        y_fake = 0.0
-        for p in tc.findall(".//w:p", ns):
-            parts: list[str] = []
-            red_chars = 0
-            tot_chars = 0
-            for r in p.findall(".//w:r", ns):
-                t_val = "".join(t.text or "" for t in r.findall(".//w:t", ns))
-                if not t_val:
-                    continue
-                parts.append(t_val)
-                st = t_val.strip()
-                if st:
-                    tot_chars += len(st)
-                    col_el = r.find("./w:rPr/w:color", ns)
-                    if col_el is not None:
-                        cval = (col_el.attrib.get(f"{{{ns['w']}}}val") or "").upper()
-                        if len(cval) == 6 and all(ch in "0123456789ABCDEF" for ch in cval):
-                            rr, gg, bb = int(cval[0:2], 16), int(cval[2:4], 16), int(cval[4:6], 16)
-                            if rr >= 150 and gg <= 85 and bb <= 85:
-                                red_chars += len(st)
-            line_txt = "".join(parts).strip()
-            if not line_txt:
-                y_fake += 26.0  # riga vuota = separatore tra eventi nella stessa cella
-                continue
-            is_red = tot_chars > 0 and (red_chars / tot_chars) >= 0.5
-            out.append((line_txt, is_red, y_fake))
-            y_fake += 12.0
-        return out
-
-    for tbl in root_el.findall(".//w:tbl", ns):
-        for tr in tbl.findall("./w:tr", ns):
-            cells = tr.findall("./w:tc", ns)
-            if not cells:
-                continue
-            row_texts = [" ".join(t for t, _, _ in extract_cell_lines(c)).strip() for c in cells]
-            # Controlla intestazione mese in qualsiasi cella
-            found_month = False
-            for rt in row_texts:
-                m_mo = _MONTH_HEADER_RE.match(rt)
-                if m_mo:
-                    cur_month = MONTH_NAME_TO_NUM[m_mo.group(1).lower()]
-                    cur_year = int(m_mo.group(2))
-                    found_month = True
-                    break
-            if found_month or cur_year is None or cur_month is None:
-                continue
-
-            first_up = row_texts[0].upper() if row_texts else ""
-            if first_up == "DATA" or first_up.startswith("EVENTI PROLUNGATI"):
-                continue
-
-            # Trova il numero del giorno nella prima cella (sia formato classico "5" sia nuovo "DIC 2026 Sabato 5")
-            max_d = pycal.monthrange(cur_year, cur_month)[1]
-            day_num = _extract_day_number_from_cell(row_texts[0], max_d)
-            if day_num is None:
-                continue
-            day_date = dt.date(cur_year, cur_month, day_num)
-
-            # Nuovo formato orizzontale a 6 colonne: Data | Orario | Evento, desc. e luogo | Tag | ANC | Note
-            if len(cells) == 6:
-                ev_lines = extract_cell_lines(cells[2])
-                if not ev_lines:
-                    continue
-                ev = _build_event_from_block(
-                    day_date,
-                    [(t, r) for t, r, _ in ev_lines],
-                    row_texts[5],
-                    sp_list,
-                    extra_time=row_texts[1],
-                    extra_tags=row_texts[3],
-                    anc_text=row_texts[4],
-                    force_draft=("da confermare" in row_texts[5].lower()),
-                )
-                if ev:
-                    parsed_events.append(ev)
-                continue
-
-            # Supporta anche tabelle a 4 colonne (num | wd | eventi | note) e 3 colonne (num+wd | eventi | note)
-            if len(cells) >= 4:
-                ev_cell = cells[2]
-                note_text = row_texts[3]
-            elif len(cells) == 3:
-                ev_cell = cells[1]
-                note_text = row_texts[2]
-            elif len(cells) == 2:
-                ev_cell = cells[1]
-                note_text = ""
-            else:
-                continue
-
-            day_lines = extract_cell_lines(ev_cell)
-            blocks = _split_day_lines_into_blocks(day_lines)
-            for idx_b, blk in enumerate(blocks):
-                ev = _build_event_from_block(day_date, blk, note_text if idx_b == 0 else "", sp_list)
-                if ev:
-                    parsed_events.append(ev)
-
-    return _merge_multiday_duplicates(parsed_events)
+    return list(calendar_importers.parse_docx_detailed(docx_bytes, sp_list).get("events") or [])
 
 
 def _event_fingerprint(ev: dict[str, Any]) -> str:
@@ -3621,20 +4643,22 @@ def import_events_from_bytes(
     root: Path | None = None,
     *,
     commit: bool = False,
+    mode: str = "auto",
+    operator: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    low = str(filename or "").strip().lower()
-    spaces = load_spaces(root) if (root and root.is_dir()) else [dict(s) for s in DEFAULT_SPACES]
+    """Importa un calendario completo o singoli eventi da PDF, DOCX, Excel, ICS/ICAL/VCS, CSV/TSV, JSON o XML.
 
-    if low.endswith(".docx") or file_bytes.startswith(b"PK\x03\x04"):
-        parsed = parse_calendar_docx(file_bytes, spaces)
-        source_kind = "docx"
-    elif low.endswith(".pdf") or file_bytes.startswith(b"%PDF-"):
-        parsed = parse_calendar_pdf(file_bytes, spaces)
-        source_kind = "pdf"
-    else:
-        raise ValueError("Formato non supportato: carica un file .pdf oppure .docx del calendario.")
+    Supporta valutazione automatica Locale -> AI (`mode="auto"`), solo locale (`mode="local"`) o AI forzata (`mode="ai"`).
+    """
+    import calendar_importers
+
+    spaces = load_spaces(root) if (root and root.is_dir()) else [dict(s) for s in DEFAULT_SPACES]
+    parsed_res = calendar_importers.parse_calendar_file(filename, file_bytes, spaces, mode=mode)
+    parsed = list(parsed_res.get("events") or [])
+    source_kind = str(parsed_res.get("sourceKind") or "")
 
     existing = load_events(root, spaces) if (root and root.is_dir()) else []
+    used_ids: set[str] = {e["id"] for e in existing}
 
     to_add: list[dict[str, Any]] = []
     skipped_duplicates = 0
@@ -3645,17 +4669,30 @@ def import_events_from_bytes(
         if is_dup:
             skipped_duplicates += 1
             continue
+        if not ev.get("id") or ev["id"] in used_ids:
+            ev = dict(ev)
+            ev["id"] = f"evt_{ev['startDate'].replace('-', '')}_{uuid.uuid4().hex[:8]}"
+        used_ids.add(ev["id"])
         to_add.append(ev)
 
     imported_count = 0
     if commit:
         if not root or not root.is_dir():
             raise ValueError("Configura prima la cartella SharePoint del calendario.")
+        startup_safety.assert_version_compatible(root)
         if not check_folder_writable(root):
             raise PermissionError("Cartella calendario in sola lettura: impossibile importare eventi.")
         ensure_data_structure(root)
+        now_iso = _now_iso()
+        audit_now = _build_operator_audit(operator, timestamp=now_iso)
         for ev in to_add:
-            ev["updatedAt"] = _now_iso()
+            ev["updatedAt"] = now_iso
+            if audit_now is not None:
+                ev["created_by"] = dict(audit_now)
+                ev["updated_by"] = dict(audit_now)
+            else:
+                ev.pop("created_by", None)
+                ev.pop("updated_by", None)
             _atomic_write_json(_events_dir(root) / f"{ev['id']}.json", ev)
             imported_count += 1
         if imported_count > 0:
@@ -3663,6 +4700,15 @@ def import_events_from_bytes(
 
     return {
         "sourceKind": source_kind,
+        "detectedFormat": parsed_res.get("detectedFormat", source_kind.upper()),
+        "engineUsed": parsed_res.get("engineUsed", "local"),
+        "aiReason": parsed_res.get("aiReason", ""),
+        "modelUsed": parsed_res.get("modelUsed", ""),
+        "providerUsed": parsed_res.get("providerUsed", ""),
+        "ocrUsed": bool(parsed_res.get("ocrUsed", False)),
+        "extractedFromP7m": bool(parsed_res.get("extractedFromP7m", False)),
+        "originalFilename": str(parsed_res.get("originalFilename") or ""),
+        "warnings": list(parsed_res.get("warnings") or []),
         "parsedCount": len(parsed),
         "newCount": len(to_add),
         "duplicateCount": skipped_duplicates,
@@ -3670,16 +4716,84 @@ def import_events_from_bytes(
         "events": to_add if not commit else [],
         "preview": [
             {
+                "id": e["id"],
                 "startDate": e["startDate"],
                 "endDate": e["endDate"],
                 "startTime": e["startTime"],
+                "endTime": e["endTime"],
                 "title": e["title"],
+                "description": e["description"],
                 "space": e["space"],
                 "spaceColor": e["spaceColor"],
                 "category": e["category"],
+                "nature": e["nature"],
+                "visibility": e["visibility"],
                 "status": e["status"],
+                "organizer": e["organizer"],
+                "ancRequested": e["ancRequested"],
+                "ancNotes": e["ancNotes"],
+                "internalNotes": e["internalNotes"],
                 "serviceNote": e["serviceNote"],
             }
-            for e in to_add[:250]
+            for e in to_add[:500]
         ],
+    }
+
+
+def commit_imported_events(
+    root: Path,
+    raw_events: list[dict[str, Any]],
+    *,
+    operator: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Salva nel calendario esclusivamente gli eventi selezionati/confermati dall'utente in anteprima import."""
+    if not root or not root.is_dir():
+        raise ValueError("Configura prima la cartella SharePoint del calendario.")
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: impossibile importare eventi.")
+    if not isinstance(raw_events, list):
+        raise ValueError("Elenco eventi da importare non valido.")
+
+    ensure_data_structure(root)
+    spaces = load_spaces(root)
+    existing = load_events(root, spaces)
+    used_ids: set[str] = {e["id"] for e in existing}
+
+    imported_count = 0
+    skipped_duplicates = 0
+    added: list[dict[str, Any]] = []
+    now_iso = _now_iso()
+    audit_now = _build_operator_audit(operator, timestamp=now_iso)
+
+    for raw in raw_events:
+        if not isinstance(raw, dict):
+            continue
+        ev = normalize_event(raw, spaces)
+        is_dup = any(_are_duplicate_events(ev, ex) for ex in existing) or any(
+            _are_duplicate_events(ev, prev) for prev in added
+        )
+        if is_dup:
+            skipped_duplicates += 1
+            continue
+        if not ev.get("id") or ev["id"] in used_ids:
+            ev["id"] = f"evt_{ev['startDate'].replace('-', '')}_{uuid.uuid4().hex[:8]}"
+        used_ids.add(ev["id"])
+        ev["updatedAt"] = now_iso
+        if audit_now is not None:
+            ev["created_by"] = dict(audit_now)
+            ev["updated_by"] = dict(audit_now)
+        else:
+            ev.pop("created_by", None)
+            ev.pop("updated_by", None)
+        _atomic_write_json(_events_dir(root) / f"{ev['id']}.json", ev)
+        added.append(ev)
+        imported_count += 1
+
+    if imported_count > 0:
+        _touch_meta(root, exported=False)
+
+    return {
+        "importedCount": imported_count,
+        "duplicateCount": skipped_duplicates,
     }

@@ -52,7 +52,7 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 function cleanBaseName(name: string) {
-  return name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
+  return name.replace(/(\.p7m)+$/i, "").replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 90) || "Documento";
 }
 
 export function TrasparenzaWorkspace({
@@ -214,8 +214,8 @@ export function TrasparenzaWorkspace({
 
   async function handleFile(candidate?: File) {
     if (!candidate || busyInspect || busyAi) return;
-    if (!/\.pdf$/i.test(candidate.name)) {
-      setError("Seleziona un file PDF valido.");
+    if (!/\.(pdf|p7m)$/i.test(candidate.name)) {
+      setError("Seleziona un file PDF o .p7m valido.");
       return;
     }
     setBusyInspect(true);
@@ -244,8 +244,11 @@ export function TrasparenzaWorkspace({
       const nextSession: TrasparenzaSession = {
         file: {
           filename: meta.filename,
+          originalFilename: meta.originalFilename,
           pages: meta.pages,
           signatureFlag: meta.signatureFlag,
+          hasSignatures: meta.hasSignatures,
+          extractedFromP7m: meta.extractedFromP7m,
         },
         pdfa: insp.pdfa || null,
         pii: insp.pii || null,
@@ -446,7 +449,7 @@ export function TrasparenzaWorkspace({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept=".pdf,.p7m,application/pdf,application/pkcs7-mime"
         className="tool-hidden"
         aria-label="Carica PDF atto per Trasparenza"
         onChange={e => handleFile(e.target.files?.[0])}
