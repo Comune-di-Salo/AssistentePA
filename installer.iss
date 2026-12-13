@@ -273,8 +273,8 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    { Chiude eventuali processi residui Electron/Python di questo canale nella sola cartella {app}.
-      %APPDATA%, config.json, modelli scaricati e cartelle SharePoint/OneDrive restano intatti. }
+    // Chiude eventuali processi residui Electron/Python di questo canale nella sola cartella di installazione.
+    // %APPDATA%, config.json, modelli scaricati e cartelle SharePoint/OneDrive restano intatti.
     AppDir := ExpandConstant('{app}');
     if not IsForbiddenRootOrSystemDir(AppDir) then
     begin
