@@ -109,7 +109,7 @@ describe("esperienza utente semplificata", () => {
     expect(view.container.querySelector('[data-section-id="calendario"]')?.getAttribute("data-size")).toBe("normal");
   });
 
-  it("apre Edit PDF dalla sidebar e carica uno o più PDF/.p7m mostrando le miniature", async () => {
+  it("apre Edit PDF dalla sidebar, mostra le 3 scelte e carica un PDF mostrando le miniature", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
@@ -129,12 +129,12 @@ describe("esperienza utente semplificata", () => {
           json: async () => ({
             docId: "doc_abc123",
             filename: "Documento.pdf",
-            originalFilename: "Documento.pdf.p7m",
+            originalFilename: "Documento.pdf",
             pages: 2,
-            signatureFlag: 1,
-            hasSignatures: true,
-            extractedFromP7m: true,
-            p7mLayers: 1,
+            signatureFlag: 0,
+            hasSignatures: false,
+            extractedFromP7m: false,
+            p7mLayers: 0,
             pageSizes: [
               {page: 1, width: 595, height: 842, rotation: 0},
               {page: 2, width: 595, height: 842, rotation: 0},
@@ -151,13 +151,18 @@ describe("esperienza utente semplificata", () => {
 
     fireEvent.click(screen.getByTitle("Edit PDF"));
     expect(screen.getByRole("heading", {level: 1, name: "Edit PDF"})).not.toBeNull();
+    expect(screen.getByRole("heading", {name: "Carica PDF da editare"})).not.toBeNull();
+    expect(screen.getByRole("heading", {name: "Carica PagoPA da dividere"})).not.toBeNull();
+    expect(screen.getByRole("heading", {name: "Genera PDF editabile"})).not.toBeNull();
 
-    const file = new File(["p7m-bytes"], "Documento.pdf.p7m", {type: "application/pkcs7-mime"});
-    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("p7m-bytes").buffer});
-    fireEvent.change(view.container.querySelector('.editpdf-page input[type="file"]') as HTMLInputElement, {target: {files: [file]}});
+    const file = new File(["%PDF-1.7"], "Documento.pdf", {type: "application/pdf"});
+    Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-1.7").buffer});
+    fireEvent.change(screen.getByLabelText("Carica PDF da editare") as HTMLInputElement, {target: {files: [file]}});
     await waitFor(() => expect(view.container.querySelectorAll(".editpdf-thumb-card")).toHaveLength(2));
     expect(calls).toEqual(["/api/edit-pdf/upload"]);
-    expect(screen.getByText(".p7m sbustato")).not.toBeNull();
+    expect(screen.getByRole("tab", {name: /1\s*Unisci/i})).not.toBeNull();
+    expect(screen.getByRole("tab", {name: /2\s*Dividi/i})).not.toBeNull();
+    expect(screen.getByRole("tab", {name: /3\s*Scrivi/i})).not.toBeNull();
   });
 
   it("mostra lo stato del canale e la sezione aggiornamenti in Impostazioni", () => {
