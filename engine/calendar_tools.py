@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import unicodedata
 import uuid
 import zipfile
@@ -284,6 +285,49 @@ def get_calendar_config() -> dict[str, Any]:
     }
 
 
+def _is_same_or_subpath(candidate: Path, base: Path) -> bool:
+    """Restituisce True se `candidate` coincide con `base` o è una sua sottocartella."""
+    try:
+        cand_norm = os.path.normcase(str(candidate.resolve()))
+        base_norm = os.path.normcase(str(base.resolve()))
+        return os.path.commonpath([cand_norm, base_norm]) == base_norm
+    except (ValueError, OSError):
+        return False
+
+
+def _get_forbidden_calendar_bases() -> list[tuple[Path, str]]:
+    """Elenca le cartelle interne dell'app o di sistema in cui non vanno mai salvati dati Calendario."""
+    bases: list[tuple[Path, str]] = [
+        (config_store.get_data_dir(), "cartella dati interna dell'applicazione (%APPDATA%)"),
+    ]
+    appdata = (os.getenv("APPDATA") or "").strip()
+    if appdata:
+        bases.append((Path(appdata), "cartella di sistema %APPDATA%"))
+    app_dir = (os.getenv("ASSISTENTE_PA_APP_DIR") or "").strip()
+    if app_dir:
+        bases.append((Path(app_dir), "cartella di installazione dell'applicazione ({app})"))
+    if getattr(sys, "frozen", False) and sys.executable:
+        exe_dir = Path(sys.executable).resolve().parent
+        bases.append((exe_dir, "cartella di installazione dell'applicazione ({app})"))
+        if (
+            exe_dir.parent.name.lower() == "bin"
+            and len(exe_dir.parents) >= 3
+            and exe_dir.parents[1].name.lower() == "resources"
+        ):
+            bases.append((exe_dir.parents[2], "cartella di installazione dell'applicazione ({app})"))
+    return bases
+
+
+def _assert_safe_calendar_dir(target: Path, label: str) -> None:
+    """Impedisce di configurare cartelle del calendario dentro {app} o %APPDATA%."""
+    for base, base_label in _get_forbidden_calendar_bases():
+        if _is_same_or_subpath(target, base):
+            raise ValueError(
+                f"Percorso non consentito per {label}: non è possibile impostare una cartella "
+                f"dentro {base_label} ({base}). Scegli una cartella di lavoro o SharePoint/OneDrive separata."
+            )
+
+
 def _resolve_optional_dir(raw_val: Any, label: str) -> str:
     rep_str = str(raw_val or "").strip()
     if not rep_str:
@@ -293,6 +337,7 @@ def _resolve_optional_dir(raw_val: Any, label: str) -> str:
         raise ValueError(f"La cartella {label} non esiste: {rep_str}")
     if not rp.is_dir():
         raise ValueError(f"Il percorso indicato non è una cartella: {rep_str}")
+    _assert_safe_calendar_dir(rp, label)
     return str(rp.resolve())
 
 
@@ -307,6 +352,7 @@ def save_calendar_config(patch: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"La cartella indicata non esiste: {root_str}")
             if not p.is_dir():
                 raise ValueError(f"Il percorso indicato non è una cartella: {root_str}")
+            _assert_safe_calendar_dir(p, "cartella principale del calendario")
             mapped["calendar_root_dir"] = str(p.resolve())
         else:
             mapped["calendar_root_dir"] = ""

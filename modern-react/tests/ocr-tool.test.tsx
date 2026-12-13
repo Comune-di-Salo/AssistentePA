@@ -143,9 +143,9 @@ describe("strumento trasversale OCR", () => {
     expect(screen.getByText(/Sbustato da Delibera.pdf.p7m/i)).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", {name: /Esegui anteprima OCR/i}));
-    await waitFor(() => expect(screen.getByText(/Confidenza media 89%/i)).not.toBeNull());
+    await waitFor(() => expect(screen.getAllByText(/Confidenza media 89%/i).length).toBeGreaterThanOrEqual(1));
     expect(screen.getByText(/AI: 1 pag\./i)).not.toBeNull();
-    expect(screen.getByText(/Cache SHA-256: 1/i)).not.toBeNull();
+    expect(screen.getAllByText(/Cache SHA-256: 1/i).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", {name: /Succ\./i}));
     expect(screen.getByText("Tabelle complesse")).not.toBeNull();
@@ -155,7 +155,7 @@ describe("strumento trasversale OCR", () => {
 
     await waitFor(() => expect(saveFileMock).toHaveBeenCalledTimes(1));
     expect(saveFileMock.mock.calls[0][0].defaultPath).toBe("Delibera_OCR.docx");
-    expect(screen.getByText(/C:\\Documenti\\Delibera_OCR\.docx/)).not.toBeNull();
+    expect(screen.getAllByText(/C:\\Documenti\\Delibera_OCR\.docx/).length).toBeGreaterThanOrEqual(1);
     expect(fetchCalls).toContain("/api/upload");
     expect(fetchCalls).toContain("/api/ocr/run");
     expect(fetchCalls).toContain("/api/ocr/export");

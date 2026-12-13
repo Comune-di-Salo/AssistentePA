@@ -1701,6 +1701,65 @@ def test_operator_profile_audit_bulk_import_and_export_exclusion():
     _with_isolated_env(_run)
 
 
+def test_calendar_config_blocks_app_dir_and_appdata_paths():
+    def _run(cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_guard_") as tmp_root:
+            base = Path(tmp_root)
+            fake_appdata = base / "Roaming"
+            fake_appdata.mkdir()
+            fake_app_dir = base / "ProgramFiles" / "Assistente PA Beta"
+            fake_app_sub = fake_app_dir / "resources"
+            fake_app_sub.mkdir(parents=True)
+            fake_exe = fake_app_dir / "resources" / "bin" / "pdfsuite-backend" / "pdfsuite-backend.exe"
+            fake_exe.parent.mkdir(parents=True)
+            fake_exe.write_bytes(b"")
+
+            cfg_sub = cfg_dir / "calendario_sbagliato"
+            cfg_sub.mkdir()
+            appdata_sub = fake_appdata / "Assistente PA"
+            appdata_sub.mkdir()
+            valid_root = base / "SharePoint_Calendario"
+            valid_rep = base / "SharePoint_Report"
+            valid_sec = base / "SharePoint_Centro_Sociale"
+            for d in (valid_root, valid_rep, valid_sec):
+                d.mkdir()
+
+            def _assert_blocked(patch: dict):
+                try:
+                    calendar_tools.save_calendar_config(patch)
+                except ValueError:
+                    return
+                raise AssertionError(f"Atteso ValueError per percorso non consentito: {patch}")
+
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "APPDATA": str(fake_appdata),
+                        "ASSISTENTE_PA_APP_DIR": str(fake_app_dir),
+                    },
+                    clear=False,
+                ),
+                mock.patch.object(calendar_tools.sys, "frozen", True, create=True),
+                mock.patch.object(calendar_tools.sys, "executable", str(fake_exe)),
+            ):
+                for bad_path in (cfg_dir, cfg_sub, fake_appdata, appdata_sub, fake_app_dir, fake_app_sub):
+                    _assert_blocked({"rootDir": str(bad_path)})
+                    _assert_blocked({"spaceReportsDir": str(bad_path)})
+                    _assert_blocked({"centroSocialeSecondaryDir": str(bad_path)})
+
+                saved = calendar_tools.save_calendar_config({
+                    "rootDir": str(valid_root),
+                    "spaceReportsDir": str(valid_rep),
+                    "centroSocialeSecondaryDir": str(valid_sec),
+                })
+                assert Path(saved["rootDir"]) == valid_root.resolve()
+                assert Path(saved["spaceReportsDir"]) == valid_rep.resolve()
+                assert Path(saved["centroSocialeSecondaryDir"]) == valid_sec.resolve()
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_single_folder_storage_crud_move_and_conflicts()
     test_exports_docx_xlsx_pdf_and_roundtrip_import()
@@ -1720,6 +1779,7 @@ def main():
     test_multiuser_sharepoint_mtime_and_daily_year_rollover()
     test_centro_sociale_secondary_protection_and_anti_tamper()
     test_operator_profile_audit_bulk_import_and_export_exclusion()
+    test_calendar_config_blocks_app_dir_and_appdata_paths()
     print("OK — test_calendar_tools.py: tutti i test superati.")
 
 

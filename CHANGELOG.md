@@ -5,6 +5,15 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.0-beta.9] - 2026-12-13
+### Sicurezza disinstallazione solo binari e blocco percorsi calendario
+- **Disinstallazione limitata ai soli binari (`installer.iss`)**: rimossa qualsiasi eliminazione da `%APPDATA%` (preservando `config.json`, prompt `.md` personalizzati e modelli scaricati) e sostituita la cancellazione ricorsiva generica di `{app}` con pulizia mirata delle sole sottocartelle binarie note e rimozione di `{app}` solo se vuota.
+- **Guardie esplicite sui percorsi (`installer.iss`)**: introdotte le verifiche `IsForbiddenRootOrSystemDir` e `IsPathInsideAllowedDir` su ogni operazione di disinstallazione e sulla pulizia legacy di `PDF Suite`, mantenendo l'invariante senza `taskkill /T`.
+- **Blocco preventivo percorsi calendario (`engine/calendar_tools.py`)**: impedito il salvataggio di cartelle del calendario (`rootDir`, `spaceReportsDir`, `centroSocialeSecondaryDir`) dentro `{app}` o `%APPDATA%`.
+- **Test e UI allineati**: aggiornati i messaggi informativi di disinstallazione in `desktop/main.cjs` e `modern-react/src/App.tsx` e aggiunti test automatici di regressione in `desktop/tests/updater.test.cjs` e `tests/test_calendar_tools.py`.
+
+---
+
 ## [0.15.0-beta.7] - 2026-12-09
 ### Fix aggiornamento automatico Windows (auto-updater Beta/Stabile)
 - **Corretto il blocco dell'aggiornamento automatico in-app**: rimosso il flag `/T` da `taskkill` nella procedura `KillProcessesInDir` di `installer.iss`, che terminava l'intero albero di processi figli di `Assistente PA Beta.exe` includendo l'installer stesso durante gli aggiornamenti automatici.

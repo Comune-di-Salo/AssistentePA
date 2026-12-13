@@ -100,6 +100,35 @@ test('installer.iss non usa taskkill /T in KillProcessesInDir (evita auto-termin
   assert.ok(!/taskkill[^\r\n]*\/T\b/i.test(body), 'KillProcessesInDir non deve mai usare /T');
 });
 
+test('installer.iss rimuove solo binari in {app}, preserva {userappdata} e applica guardie percorsi', () => {
+  const issPath = path.resolve(__dirname, '..', '..', 'installer.iss');
+  const iss = fs.readFileSync(issPath, 'utf8');
+
+  const uninstDelMatch = iss.match(/\[UninstallDelete\][\s\S]*?(?=^\[|\Z)/m);
+  assert.ok(uninstDelMatch, 'Sezione [UninstallDelete] non trovata in installer.iss');
+  const uninstDelBody = uninstDelMatch[0];
+  assert.ok(!/\{userappdata\}/i.test(uninstDelBody), '[UninstallDelete] non deve mai toccare {userappdata}');
+  assert.ok(!/Type:\s*filesandordirs;\s*Name:\s*"\{app\}"\s*$/im.test(uninstDelBody), '[UninstallDelete] non deve usare filesandordirs generico su {app}');
+  assert.ok(/Type:\s*dirifempty;\s*Name:\s*"\{app\}"/i.test(uninstDelBody), '[UninstallDelete] deve usare dirifempty su {app}');
+  assert.ok(/Type:\s*filesandordirs;\s*Name:\s*"\{app\}\\resources\\bin\\pdfsuite-backend"/i.test(uninstDelBody), '[UninstallDelete] deve pulire la sottocartella binaria pdfsuite-backend');
+
+  const stepMatch = iss.match(/procedure CurUninstallStepChanged[\s\S]*?^end;/m);
+  assert.ok(stepMatch, 'Procedura CurUninstallStepChanged non trovata in installer.iss');
+  const stepBody = stepMatch[0];
+  assert.ok(!/\bDelTree\b/i.test(stepBody), 'CurUninstallStepChanged non deve chiamare DelTree');
+  assert.ok(!/\{userappdata\}/i.test(stepBody), 'CurUninstallStepChanged non deve riferirsi a {userappdata}');
+  assert.ok(stepBody.includes('IsForbiddenRootOrSystemDir'), 'CurUninstallStepChanged deve usare IsForbiddenRootOrSystemDir');
+
+  assert.ok(iss.includes('function IsForbiddenRootOrSystemDir('), 'Funzione IsForbiddenRootOrSystemDir mancante in [Code]');
+  assert.ok(iss.includes('function IsPathInsideAllowedDir('), 'Funzione IsPathInsideAllowedDir mancante in [Code]');
+
+  const legacyMatch = iss.match(/procedure RemoveLegacyPdfSuite[\s\S]*?^end;/m);
+  assert.ok(legacyMatch, 'Procedura RemoveLegacyPdfSuite non trovata in installer.iss');
+  const legacyBody = legacyMatch[0];
+  assert.ok(legacyBody.includes('IsForbiddenRootOrSystemDir'), 'RemoveLegacyPdfSuite deve validare LegacyDir con IsForbiddenRootOrSystemDir');
+  assert.ok(legacyBody.includes('IsPathInsideAllowedDir'), 'RemoveLegacyPdfSuite deve validare LegacyDir/UninstExe con IsPathInsideAllowedDir');
+});
+
 test('evaluateVersionPolicy e checkVersionPolicy bloccano versioni inferiori a min_required_version', async () => {
   const localPol = { min_required_version: '0.15.0-beta.7', reason: 'Schema v2' };
   const blockedLocal = updater.evaluateVersionPolicy('0.15.0-beta.6', { localPolicy: localPol });

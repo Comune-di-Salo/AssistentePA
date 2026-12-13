@@ -343,33 +343,30 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           : typeof aiConfig?.operatorProfile?.configured === "boolean"
             ? aiConfig.operatorProfile
             : this.state.operatorProfile;
-      this.setState({
+      this.setState(prev => ({
         aiConfig,
         piiStatus,
         settingsModels: (aiConfig?.aiModels || aiConfig?.geminiModels || []).join(", "),
-        ...(profile
-          ? {
-              operatorProfile: profile,
-              opFirstName: profile.first_name || "",
-              opLastName: profile.last_name || "",
-              opEmail: profile.email || "",
-            }
-          : {}),
-      }, () => this.syncPiiPolling(piiStatus));
+        operatorProfile: profile ?? prev.operatorProfile,
+        opFirstName: profile ? (profile.first_name || "") : prev.opFirstName,
+        opLastName: profile ? (profile.last_name || "") : prev.opLastName,
+        opEmail: profile ? (profile.email || "") : prev.opEmail,
+      }), () => this.syncPiiPolling(piiStatus));
     } catch {
       // ignora in test senza mock backend
     }
   };
 
   handleOperatorProfileSaved = (profile: OperatorProfile, message = "") => {
-    this.setState({
+    this.setState(prev => ({
       operatorProfile: profile,
       opFirstName: profile.first_name || "",
       opLastName: profile.last_name || "",
       opEmail: profile.email || "",
       opError: "",
-      ...(message ? {notice: message, error: ""} : {}),
-    });
+      notice: message ? message : prev.notice,
+      error: message ? "" : prev.error,
+    }));
   };
 
   saveOperatorProfileSettings = async (e: React.FormEvent) => {
@@ -1075,7 +1072,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
               <button type="button" className="btn plain small" onClick={() => this.openRepoUrl(updateState.releaseUrl || appInfo.releasesUrl)}>Apri GitHub Releases</button>
             </div>
           </div>
-          {appInfo.canUninstall && <div className="uninstallRow"><button type="button" className="btn danger small" onClick={this.uninstallApp}><Icon name="trash" size={15}/> Disinstalla {appInfo.displayName}</button><small>Rimuove completamente il programma, le chiavi API salvate, le impostazioni e i modelli AI/OCR scaricati (senza toccare i tuoi PDF).</small></div>}
+          {appInfo.canUninstall && <div className="uninstallRow"><button type="button" className="btn danger small" onClick={this.uninstallApp}><Icon name="trash" size={15}/> Disinstalla {appInfo.displayName}</button><small>Rimuove esclusivamente i file eseguibili del programma (impostazioni locali, cartelle SharePoint/OneDrive, Calendario e PDF non vengono toccati).</small></div>}
         </div>
 
         <div className="secondaryCard">
@@ -1473,10 +1470,11 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <LegacyResiduesModal
             items={pendingResidues}
             onResolved={(report, msg) => {
-              this.setState({
+              this.setState(prev => ({
                 startupSafety: report,
-                ...(msg ? {notice: msg, error: ""} : {}),
-              });
+                notice: msg ? msg : prev.notice,
+                error: msg ? "" : prev.error,
+              }));
             }}
           />
         )}

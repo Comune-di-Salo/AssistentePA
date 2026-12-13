@@ -377,7 +377,7 @@ function registerIpc() {
       cancelId: 1,
       title: `Disinstalla ${APP_DISPLAY_NAME}`,
       message: `Vuoi disinstallare completamente ${APP_DISPLAY_NAME}?`,
-      detail: "L'applicazione verrà chiusa e saranno rimossi completamente il programma, le chiavi API salvate, le impostazioni locali e gli eventuali modelli AI/OCR scaricati. I tuoi documenti PDF non saranno toccati.",
+      detail: "L'applicazione verrà chiusa e saranno rimossi esclusivamente i file eseguibili del programma. Le impostazioni locali, le chiavi API, i modelli scaricati e tutte le cartelle di lavoro/SharePoint/OneDrive (inclusi i file del Calendario e i tuoi PDF) non saranno toccati.",
     });
     if (confirm.response !== 0) return { started: false, cancelled: true };
     stopBackend();
@@ -500,6 +500,7 @@ async function launch() {
       PDF_SUITE_AUTH_TOKEN: token,
       PDF_SUITE_APP_VERSION: APP_VERSION,
       ASSISTENTE_PA_APP_VERSION: APP_VERSION,
+      ASSISTENTE_PA_APP_DIR: app.isPackaged ? path.dirname(process.execPath) : path.resolve(__dirname, '..'),
       ...(fs.existsSync(gsBin) ? { PDF_SUITE_GS_BIN: gsBin } : {}),
       ...(fs.existsSync(gsIcc) ? { PDF_SUITE_GS_ICC: gsIcc } : {}),
     },

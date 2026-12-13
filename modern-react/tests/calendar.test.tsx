@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {CalendarTool} from "../src/CalendarTool";
 
 afterEach(() => {
@@ -797,7 +797,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     // Test "Apri nel modulo" per revisione singolo evento
     fireEvent.click(screen.getByRole("button", {name: "Apri nel modulo"}));
     await waitFor(() => expect(screen.getByDisplayValue("Concerto da invito ICS")).not.toBeNull());
-    fireEvent.click(screen.getByRole("button", {name: "Annulla"}));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Chiudi"}));
 
     // Riapri e committa l'evento selezionato verso /api/calendar/import/commit
     fireEvent.click(screen.getByRole("button", {name: /Importa file/i}));
@@ -1087,7 +1087,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     // Vista Elenco: mostra Inserito da, Modificato da e Autore non registrato
     fireEvent.click(screen.getByRole("tab", {name: /Elenco \(2\)/i}));
     await waitFor(() => expect(screen.getByText("Evento Mario")).not.toBeNull());
-    expect(screen.getByText(/Inserito da:/i)).not.toBeNull();
+    expect(screen.getAllByText(/Inserito da:/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Autore non registrato/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Mario Rossi/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Laura Bianchi/i).length).toBeGreaterThanOrEqual(1);
