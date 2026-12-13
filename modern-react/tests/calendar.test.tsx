@@ -385,7 +385,16 @@ describe("strumento Calendario condiviso SharePoint", () => {
       events: cleared ? [] : [sampleEv],
       spaces: SAMPLE_SPACES,
       meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
-      conflicts: [],
+      conflicts: [
+        {
+          date: "2020-05-10",
+          space: "Sala Provveditori",
+          severity: "conflict",
+          eventIds: ["evt_past_ignored", "evt_past_2"],
+          titles: ["Passato A", "Passato B"],
+          message: "2020-05-10 · Sala Provveditori: conflitto passato",
+        },
+      ],
       duplicateCount: 0,
       exportFiles: [],
       trash: trashSnaps,
@@ -449,6 +458,31 @@ describe("strumento Calendario condiviso SharePoint", () => {
       dataDir: "C:\\SharePoint\\Calendario\\_dati_calendario",
       events: [
         {
+          id: "evt_past_ignored",
+          title: "Evento passato escluso",
+          description: "",
+          startDate: "2020-05-10",
+          endDate: "2020-05-10",
+          startTime: "",
+          endTime: "",
+          openingTime: "",
+          space: "Sala Provveditori",
+          spaceColor: "#00e600",
+          backupSpace: "",
+          category: "evento",
+          domain: "spazi",
+          status: "da_confermare",
+          organizer: "",
+          ancRequested: true,
+          ancNotes: "",
+          ancNotified: false,
+          ancNotifiedAt: "",
+          missingFields: ["Note interne ufficio"],
+          serviceNote: "",
+          internalNotes: "",
+          updatedAt: "2020-05-01T10:00:00",
+        },
+        {
           id: "evt_draft",
           title: "Spettacolo bozza",
           description: "",
@@ -508,7 +542,16 @@ describe("strumento Calendario condiviso SharePoint", () => {
         {id: "fossa_piazza_vittorio_emanuele", name: "Fossa Piazza Vittorio Emanuele II", color: "#e2e8f0", textColor: "#1e293b", domain: "manifestazioni", checkConflicts: false},
       ],
       meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
-      conflicts: [],
+      conflicts: [
+        {
+          date: "2020-05-10",
+          space: "Sala Provveditori",
+          severity: "conflict",
+          eventIds: ["evt_past_ignored", "evt_past_2"],
+          titles: ["Passato A", "Passato B"],
+          message: "2020-05-10 · Sala Provveditori: conflitto passato",
+        },
+      ],
       duplicateCount: 0,
       exportFiles: [],
     });
@@ -526,6 +569,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     await waitFor(() => expect(screen.getByRole("button", {name: /1 evento da confermare/i})).not.toBeNull());
     expect(screen.getByRole("button", {name: /1 evento ANC da notificare/i})).not.toBeNull();
     expect(screen.getByRole("button", {name: /1 evento con dati mancanti/i})).not.toBeNull();
+    expect(screen.queryByText(/sovrapposizione sala rilevata/i)).toBeNull();
 
     // Segna ANC come notificato in 1 clic -> scompare l'avvertimento ANC
     fireEvent.click(screen.getByRole("button", {name: /1 evento ANC da notificare/i}));
@@ -730,7 +774,16 @@ describe("strumento Calendario condiviso SharePoint", () => {
       events: [] as any[],
       spaces: SAMPLE_SPACES,
       meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
-      conflicts: [],
+      conflicts: [
+        {
+          date: "2020-05-10",
+          space: "Sala Provveditori",
+          severity: "conflict",
+          eventIds: ["evt_past_ignored", "evt_past_2"],
+          titles: ["Passato A", "Passato B"],
+          message: "2020-05-10 · Sala Provveditori: conflitto passato",
+        },
+      ],
       duplicateCount: 0,
       exportFiles: [],
     };
@@ -954,7 +1007,16 @@ describe("strumento Calendario condiviso SharePoint", () => {
       events: evs,
       spaces: SAMPLE_SPACES,
       meta: {entityName: "Città di Salò", title: "CALENDARIO EVENTI", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
-      conflicts: [],
+      conflicts: [
+        {
+          date: "2020-05-10",
+          space: "Sala Provveditori",
+          severity: "conflict",
+          eventIds: ["evt_past_ignored", "evt_past_2"],
+          titles: ["Passato A", "Passato B"],
+          message: "2020-05-10 · Sala Provveditori: conflitto passato",
+        },
+      ],
       duplicateCount: 0,
       exportFiles: [],
       trash: [],

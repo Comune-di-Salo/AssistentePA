@@ -25,6 +25,7 @@ export type DashboardSectionMeta = {
   icon: string;
   accent: "indigo" | "teal" | "blue" | "emerald" | "amber" | "violet";
   locked?: boolean;
+  notificationsLive?: boolean;
   openLabel: string;
 };
 
@@ -36,6 +37,7 @@ export const DASHBOARD_SECTIONS: readonly DashboardSectionMeta[] = [
     subtitle: "Programmazione eventi comunali, sale e coordinamento ANC",
     icon: "calendar",
     accent: "indigo",
+    notificationsLive: true,
     openLabel: "Apri Calendario",
   },
   {
@@ -45,6 +47,7 @@ export const DASHBOARD_SECTIONS: readonly DashboardSectionMeta[] = [
     subtitle: "Obblighi D.Lgs. 33/2013, pubblicazioni e verifiche atti",
     icon: "scale",
     accent: "teal",
+    notificationsLive: false,
     openLabel: "Apri Trasparenza",
   },
   {
@@ -109,167 +112,7 @@ export const SIZE_OPTIONS: ReadonlyArray<{ id: DashboardBlockSize; label: string
   { id: "wide", label: "Ampio" },
 ];
 
-export const PLACEHOLDER_DASHBOARD_ALERTS: readonly DashboardAlert[] = [
-  {
-    id: "cal-alert-1",
-    area: "calendario",
-    icon: "warn",
-    title: "Lorem ipsum dolor sit amet",
-    priority: "critical",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
-    actionLabel: "Apri Calendario",
-    actionTarget: "calendar",
-    createdAt: "2026-12-13T09:00:00",
-    dismissible: true,
-  },
-  {
-    id: "cal-alert-2",
-    area: "calendario",
-    icon: "calendar",
-    title: "Consectetur adipiscing elit",
-    priority: "high",
-    description:
-      "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
-    actionLabel: "Verifica eventi",
-    actionTarget: "calendar",
-    createdAt: "2026-12-13T08:30:00",
-    dismissible: true,
-  },
-  {
-    id: "cal-alert-3",
-    area: "calendario",
-    icon: "info",
-    title: "Tempor incididunt ut labore",
-    priority: "info",
-    description:
-      "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
-    createdAt: "2026-12-12T17:15:00",
-    dismissible: true,
-  },
-  {
-    id: "trasp-alert-1",
-    area: "trasparenza",
-    icon: "shield",
-    title: "Ut enim ad minim veniam",
-    priority: "high",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio praesent libero sed cursus ante dapibus diam.",
-    actionLabel: "Apri Trasparenza",
-    actionTarget: "role:trasparenza",
-    createdAt: "2026-12-13T09:10:00",
-    dismissible: true,
-  },
-  {
-    id: "trasp-alert-2",
-    area: "trasparenza",
-    icon: "file",
-    title: "Quis nostrud exercitation",
-    priority: "medium",
-    description:
-      "Sed nisi nulla quis sem at nibh elementum imperdiet. Duis sagittis ipsum praesent mauris fusce nec tellus sed augue.",
-    actionLabel: "Controlla atti",
-    actionTarget: "role:trasparenza",
-    createdAt: "2026-12-12T16:00:00",
-    dismissible: true,
-  },
-  {
-    id: "aff-alert-1",
-    area: "affidamenti5k",
-    icon: "clock",
-    title: "Duis aute irure dolor",
-    priority: "medium",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur sodales ligula in libero sed dignissim lacinia nunc.",
-    actionLabel: "Apri area",
-    actionTarget: "role:affidamenti5k",
-    createdAt: "2026-12-13T08:00:00",
-    dismissible: true,
-  },
-  {
-    id: "aff-alert-2",
-    area: "affidamenti5k",
-    icon: "file",
-    title: "Excepteur sint occaecat",
-    priority: "low",
-    description:
-      "Mauris massa vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra.",
-    createdAt: "2026-12-11T14:20:00",
-    dismissible: true,
-  },
-  {
-    id: "spazi-alert-1",
-    area: "spazi",
-    icon: "building",
-    title: "Sunt in culpa qui officia",
-    priority: "high",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam nec ante sed lacinia urna non tincidunt mattis tortor.",
-    actionLabel: "Apri area",
-    actionTarget: "role:spazi",
-    createdAt: "2026-12-13T07:45:00",
-    dismissible: true,
-  },
-  {
-    id: "spazi-alert-2",
-    area: "spazi",
-    icon: "info",
-    title: "Deserunt mollit anim id est",
-    priority: "info",
-    description:
-      "Suspendisse potenti. Nunc feugiat mi a tellus consequat imperdiet vestibulum sapien proin quam etiam ultrices.",
-    createdAt: "2026-12-12T11:30:00",
-    dismissible: true,
-  },
-  {
-    id: "pal-alert-1",
-    area: "palestre",
-    icon: "activity",
-    title: "Sed ut perspiciatis unde",
-    priority: "medium",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Quisque volutpat condimentum velit class aptent taciti sociosqu.",
-    actionLabel: "Apri area",
-    actionTarget: "role:palestre",
-    createdAt: "2026-12-13T08:15:00",
-    dismissible: true,
-  },
-  {
-    id: "pal-alert-2",
-    area: "palestre",
-    icon: "clock",
-    title: "Nemo enim ipsam voluptatem",
-    priority: "low",
-    description:
-      "Ut fringilla morbi in sem quis dui placerat ornare. Pellentesque odio nisi euismod in pharetra a ultricies in diam.",
-    createdAt: "2026-12-10T15:40:00",
-    dismissible: true,
-  },
-  {
-    id: "man-alert-1",
-    area: "manifestazioni",
-    icon: "warn",
-    title: "Neque porro quisquam est",
-    priority: "critical",
-    description:
-      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Praesent dapibus neque id cursus faucibus tortor neque egestas augue.",
-    actionLabel: "Apri area",
-    actionTarget: "role:manifestazioni",
-    createdAt: "2026-12-13T09:20:00",
-    dismissible: true,
-  },
-  {
-    id: "man-alert-2",
-    area: "manifestazioni",
-    icon: "calendar",
-    title: "Ut enim ad minima veniam",
-    priority: "medium",
-    description:
-      "Aliquam erat volutpat. Nam dui mi tincidunt quis accumsan porttitor facilisis luctus metus phasellus ultrices nulla.",
-    createdAt: "2026-12-12T10:10:00",
-    dismissible: true,
-  },
-];
+export const PLACEHOLDER_DASHBOARD_ALERTS: readonly DashboardAlert[] = [];
 
 const VALID_SECTION_SET = new Set<string>(DASHBOARD_SECTION_IDS);
 const VALID_SIZE_SET = new Set<string>(["compact", "normal", "wide"]);
