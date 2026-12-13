@@ -40,6 +40,110 @@ describe("esperienza utente semplificata", () => {
           json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true}),
         };
       }
+      if (url === "/api/calendar/state") {
+        return {
+          ok: true,
+          json: async () => ({
+            configured: true,
+            exists: true,
+            writable: true,
+            events: [
+              {
+                id: "evt_past_ignored",
+                title: "Evento passato ignorato",
+                description: "",
+                startDate: "2020-01-10",
+                endDate: "2020-01-10",
+                startTime: "",
+                endTime: "",
+                openingTime: "",
+                space: "Sala Provveditori",
+                spaceColor: "#00e600",
+                backupSpace: "",
+                category: "evento",
+                domain: "spazi",
+                status: "da_confermare",
+                organizer: "",
+                ancRequested: true,
+                ancNotified: false,
+                missingFields: ["Note interne ufficio"],
+                serviceNote: "",
+                internalNotes: "",
+                updatedAt: "2020-01-01T10:00:00",
+              },
+              {
+                id: "evt_fut_draft",
+                title: "Spettacolo futuro",
+                description: "",
+                startDate: "2099-06-10",
+                endDate: "2099-06-10",
+                startTime: "",
+                endTime: "",
+                openingTime: "",
+                space: "Biblioteca Auditorium",
+                spaceColor: "#e2e8f0",
+                backupSpace: "",
+                category: "evento",
+                domain: "manifestazioni",
+                status: "da_confermare",
+                organizer: "",
+                ancRequested: false,
+                ancNotified: false,
+                missingFields: ["Note interne ufficio"],
+                serviceNote: "",
+                internalNotes: "",
+                updatedAt: "2026-12-13T10:00:00",
+              },
+              {
+                id: "evt_fut_anc",
+                title: "Concerto ANC futuro",
+                description: "",
+                startDate: "2099-06-15",
+                endDate: "2099-06-15",
+                startTime: "21:00",
+                endTime: "23:00",
+                openingTime: "",
+                space: "Piazza Vittoria",
+                spaceColor: "#e2e8f0",
+                backupSpace: "",
+                category: "evento",
+                nature: "comunale",
+                visibility: "pubblico",
+                domain: "manifestazioni",
+                status: "confermato",
+                organizer: "Comune",
+                ancRequested: true,
+                ancNotified: false,
+                missingFields: [],
+                serviceNote: "",
+                internalNotes: "",
+                updatedAt: "2026-12-13T10:00:00",
+              },
+            ],
+            conflicts: [
+              {
+                date: "2020-01-10",
+                space: "Sala Provveditori",
+                severity: "conflict",
+                eventIds: ["evt_past_ignored", "evt_past_2"],
+                titles: ["Passato 1", "Passato 2"],
+                message: "2020-01-10 · Sala Provveditori: conflitto passato",
+              },
+              {
+                date: "2099-06-20",
+                space: "Biblioteca Auditorium",
+                severity: "conflict",
+                eventIds: ["evt_fut_1", "evt_fut_2"],
+                titles: ["Evento A", "Evento B"],
+                message: "2099-06-20 · Biblioteca Auditorium: sovrapposizione",
+              },
+            ],
+            spaces: [],
+            meta: {},
+            exportFiles: [],
+          }),
+        };
+      }
       if (url === "/api/config/dashboard") {
         if (init?.method === "POST") {
           const parsed = JSON.parse(String(init.body || "{}"));
@@ -73,7 +177,7 @@ describe("esperienza utente semplificata", () => {
     expect(screen.getByTitle("Oscura dati")).not.toBeNull();
     expect(screen.getByTitle("Calendario")).not.toBeNull();
 
-    // Verifica le 6 macro-sezioni e gli alert segnaposto Lorem ipsum
+    // Verifica le 6 macro-sezioni: Calendario con avvisi reali futuri (no Lorem ipsum), altre 5 in sviluppo/bloccate
     const sections = view.container.querySelectorAll(".dashSection");
     expect(sections).toHaveLength(6);
     expect(screen.getByRole("heading", {level: 2, name: "Calendario ed Eventi"})).not.toBeNull();
@@ -82,8 +186,14 @@ describe("esperienza utente semplificata", () => {
     expect(screen.getByRole("heading", {level: 2, name: "Gestione spazi"})).not.toBeNull();
     expect(screen.getByRole("heading", {level: 2, name: "Gestione palestre"})).not.toBeNull();
     expect(screen.getByRole("heading", {level: 2, name: "Manifestazioni"})).not.toBeNull();
-    expect(view.container.querySelectorAll(".dashAlertCard").length).toBeGreaterThanOrEqual(12);
-    expect(screen.getAllByText(/Lorem ipsum/i).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/Lorem ipsum/i)).toHaveLength(0);
+
+    await waitFor(() => expect(screen.getByText("1 sovrapposizione sala rilevata")).not.toBeNull());
+    expect(screen.getByText("1 evento da confermare")).not.toBeNull();
+    expect(screen.getByText("1 evento ANC da notificare")).not.toBeNull();
+    expect(screen.getByText("1 evento con dati mancanti")).not.toBeNull();
+    expect(screen.queryByText(/Evento passato ignorato/i)).toBeNull();
+    expect(screen.getAllByText(/In sviluppo — Sezione bloccata/i)).toHaveLength(5);
 
     // Personalizzazione vista: ridimensionamento, riordino e visibilità con persistenza locale + API
     fireEvent.click(screen.getByRole("button", {name: /Personalizza vista/i}));
@@ -121,6 +231,7 @@ describe("esperienza utente semplificata", () => {
         };
       }
       if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/calendar/state") return {ok: true, json: async () => ({configured: false, exists: false, events: [], conflicts: []})};
       if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
       calls.push(url);
       if (url === "/api/edit-pdf/upload") {
@@ -186,6 +297,7 @@ describe("esperienza utente semplificata", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
       if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/calendar/state") return {ok: true, json: async () => ({configured: false, exists: false, events: [], conflicts: []})};
       if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
       if (url === "/api/config/ai") {
         return {ok: true, json: async () => ({hasApiKey: false, apiKeySource: "none", apiKeyMasked: "", geminiModels: [], operatorProfile: profile})};

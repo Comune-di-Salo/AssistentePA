@@ -1,4 +1,9 @@
 import * as React from "react";
+import {
+  computeEventMissingFields,
+  computeUpcomingCalendarAlerts,
+  getTodayIso,
+} from "./calendarAlerts";
 import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import {OperatorProfileModal} from "./OperatorProfileModal";
 import type {
@@ -181,35 +186,6 @@ function parseOrganizerChoice(org: string): {mode: OrganizerChoice; other: strin
   if (clean.toLowerCase() === "comune") return {mode: "Comune", other: ""};
   if (clean.toLowerCase() === "fondazione") return {mode: "Fondazione", other: ""};
   return {mode: "Altro", other: clean};
-}
-
-function computeEventMissingFields(ev: Pick<CalendarEvent, "title" | "startDate" | "endDate" | "startTime" | "endTime" | "extended" | "schedule" | "space" | "category" | "nature" | "visibility" | "organizer" | "status" | "internalNotes">): string[] {
-  if (ev.status === "annullato") return [];
-  const missing: string[] = [];
-  if (!ev.title?.trim()) missing.push("Titolo evento");
-  if (!ev.startDate?.trim()) missing.push("Data inizio");
-  if (!ev.endDate?.trim()) missing.push("Data fine");
-  if (!ev.space?.trim()) missing.push("Spazio / Sala");
-
-  if (ev.status === "da_confermare") {
-    if (!ev.internalNotes?.trim()) missing.push("Note interne ufficio");
-    return missing;
-  }
-
-  const isHoliday = ev.category === "festivita";
-  if (ev.extended) {
-    const s = ev.schedule;
-    const hasSlot = Boolean(s?.weekday?.start || s?.saturday?.start || s?.holiday?.start);
-    if (!hasSlot) missing.push("Orari evento prolungato");
-  } else if (!isHoliday) {
-    if (!ev.startTime?.trim()) missing.push("Ora inizio");
-    if (!ev.endTime?.trim()) missing.push("Ora fine");
-  }
-  if (!ev.category) missing.push("Tipologia");
-  if (!ev.nature) missing.push("Inquadramento amministrativo");
-  if (!ev.visibility) missing.push("Visibilità");
-  if (!ev.organizer?.trim()) missing.push("Organizzatore");
-  return missing;
 }
 
 function emptySchedule(): CalendarExtendedSchedule {
@@ -1796,23 +1772,16 @@ export function CalendarTool({
     });
   };
 
-  const draftEvents = React.useMemo(() => {
-    return (calState?.events || []).filter(ev => ev.status === "da_confermare");
-  }, [calState?.events]);
-
-  const pendingAncEvents = React.useMemo(() => {
-    return (calState?.events || []).filter(ev => ev.status !== "annullato" && ev.ancRequested && !ev.ancNotified);
-  }, [calState?.events]);
-
-  const incompleteEvents = React.useMemo(() => {
-    return (calState?.events || [])
-      .filter(ev => ev.status !== "annullato")
-      .map(ev => ({
-        event: ev,
-        missing: Array.isArray(ev.missingFields) ? ev.missingFields : computeEventMissingFields(ev),
-      }))
-      .filter(item => item.missing.length > 0);
-  }, [calState?.events]);
+  const currentTodayIso = React.useMemo(() => getTodayIso(), []);
+  const upcomingAlerts = React.useMemo(
+    () => computeUpcomingCalendarAlerts(calState, currentTodayIso),
+    [calState, currentTodayIso]
+  );
+  const draftEvents = upcomingAlerts.draftEvents;
+  const pendingAncEvents = upcomingAlerts.pendingAncEvents;
+  const incompleteEvents = upcomingAlerts.incompleteEvents;
+  const upcomingConflicts = upcomingAlerts.conflicts;
+  const upcomingDuplicateCount = upcomingAlerts.duplicateCount;
 
   const authorOptions = React.useMemo(() => {
     const names = new Set<string>();
@@ -1862,9 +1831,9 @@ export function CalendarTool({
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
-    (calState?.conflicts || []).forEach(c => c.eventIds.forEach(id => s.add(id)));
+    upcomingConflicts.forEach(c => c.eventIds.forEach(id => s.add(id)));
     return s;
-  }, [calState?.conflicts]);
+  }, [upcomingConflicts]);
 
   const monthCells = React.useMemo(() => buildMonthGrid(cursorYear, cursorMonth), [cursorYear, cursorMonth]);
   const monthDaysCount = React.useMemo(() => new Date(cursorYear, cursorMonth + 1, 0).getDate(), [cursorYear, cursorMonth]);
@@ -2544,34 +2513,34 @@ export function CalendarTool({
             </section>
           )}
 
-          {(calState.conflicts.length > 0 || (calState.duplicateCount || 0) > 0) && (
+          {(upcomingConflicts.length > 0 || upcomingDuplicateCount > 0) && (
             <section className="calConflictBar" role="status">
               <div className="calConflictHead">
                 <strong>
-                  ⚠ {calState.conflicts.length} {calState.conflicts.length === 1 ? "sovrapposizione sala rilevata" : "sovrapposizioni sale rilevate"}
-                  {(calState.duplicateCount || 0) > 0 ? ` · ${calState.duplicateCount} ${calState.duplicateCount === 1 ? "doppione" : "doppioni"}` : ""}
+                  ⚠ {upcomingConflicts.length} {upcomingConflicts.length === 1 ? "sovrapposizione sala rilevata" : "sovrapposizioni sale rilevate"}
+                  {upcomingDuplicateCount > 0 ? ` · ${upcomingDuplicateCount} ${upcomingDuplicateCount === 1 ? "doppione" : "doppioni"}` : ""}
                 </strong>
                 <div className="calConflictHeadActions">
-                  {writable && (calState.duplicateCount || 0) > 0 && (
+                  {writable && upcomingDuplicateCount > 0 && (
                     <button
                       type="button"
                       className="btn primary small"
                       disabled={busy}
                       onClick={handleCleanupDuplicates}
                     >
-                      ✨ Pulisci doppioni ({calState.duplicateCount})
+                      ✨ Pulisci doppioni ({upcomingDuplicateCount})
                     </button>
                   )}
-                  {calState.conflicts.length > 0 && (
+                  {upcomingConflicts.length > 0 && (
                     <button type="button" className="btn plain small" onClick={() => setConflictsOpen(v => !v)}>
                       {conflictsOpen ? "Nascondi dettagli" : "Mostra dettagli"}
                     </button>
                   )}
                 </div>
               </div>
-              {conflictsOpen && calState.conflicts.length > 0 && (
+              {conflictsOpen && upcomingConflicts.length > 0 && (
                 <ul className="calConflictList">
-                  {calState.conflicts.map((c, idx) => (
+                  {upcomingConflicts.map((c, idx) => (
                     <li key={`${c.date}-${idx}`} className={c.severity}>
                       <span>{c.message}</span>
                       <div className="calConflictRowBtns">

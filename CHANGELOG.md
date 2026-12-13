@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.3-beta.1] - 2026-12-14
+### Notifiche reali del Calendario in Dashboard Home (solo eventi futuri) e rimozione segnaposto
+- **Notifiche live dal Calendario in Home (`DashboardHome.tsx`, `calendarAlerts.ts`)**: sostituiti tutti i segnaposto con gli avvisi reali provenienti da `/api/calendar/state` per **eventi da confermare**, **eventi ANC da notificare**, **sovrapposizioni sale rilevate** ed **eventi con dati mancanti**, con collegamento diretto al Calendario.
+- **Filtro rigoroso sugli eventi futuri (`>= oggi`)**: sia in Dashboard Home sia nello strumento **Calendario** (`CalendarTool.tsx`), tutti i 4 tipi di avviso e i relativi contatori riguardano esclusivamente gli eventi odierni e futuri, escludendo gli eventi già conclusi.
+- **Altre aree in Home senza segnaposto (`dashboardConfig.ts`)**: rimossi i testi segnaposto da *Trasparenza*, *Affidamenti < 5k*, *Gestione spazi*, *Gestione palestre* e *Manifestazioni*, segnalando chiaramente che le relative funzioni/notifiche in Home sono **in sviluppo e bloccate**.
+
+---
+
 ## [0.15.2-beta.1] - 2026-12-14
 ### Fix aggiornamento automatico in-app Windows (anti-blocco `code 5` e chiusura rapida)
 - **Eliminato il blocco `DeleteFile failed; code 5 (Access is denied)` durante gli aggiornamenti (`installer.iss`)**: aggiunta la preparazione `PrepareMainExeForReplace` che sposta preventivamente l'eseguibile in `.old` (con pulizia automatica in `[InstallDelete]`/`[UninstallDelete]`), evitando il popup Interrompi/Riprova/Ignora quando servizi di sistema Windows (es. `PcaSvc`) trattengono brevemente l'handle sul file.

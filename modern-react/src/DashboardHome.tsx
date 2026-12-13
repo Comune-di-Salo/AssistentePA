@@ -1,8 +1,8 @@
 import "./dashboard.css";
 import * as React from "react";
+import { buildCalendarDashboardAlerts } from "./calendarAlerts";
 import {
   DASHBOARD_SECTION_MAP,
-  PLACEHOLDER_DASHBOARD_ALERTS,
   PRIORITY_META,
   SIZE_OPTIONS,
   createDefaultDashboardPrefs,
@@ -15,6 +15,7 @@ import {
   writeLocalDashboardPrefs,
 } from "./dashboardConfig";
 import type {
+  CalendarStateResponse,
   DashboardAlert,
   DashboardBlockSize,
   DashboardPreferences,
@@ -80,8 +81,35 @@ export function DashboardHome({
   const [prefs, setPrefs] = React.useState<DashboardPreferences>(() => readLocalDashboardPrefs());
   const [customizing, setCustomizing] = React.useState(false);
   const [dismissedIds, setDismissedIds] = React.useState<string[]>([]);
+  const [calendarState, setCalendarState] = React.useState<CalendarStateResponse | null>(null);
+  const [calendarLoading, setCalendarLoading] = React.useState(true);
   const [draggedId, setDraggedId] = React.useState<DashboardSectionId | null>(null);
   const [dragOverId, setDragOverId] = React.useState<DashboardSectionId | null>(null);
+
+  const loadCalendarAlerts = React.useCallback(async () => {
+    try {
+      if (typeof fetch !== "function") return;
+      const res = await fetch("/api/calendar/state");
+      if (!res.ok) return;
+      const data = (await res.json()) as CalendarStateResponse;
+      if (data && typeof data === "object") {
+        setCalendarState(data);
+      }
+    } catch {
+      // Offline o endpoint non disponibile in test
+    } finally {
+      setCalendarLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadCalendarAlerts();
+    const onFocus = () => {
+      void loadCalendarAlerts();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [loadCalendarAlerts]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -166,17 +194,15 @@ export function DashboardHome({
       palestre: [],
       manifestazioni: [],
     };
-    for (const alert of PLACEHOLDER_DASHBOARD_ALERTS) {
-      if (dismissedSet.has(alert.id)) continue;
-      if (alert.area in map) {
-        map[alert.area as DashboardSectionId].push(alert);
+    const calendarAlerts = buildCalendarDashboardAlerts(calendarState);
+    for (const alert of calendarAlerts) {
+      if (!dismissedSet.has(alert.id)) {
+        map.calendario.push(alert);
       }
     }
-    for (const id of Object.keys(map) as DashboardSectionId[]) {
-      map[id].sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
-    }
+    map.calendario.sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
     return map;
-  }, [dismissedIds]);
+  }, [calendarState, dismissedIds]);
 
   const summary = React.useMemo(() => {
     let totalAlerts = 0;
@@ -416,12 +442,14 @@ export function DashboardHome({
                     <div className="dashSectionTitleWrap">
                       <div className="dashSectionTitleRow">
                         <h2 id={`dash-sec-title-${secId}`}>{sec.title}</h2>
-                        {sec.locked && (
+                        {!sec.notificationsLive && (
                           <span className="dashSectionBadge">
-                            <DashIcon name="lock" size={11} /> In sviluppo
+                            <DashIcon name="lock" size={11} /> In sviluppo · Bloccata
                           </span>
                         )}
-                        <span className="dashCountBadge">{sectionAlerts.length}</span>
+                        {sec.notificationsLive && (
+                          <span className="dashCountBadge">{sectionAlerts.length}</span>
+                        )}
                       </div>
                       <p className="dashSectionSubtitle">{sec.subtitle}</p>
                     </div>
@@ -450,9 +478,31 @@ export function DashboardHome({
                   </div>
                 </div>
 
-                {sectionAlerts.length === 0 ? (
+                {!sec.notificationsLive ? (
+                  <div className="dashSectionLocked" role="note">
+                    <DashIcon name="lock" size={16} />
+                    <div>
+                      <strong>In sviluppo — Sezione bloccata</strong>
+                      <p>
+                        {sec.locked
+                          ? "Questa funzione è attualmente in sviluppo e bloccata."
+                          : "Le notifiche automatiche in Home per questa funzione sono in sviluppo e bloccate."}
+                      </p>
+                    </div>
+                  </div>
+                ) : calendarLoading && !calendarState ? (
                   <div className="dashSectionEmpty">
-                    <span>Nessun avviso attivo in questa sezione.</span>
+                    <span>Caricamento avvisi dal calendario…</span>
+                  </div>
+                ) : !calendarState?.configured || !calendarState?.exists ? (
+                  <div className="dashSectionEmpty">
+                    <span>
+                      Calendario SharePoint non ancora configurato: apri il Calendario per collegare la cartella condivisa e attivare le notifiche.
+                    </span>
+                  </div>
+                ) : sectionAlerts.length === 0 ? (
+                  <div className="dashSectionEmpty">
+                    <span>Nessun avviso attivo per gli eventi futuri del calendario.</span>
                   </div>
                 ) : (
                   <div className="dashAlertList">
