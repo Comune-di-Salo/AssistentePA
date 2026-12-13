@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.2-beta.1] - 2026-12-14
+### Fix aggiornamento automatico in-app Windows (anti-blocco `code 5` e chiusura rapida)
+- **Eliminato il blocco `DeleteFile failed; code 5 (Access is denied)` durante gli aggiornamenti (`installer.iss`)**: aggiunta la preparazione `PrepareMainExeForReplace` che sposta preventivamente l'eseguibile in `.old` (con pulizia automatica in `[InstallDelete]`/`[UninstallDelete]`), evitando il popup Interrompi/Riprova/Ignora quando servizi di sistema Windows (es. `PcaSvc`) trattengono brevemente l'handle sul file.
+- **Chiusura processi molto più rapida**: sostituita la query WMI `Get-CimInstance` (~35s) con `Get-Process` in `KillProcessesInDir` mantenendo `taskkill /F /PID` senza `/T`.
+- **Rilascio immediato delle finestre Electron (`desktop/main.cjs`)**: distruzione immediata delle finestre BrowserWindow ed uscita rapida prima di avviare l'installer silenzioso.
+
+---
+
 ## [0.15.1-beta.1] - 2026-12-13
 ### Ristrutturazione Edit PDF, export OCR TXT/Markdown, feedback percorso salvataggio e cartelle secondarie Calendario
 - **Nuova UI e flussi dedicati in Edit PDF**: schermata iniziale con 3 scelte nette (*Carica PDF da editare* solo `.pdf` con 3 tab *1. Unisci*, *2. Dividi*, *3. Scrivi*, miniature compatte ed editor a schermo intero come in *Oscura dati*; *Carica PagoPA da dividere* dedicato; *Genera PDF editabile* AcroForm da `.pdf`/`.docx` con percorso di salvataggio).

@@ -75,8 +75,9 @@ Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Ripulisce i vecchi bundle frontend e moduli Python prima di copiare la nuova versione,
+; Ripulisce i vecchi bundle frontend, moduli Python e residui .old prima di copiare la nuova versione,
 ; evitando residui JS/CSS o file obsoleti durante gli aggiornamenti in-place.
+Type: files; Name: "{app}\*.old"
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\web"
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engine"
 
@@ -85,6 +86,7 @@ Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend\_internal\engi
 ; (i file installati sono già rimossi tramite il log standard di Inno Setup; qui si ripuliscono
 ; solo le sottocartelle binarie note e {app} viene eliminata solo se vuota).
 ; NON tocca MAI %APPDATA% (config.json, prompt .md personalizzati, modelli) né cartelle utente/SharePoint/OneDrive.
+Type: files; Name: "{app}\*.old"
 Type: filesandordirs; Name: "{app}\resources\bin\pdfsuite-backend"
 Type: filesandordirs; Name: "{app}\resources\ghostscript"
 Type: dirifempty; Name: "{app}\resources\bin"
@@ -189,28 +191,56 @@ var
   ResultCode: Integer;
 begin
   if (TargetDir = '') or (not DirExists(TargetDir)) then Exit;
-  { Inno Setup è 32-bit: Get-CimInstance Win32_Process legge ExecutablePath
-    anche dei processi Electron/Python a 64-bit, chiudendo SOLO i processi
-    appartenenti alla cartella indicata (senza toccare l'altro canale Stabile/Beta
-    e senza usare /T, che durante un aggiornamento in-app ucciderebbe l'albero
-    dello stesso installer lanciato come figlio dell'app Electron). }
+  // Query diretta con Get-Process (evita il ritardo WMI) per
+  // chiudere SOLO i processi appartenenti alla cartella indicata, senza toccare
+  // l'altro canale Stabile/Beta e senza usare /T su taskkill (evita di terminare
+  // l'albero dello stesso installer lanciato dall'app Electron).
   SafeDir := AddBackslash(TargetDir);
   StringChangeEx(SafeDir, '''', '''''', True);
   PsParams :=
     '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' +
+    '$ErrorActionPreference = ''SilentlyContinue''; ' +
     '$dir = ''' + SafeDir + '''; ' +
-    'for ($i = 0; $i -lt 10; $i++) { ' +
-    '  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ' +
-    '    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
+    'for ($i = 0; $i -lt 8; $i++) { ' +
+    '  $procs = @(Get-Process | Where-Object { ' +
+    '    $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) ' +
     '  }); ' +
     '  if ($procs.Count -eq 0) { break }; ' +
     '  foreach ($p in $procs) { ' +
-    '    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; ' +
-    '    & taskkill /F /PID $p.ProcessId 2>$null | Out-Null ' +
+    '    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; ' +
+    '    & taskkill /F /PID $p.Id 2>$null | Out-Null ' +
     '  }; ' +
-    '  Start-Sleep -Milliseconds 600 ' +
+    '  Start-Sleep -Milliseconds 350 ' +
     '}"';
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure PrepareMainExeForReplace(TargetDir, ExeName: String);
+var
+  ExePath: String;
+  OldPath: String;
+  Attempt: Integer;
+begin
+  if (TargetDir = '') or (ExeName = '') then Exit;
+  ExePath := AddBackslash(TargetDir) + ExeName;
+  if not FileExists(ExePath) then Exit;
+  if not IsPathInsideAllowedDir(ExePath, TargetDir) then Exit;
+  OldPath := ExePath + '.old';
+  if FileExists(OldPath) then
+    DeleteFile(OldPath);
+  // Su Windows servizi come PcaSvc possono trattenere brevemente un handle in sola lettura
+  // sull'eseguibile appena chiuso: RenameFile sposta il file senza bloccare la copia del nuovo .exe.
+  for Attempt := 1 to 20 do
+  begin
+    if RenameFile(ExePath, OldPath) then
+    begin
+      DeleteFile(OldPath);
+      Exit;
+    end;
+    if (Attempt = 5) or (Attempt = 10) then
+      KillProcessesInDir(TargetDir);
+    Sleep(400);
+  end;
 end;
 
 procedure RemoveLegacyPdfSuite();
@@ -265,6 +295,7 @@ begin
   Result := '';
   RemoveLegacyPdfSuite();
   KillProcessesInDir(ExpandConstant('{app}'));
+  PrepareMainExeForReplace(ExpandConstant('{app}'), ExpandConstant('{#MyAppExeName}'));
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
