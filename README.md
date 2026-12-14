@@ -1,16 +1,16 @@
 # Assistente PA
 
-Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), oscuramento definitivo con suggerimenti automatici **Rizzo PII** (+ OCR), conversione **PDF/A-2b**, divisione di moduli amministrativi/avvisi pagoPA e **QR Code Generator**.
+Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (import/export multi-formato, report sale, modale *Scarica calendario* e backup automatico), assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.14.2`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.14.2.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.6`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.6.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.14.2-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.14.2-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.14.2`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.6-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.6-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.6`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,16 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.6 (Stabile) e v0.15.6-beta.1 (Beta) — Modale Scarica calendario (scroll e accordion), Calendario condiviso SharePoint, Dashboard Home, Edit PDF, OCR ibrido e disinstallazione sicura
+
+La versione **Stabile (`main`, `v0.15.6`)** è ora completamente allineata alla **Beta (`dev`, `v0.15.6-beta.1`)**:
+
+- **Modale *Scarica calendario* migliorata (v0.15.6)**: layout flex a 3 zone con header e footer sempre fissi, corpo centrale con scorrimento verticale fluido (senza troncamenti `overflow: hidden`), gruppi **accordion cliccabili** con chevron (`▼` / `▶`) e apertura di default della sezione principale *Calendario generale (finestra 6 mesi)*, checkbox per singolo file o per intero gruppo e salvataggio diretto in cartella locale (Electron) o archivio ZIP senza apertura automatica dei file.
+- **Calendario condiviso SharePoint**: header riordinato con impostazioni e sincronizzazione raccolte in **Impostazioni**, vista *Elenco* prefiltrata da oggi senza auto-scroll, filtri rapidi per gruppo sale (*Centro Sociale*, *Biblioteca*, *Sala Provveditori*), cartelle secondarie dedicate, controllo di sicurezza percorsi all'avvio e **backup automatico** all'avvio/chiusura con retention a 30 giorni.
+- **Dashboard Home con notifiche live reali**: avvisi reali dal Calendario in Home (eventi da confermare, note ANC, sovrapposizioni sale e dati mancanti) filtrati sui soli eventi odierni e futuri, senza testi segnaposto nelle aree ancora in sviluppo.
+- **Edit PDF, OCR ibrido e feedback salvataggio unificato**: interfaccia **Edit PDF** ristrutturata (*Unisci*, *Dividi*, *Scrivi* con editor a schermo intero, moduli **AcroForm** e split **pagoPA**), strumento **OCR ibrido** con esportazione PDF ricercabile, DOCX, TXT e Markdown, e banner/notifiche unificati sul percorso di salvataggio in tutti gli strumenti.
+- **Auto-updater Windows e disinstallazione sicura solo binari**: aggiornamento silenzioso rapido senza blocco `DeleteFile failed; code 5` e disinstallazione limitata alle sole sottocartelle binarie note di `{app}`, preservando sempre `%APPDATA%` (chiavi API, prompt `.md` personalizzati e modelli scaricati).
 
 ## Novità v0.14.2 (Stabile) e v0.14.2-beta.1 (Beta) — Disinstallazione completa (chiavi API, impostazioni e modelli AI/OCR)
 

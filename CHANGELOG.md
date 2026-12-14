@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.6-beta.1] - 2026-12-14
+### Modale Scarica calendario: scorrimento verticale fluido e gruppi accordion espandibili
+- **Layout flex a 3 zone nella modale Scarica calendario (`CalendarDownloadModal.tsx`, `workspace.css`)**: header fisso in alto (titolo, descrizione e barra `Seleziona tutto` / `Aggiorna elenco`), corpo centrale scrollabile (`min-height: 0; overflow-y: auto`) e footer fisso in basso con `Chiudi` e `Scarica selezionati (N)` sempre visibili. Rimosso il clipping `overflow: hidden` dai contenitori interni.
+- **Gruppi accordion espandibili e righe leggibili (`CalendarDownloadModal.tsx`, `workspace.css`, `calendar.test.tsx`)**: ogni sezione è un accordion cliccabile con icona chevron (`▼` / `▶`) e apertura di default su `Calendario generale (finestra 6 mesi)`; aggiunta checkbox di selezione per intero gruppo (con stato parziale) oltre ai singoli file, con nome file completo, formato, dimensione e data modifica sempre leggibili.
+- **Documentazione e governance aggiornate (`README.md`, `PROJECT_MAP.md`, `.antigravityrules`, `docs/skills/release_protocol.md`)**: `README.md` allineato alla v0.15.6 con riepilogo delle nuove funzionalità e protocollo rilasci consolidato.
+
+---
+
 ## [0.15.5-beta.1] - 2026-12-14
 ### Riordino header Calendario, modale Scarica calendario e backup automatico avvio/chiusura
 - **Header Calendario riordinato e comandi spostati in Impostazioni (`CalendarTool.tsx`, `workspace.css`)**: barra superiore più pulita e focalizzata sulle azioni operative quotidiane, con funzioni amministrative/manutenzione raccolte nella sezione Impostazioni e pulsante dedicato per l'aggiornamento manuale da SharePoint (`/api/calendar/refresh`).
