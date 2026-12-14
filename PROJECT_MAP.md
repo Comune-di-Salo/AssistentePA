@@ -59,5 +59,5 @@
 - `scripts/health_check.py`, `tests/test_core_infrastructure.py`, `tests/test_ocr_tools.py`, `tests/test_startup_safety.py` — smoke test (<2s) e test unitari `core/`, OCR e sicurezza avvio
 
 ### i) Governance rilasci e Skill di dominio (`docs/skills/`)
-- `docs/skills/release_protocol.md` — standard obbligatorio rilasci, `min_required_version`, migrazioni idempotenti, `_archivio_obsoleti/` e flusso Git
+- `docs/skills/release_protocol.md` — standard obbligatorio rilasci, mappa versioni, `README.md`, anti-skip CI, menu 3 opzioni, `min_required_version`, migrazioni e `_archivio_obsoleti/`
 - `docs/skills/calendar_sync.md`, `docs/skills/pdf_engine.md`, `docs/skills/ai_orchestrator.md` — skill operative di dominio
