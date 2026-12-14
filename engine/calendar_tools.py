@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import unicodedata
 import uuid
 import zipfile
@@ -1962,6 +1963,8 @@ def get_calendar_state() -> dict[str, Any]:
             "conflicts": [],
             "duplicateCount": 0,
             "exportFiles": [],
+            "trash": [],
+            "lastBackupAt": "",
             "syncStatus": {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""},
             "operatorProfile": config_store.get_operator_profile(),
             "versionBlocked": bool(safety["versionPolicy"]["blocked"]),
@@ -2020,6 +2023,7 @@ def get_calendar_state() -> dict[str, Any]:
     export_files = _describe_export_files(root, cfg["filePrefix"]) if db_ready else []
     year_exports = _describe_year_exports(root, cfg["filePrefix"]) if db_ready else []
     win_start, win_end = rolling_export_window()
+    last_backup_at = str(trash[0].get("createdAt") or "") if trash else ""
     return {
         "configured": True,
         "exists": exists,
@@ -2035,6 +2039,7 @@ def get_calendar_state() -> dict[str, Any]:
         "yearExports": year_exports,
         "rollingWindow": {"start": win_start.isoformat(), "end": win_end.isoformat()},
         "trash": trash,
+        "lastBackupAt": last_backup_at,
         "syncStatus": sync_status,
         "operatorProfile": config_store.get_operator_profile(),
         "versionBlocked": version_blocked,
@@ -3797,8 +3802,27 @@ def sync_if_needed(
     }
 
 
+_SHUTDOWN_BACKUP_LOCK = threading.Lock()
+_SHUTDOWN_BACKUP_DONE = False
+
+DOWNLOADABLE_EXPORT_EXTS = {".xlsx", ".docx", ".pdf"}
+_EXPORT_MIME_BY_EXT = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+}
+
+
+def reset_shutdown_backup_guard() -> None:
+    """Ripristina la guardia di chiusura (usato nei test unitari)."""
+    global _SHUTDOWN_BACKUP_DONE
+    with _SHUTDOWN_BACKUP_LOCK:
+        _SHUTDOWN_BACKUP_DONE = False
+
+
 def sync_calendar_on_startup() -> dict[str, Any]:
-    """Sincronizza all'avvio del backend locale se configurato (cambio data o modifiche SharePoint)."""
+    """Sincronizza all'avvio del backend locale se configurato (cambio data o modifiche SharePoint)
+    ed esegue il backup automatico iniziale con retention a 30 giorni."""
     try:
         cfg = get_calendar_config()
         safety = startup_safety.run_startup_safety_checks(cfg, run_migration=True)
@@ -3814,9 +3838,321 @@ def sync_calendar_on_startup() -> dict[str, Any]:
         if not root.is_dir() or not check_folder_writable(root):
             return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
         ensure_data_structure(root, cfg)
-        return sync_if_needed(root, cfg)
+        startup_backup = None
+        try:
+            startup_backup = create_calendar_backup(root, cfg, origin="startup", skip_if_empty=True, purge_expired=True)
+        except Exception:
+            startup_backup = None
+        res = sync_if_needed(root, cfg)
+        res["startupBackup"] = startup_backup
+        return res
     except Exception:
         return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+
+
+def backup_calendar_on_shutdown(*, force: bool = False) -> dict[str, Any]:
+    """Esegue un backup automatico pulito e rapido alla chiusura dell'applicazione."""
+    global _SHUTDOWN_BACKUP_DONE
+    with _SHUTDOWN_BACKUP_LOCK:
+        if _SHUTDOWN_BACKUP_DONE and not force:
+            return {"created": False, "skipped": True, "backup": None}
+        _SHUTDOWN_BACKUP_DONE = True
+    try:
+        cfg = get_calendar_config()
+        safety = startup_safety.run_startup_safety_checks(cfg, run_migration=False)
+        if safety["versionPolicy"]["blocked"]:
+            return {"created": False, "backup": None, "versionBlocked": True}
+        suspended = list(safety["paths"]["suspendedSyncTargets"])
+        if "root" in suspended or "database" in suspended:
+            return {"created": False, "backup": None, "suspendedPaths": suspended}
+        root_str = cfg.get("rootDir") or ""
+        if not root_str:
+            return {"created": False, "backup": None}
+        root = Path(root_str)
+        if not root.is_dir() or not check_folder_writable(root):
+            return {"created": False, "backup": None}
+        backup = create_calendar_backup(root, cfg, origin="shutdown", skip_if_empty=True, purge_expired=True)
+        return {"created": bool(backup), "backup": backup}
+    except Exception:
+        return {"created": False, "backup": None}
+
+
+def refresh_calendar_from_sharepoint() -> dict[str, Any]:
+    """Forza la rilettura immediata dei file JSON dalla cartella SharePoint condivisa."""
+    cfg = get_calendar_config()
+    root_str = cfg.get("rootDir") or ""
+    if not root_str:
+        raise ValueError("Configura prima la cartella SharePoint del calendario.")
+    root = Path(root_str)
+    if not root.is_dir():
+        raise ValueError(f"La cartella SharePoint collegata non è raggiungibile: {root_str}")
+    local_state = _load_local_sync_state(root)
+    prev_fp = str(local_state.get("eventsFingerprint") or "")
+    cur_fp = compute_events_fingerprint(root)
+    external_changes = bool(prev_fp and prev_fp != cur_fp)
+    state = get_calendar_state()
+    sync_reasons = list((state.get("syncStatus") or {}).get("reasons") or [])
+    return {
+        "state": state,
+        "eventCount": len(state.get("events") or []),
+        "externalChangesDetected": external_changes or ("external_changes" in sync_reasons),
+        "refreshedAt": _now_iso(),
+    }
+
+
+def _configured_export_sources(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    c = cfg or get_calendar_config()
+    sources: list[dict[str, Any]] = []
+    root_str = str(c.get("rootDir") or "").strip()
+    if root_str:
+        sources.append({
+            "sourceKey": "root",
+            "sourceLabel": "Cartella principale SharePoint",
+            "dir": Path(root_str),
+            "isSecondary": False,
+            "targetLabel": "",
+        })
+    for target in SECONDARY_SPACE_TARGETS:
+        sec_str = str(c.get(target["cfgKey"]) or "").strip()
+        if sec_str:
+            sources.append({
+                "sourceKey": target["syncTarget"],
+                "sourceLabel": f"{target['label']} (cartella dedicata)",
+                "dir": Path(sec_str),
+                "isSecondary": True,
+                "targetLabel": target["label"],
+            })
+    return sources
+
+
+def _classify_downloadable_group(
+    *,
+    source_key: str,
+    target_label: str,
+    is_secondary: bool,
+    year: int | None,
+    filename: str,
+) -> str:
+    if is_secondary:
+        base = f"{target_label} — Cartella dedicata"
+        return f"{base} (Anno {year})" if year else f"{base} (finestra 6 mesi)"
+    low = filename.lower()
+    is_space_report = low.startswith("centro_sociale") or low.startswith("sala_provveditori") or low.startswith("biblioteca")
+    kind = "Report sale" if is_space_report else "Calendario generale"
+    return f"{kind} — Anno {year}" if year else f"{kind} (finestra 6 mesi)"
+
+
+def list_downloadable_export_files(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Elenca tutti i file export (.xlsx, .docx, .pdf) generati nelle cartelle SharePoint configurate."""
+    c = cfg or get_calendar_config()
+    entries: list[dict[str, Any]] = []
+    seen_real_paths: set[str] = set()
+
+    for src in _configured_export_sources(c):
+        base_dir: Path = src["dir"]
+        if not base_dir.is_dir():
+            continue
+        scan_dirs: list[tuple[Path, int | None]] = [(base_dir, None)]
+        for yr in sorted(_list_year_folders(base_dir), reverse=True):
+            scan_dirs.append((base_dir / str(yr), yr))
+
+        for folder, yr in scan_dirs:
+            try:
+                children = sorted(folder.iterdir(), key=lambda p: p.name.lower())
+            except OSError:
+                continue
+            for item in children:
+                if not item.is_file():
+                    continue
+                name = item.name
+                if name.startswith(".") or name.startswith("~$"):
+                    continue
+                ext = item.suffix.lower()
+                if ext not in DOWNLOADABLE_EXPORT_EXTS:
+                    continue
+                try:
+                    real_key = os.path.normcase(str(item.resolve()))
+                    if real_key in seen_real_paths:
+                        continue
+                    seen_real_paths.add(real_key)
+                    st = item.stat()
+                    mtime = dt.datetime.fromtimestamp(st.st_mtime).replace(microsecond=0).isoformat()
+                    size = int(st.st_size)
+                except OSError:
+                    continue
+                rel_posix = item.relative_to(base_dir).as_posix()
+                entries.append({
+                    "id": f"{src['sourceKey']}::{rel_posix}",
+                    "sourceKey": src["sourceKey"],
+                    "sourceLabel": src["sourceLabel"],
+                    "groupLabel": _classify_downloadable_group(
+                        source_key=src["sourceKey"],
+                        target_label=src["targetLabel"],
+                        is_secondary=bool(src["isSecondary"]),
+                        year=yr,
+                        filename=name,
+                    ),
+                    "year": yr,
+                    "relativePath": rel_posix,
+                    "filename": name,
+                    "ext": ext.lstrip("."),
+                    "size": size,
+                    "updatedAt": mtime,
+                    "_isSecondary": 1 if src["isSecondary"] else 0,
+                    "_isSpaceReport": 1 if (name.lower().startswith("centro_sociale") or name.lower().startswith("sala_provveditori") or name.lower().startswith("biblioteca")) else 0,
+                })
+
+    entries.sort(
+        key=lambda e: (
+            e["_isSecondary"],
+            0 if e["year"] is None else 1,
+            -(e["year"] or 0),
+            e["_isSpaceReport"],
+            e["sourceKey"],
+            e["filename"].lower(),
+        )
+    )
+    for e in entries:
+        e.pop("_isSecondary", None)
+        e.pop("_isSpaceReport", None)
+    return {"files": entries, "total": len(entries), "scannedAt": _now_iso()}
+
+
+def _resolve_downloadable_export_file(file_id: str, cfg: dict[str, Any] | None = None) -> tuple[dict[str, Any], Path]:
+    raw_id = str(file_id or "").strip()
+    if "::" not in raw_id:
+        raise ValueError("Identificativo file non valido.")
+    source_key, rel_str = raw_id.split("::", 1)
+    rel_clean = rel_str.replace("\\", "/").strip("/")
+    if not rel_clean or ".." in rel_clean.split("/"):
+        raise ValueError("Percorso file non consentito.")
+    rel_path = Path(rel_clean)
+    if rel_path.is_absolute():
+        raise ValueError("Percorso file non consentito.")
+    if any(part.startswith(".") or part.startswith("~$") for part in rel_path.parts):
+        raise ValueError("File non consentito.")
+    if len(rel_path.parts) > 2:
+        raise ValueError("Livello cartella non consentito.")
+    if len(rel_path.parts) == 2 and not re.fullmatch(r"(19|20|21)\d{2}", rel_path.parts[0]):
+        raise ValueError("Sottocartella export non valida.")
+    if rel_path.suffix.lower() not in DOWNLOADABLE_EXPORT_EXTS:
+        raise ValueError("Estensione file non consentita.")
+
+    c = cfg or get_calendar_config()
+    src = next((s for s in _configured_export_sources(c) if s["sourceKey"] == source_key), None)
+    if src is None:
+        raise FileNotFoundError("Cartella sorgente non configurata.")
+    base_dir = Path(src["dir"])
+    if not base_dir.is_dir():
+        raise FileNotFoundError("Cartella sorgente non trovata.")
+    candidate = (base_dir / rel_path).resolve()
+    if not _is_same_or_subpath(candidate, base_dir):
+        raise ValueError("Percorso file fuori dalla cartella configurata.")
+    if not candidate.is_file():
+        raise FileNotFoundError(f"File non trovato: {rel_path.name}")
+    meta = {
+        "id": raw_id,
+        "sourceKey": source_key,
+        "sourceLabel": src["sourceLabel"],
+        "isSecondary": bool(src["isSecondary"]),
+        "filename": candidate.name,
+        "ext": candidate.suffix.lower().lstrip("."),
+        "mime": _EXPORT_MIME_BY_EXT.get(candidate.suffix.lower(), "application/octet-stream"),
+    }
+    return meta, candidate
+
+
+def save_export_files_to_folder(
+    file_ids: list[str],
+    destination_dir: str,
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Copia i file selezionati in una cartella locale scelta dall'utente senza aprirli."""
+    c = cfg or get_calendar_config()
+    dest_str = str(destination_dir or "").strip()
+    if not dest_str:
+        raise ValueError("Seleziona una cartella di destinazione.")
+    dest = Path(dest_str).expanduser()
+    if not dest.exists() or not dest.is_dir():
+        raise ValueError(f"La cartella di destinazione non esiste: {dest_str}")
+    _assert_safe_calendar_dir(dest, "cartella di destinazione")
+    root_str = str(c.get("rootDir") or "").strip()
+    if root_str and _is_same_or_subpath(dest, _data_dir(Path(root_str))):
+        raise ValueError("Non è possibile salvare file dentro _dati_calendario/.")
+
+    clean_ids = [str(fid or "").strip() for fid in (file_ids or []) if str(fid or "").strip()]
+    if not clean_ids:
+        raise ValueError("Seleziona almeno un file da scaricare.")
+
+    dest_resolved = dest.resolve()
+    saved: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    used_names: set[str] = set()
+
+    for fid in dict.fromkeys(clean_ids):
+        try:
+            meta, src_path = _resolve_downloadable_export_file(fid, c)
+            stem = src_path.stem
+            suffix = src_path.suffix
+            out_name = src_path.name
+            if out_name.lower() in used_names:
+                tag = "_dedicata" if meta["isSecondary"] else ""
+                candidate_name = f"{stem}{tag}{suffix}" if tag else f"{stem}_2{suffix}"
+                idx = 2
+                while candidate_name.lower() in used_names:
+                    candidate_name = f"{stem}{tag}_{idx}{suffix}"
+                    idx += 1
+                out_name = candidate_name
+            used_names.add(out_name.lower())
+            target_path = dest_resolved / out_name
+            # copyfile copia il contenuto senza propagare eventuali flag di sola lettura dei report protetti.
+            shutil.copyfile(src_path, target_path)
+            saved.append({
+                "id": fid,
+                "filename": out_name,
+                "path": str(target_path),
+                "size": target_path.stat().st_size,
+            })
+        except Exception as exc:
+            errors.append({"id": fid, "error": str(exc)})
+
+    if not saved and errors:
+        raise ValueError(errors[0]["error"])
+    return {
+        "savedCount": len(saved),
+        "destinationDir": str(dest_resolved),
+        "savedFiles": saved,
+        "errors": errors,
+    }
+
+
+def build_export_files_zip(file_ids: list[str], cfg: dict[str, Any] | None = None) -> bytes:
+    """Impacchetta più file export selezionati in un archivio ZIP per il download via browser."""
+    c = cfg or get_calendar_config()
+    clean_ids = [str(fid or "").strip() for fid in (file_ids or []) if str(fid or "").strip()]
+    if not clean_ids:
+        raise ValueError("Seleziona almeno un file da scaricare.")
+    buf = io.BytesIO()
+    used_names: set[str] = set()
+    added = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fid in dict.fromkeys(clean_ids):
+            meta, src_path = _resolve_downloadable_export_file(fid, c)
+            out_name = src_path.name
+            if out_name.lower() in used_names:
+                stem, suffix = src_path.stem, src_path.suffix
+                tag = "_dedicata" if meta["isSecondary"] else "_2"
+                out_name = f"{stem}{tag}{suffix}"
+                idx = 2
+                while out_name.lower() in used_names:
+                    out_name = f"{stem}{tag}_{idx}{suffix}"
+                    idx += 1
+            used_names.add(out_name.lower())
+            zf.write(src_path, arcname=out_name)
+            added += 1
+    if added == 0:
+        raise ValueError("Nessun file disponibile per il download.")
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -3925,20 +4261,29 @@ def _valid_snapshot_id(snapshot_id: str) -> str:
     return sid
 
 
-def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, *, today: dt.date | None = None) -> dict[str, Any]:
-    """Elimina TUTTI gli eventi salvando prima un backup in SharePoint (`_dati_calendario/_backup_eventi/`)
-    ripristinabile per 30 giorni. Elimina i file export della cartella principale, le cartelle annuali
-    dell'anno in corso/futuri e aggiorna report sale e cartella secondaria Centro Sociale; gli anni passati restano intatti.
-    """
+def create_calendar_backup(
+    root: Path,
+    cfg: dict[str, Any] | None = None,
+    *,
+    origin: str = "manual",
+    skip_if_empty: bool = True,
+    purge_expired: bool = True,
+) -> dict[str, Any] | None:
+    """Crea un backup completo con timestamp in `_dati_calendario/_backup_eventi/` e applica la retention a 30 giorni."""
     c = cfg or get_calendar_config()
     startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
-        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+        raise PermissionError("Cartella calendario in sola lettura: impossibile creare il backup.")
     ensure_data_structure(root, c)
+    if purge_expired:
+        try:
+            purge_expired_trash(root)
+        except Exception:
+            pass
     e_dir = _events_dir(root)
     event_files = [p for p in e_dir.glob("*.json") if not p.name.startswith(".")]
-    if not event_files:
-        return {"removedCount": 0, "backup": None, "removedFiles": [], "locked": []}
+    if not event_files and skip_if_empty:
+        return None
 
     now = dt.datetime.now().replace(microsecond=0)
     base_id = now.strftime("%Y%m%d-%H%M%S")
@@ -3960,6 +4305,9 @@ def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, 
     sp_path = _data_dir(root) / SPACES_FILE
     if sp_path.is_file():
         shutil.copy2(sp_path, snap_dir / SPACES_FILE)
+    meta_path = _data_dir(root) / META_FILE
+    if meta_path.is_file():
+        shutil.copy2(meta_path, snap_dir / META_FILE)
 
     summary, summary_truncated = _summarize_snapshot_events(snap_dir / EVENTS_SUBDIR, limit=50)
     manifest = {
@@ -3968,17 +4316,38 @@ def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, 
         "expiresAt": (now + dt.timedelta(days=TRASH_RETENTION_DAYS)).isoformat(),
         "eventCount": len(event_files),
         "years": sorted(years),
-        "origin": "clear_all",
+        "origin": str(origin or "manual"),
         "storageLocation": f"{DATA_SUBDIR}/{TRASH_SUBDIR}",
         "eventsSummary": summary,
         "summaryTruncated": summary_truncated,
     }
     _atomic_write_json(snap_dir / "manifest.json", manifest)
 
-    # Verifica integrità del backup prima di cancellare qualsiasi cosa
+    # Verifica integrità del backup prima di proseguire
     if len(list((snap_dir / EVENTS_SUBDIR).glob("*.json"))) != len(event_files):
         shutil.rmtree(snap_dir, ignore_errors=True)
-        raise OSError("Backup non riuscito: nessun evento è stato eliminato.")
+        raise OSError("Backup non riuscito: verifica integrità snapshot fallita.")
+    return manifest
+
+
+def clear_all_events_with_backup(root: Path, cfg: dict[str, Any] | None = None, *, today: dt.date | None = None) -> dict[str, Any]:
+    """Elimina TUTTI gli eventi salvando prima un backup in SharePoint (`_dati_calendario/_backup_eventi/`)
+    ripristinabile per 30 giorni. Elimina i file export della cartella principale, le cartelle annuali
+    dell'anno in corso/futuri e aggiorna report sale e cartella secondaria Centro Sociale; gli anni passati restano intatti.
+    """
+    c = cfg or get_calendar_config()
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    ensure_data_structure(root, c)
+    e_dir = _events_dir(root)
+    event_files = [p for p in e_dir.glob("*.json") if not p.name.startswith(".")]
+    if not event_files:
+        return {"removedCount": 0, "backup": None, "removedFiles": [], "locked": []}
+
+    manifest = create_calendar_backup(root, c, origin="clear_all", skip_if_empty=True, purge_expired=True)
+    if manifest is None:
+        return {"removedCount": 0, "backup": None, "removedFiles": [], "locked": []}
 
     removed_events = 0
     locked: list[dict[str, str]] = []

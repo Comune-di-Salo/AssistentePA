@@ -4,12 +4,14 @@ Nessuna rete esterna. Ogni operazione documentale viene eseguita su 127.0.0.1.
 """
 from __future__ import annotations
 
+import atexit
 import csv
 import io
 import hmac
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 import traceback
@@ -283,6 +285,21 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 self.respond(200, as_json(calendar_tools.get_trash_snapshot_details(Path(cfg["rootDir"]), snap_id)))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/calendar/exports/list":
+            try:
+                self.respond(200, as_json(calendar_tools.list_downloadable_export_files()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/calendar/exports/file":
+            try:
+                qs = parse_qs(parsed.query)
+                file_id = (qs.get("id", [""])[0] or "").strip()
+                meta, file_path = calendar_tools._resolve_downloadable_export_file(file_id)
+                self.respond(200, file_path.read_bytes(), meta["mime"], meta["filename"])
             except Exception as exc:
                 self.fail(exc)
             return
@@ -1075,6 +1092,26 @@ class Handler(SimpleHTTPRequestHandler):
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"exportResult": export_res, "state": state}))
                 return
+            if path == "/api/calendar/refresh":
+                self.request_json()
+                self.respond(200, as_json(calendar_tools.refresh_calendar_from_sharepoint()))
+                return
+            if path == "/api/calendar/backup/shutdown":
+                self.request_json()
+                self.respond(200, as_json(calendar_tools.backup_calendar_on_shutdown()))
+                return
+            if path == "/api/calendar/exports/save-to-folder":
+                data = self.request_json()
+                file_ids = [str(x) for x in (data.get("fileIds") or [])] if isinstance(data, dict) else []
+                dest_dir = str(data.get("destinationDir") or "") if isinstance(data, dict) else ""
+                self.respond(200, as_json(calendar_tools.save_export_files_to_folder(file_ids, dest_dir)))
+                return
+            if path == "/api/calendar/exports/download-zip":
+                data = self.request_json()
+                file_ids = [str(x) for x in (data.get("fileIds") or [])] if isinstance(data, dict) else []
+                zip_bytes = calendar_tools.build_export_files_zip(file_ids)
+                self.respond(200, zip_bytes, "application/zip", "Calendari_SharePoint.zip")
+                return
             if path == "/api/calendar/import":
                 qs = parse_qs(urlparse(self.path).query)
                 commit = (qs.get("commit", ["0"])[0] or "0") == "1"
@@ -1162,6 +1199,17 @@ def main():
     print("Assistente PA - Server locale")
     print("Interfaccia: " + url)
     print("Per terminare: CTRL+C")
+    atexit.register(calendar_tools.backup_calendar_on_shutdown)
+
+    def _handle_sigterm(_signum, _frame):
+        raise KeyboardInterrupt()
+
+    if hasattr(signal, "SIGTERM"):
+        try:
+            signal.signal(signal.SIGTERM, _handle_sigterm)
+        except Exception:
+            pass
+
     if os.getenv("PDF_SUITE_NO_BROWSER") != "1":
         Timer(1.0, lambda: webbrowser.open(url)).start()
     Thread(target=calendar_tools.sync_calendar_on_startup, daemon=True).start()
@@ -1170,6 +1218,10 @@ def main():
     except KeyboardInterrupt:
         print("\nChiusura in corso...")
     finally:
+        try:
+            calendar_tools.backup_calendar_on_shutdown()
+        except Exception:
+            pass
         server.server_close()
         server.tmp.cleanup()
     return 0

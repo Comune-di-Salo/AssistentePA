@@ -14,6 +14,7 @@ let backend = null;
 let backendBaseUrl = null;
 let win = null;
 let shuttingDown = false;
+let shutdownBackupStarted = false;
 let updateBusy = false;
 let availableRelease = null;
 const token = randomBytes(32).toString('hex');
@@ -120,6 +121,25 @@ function stopBackend() {
     }
   }
   backend = null;
+}
+
+async function triggerShutdownBackup(timeoutMs = 3500) {
+  if (shutdownBackupStarted) return;
+  shutdownBackupStarted = true;
+  if (!backendBaseUrl || !backend || backend.exitCode !== null || backend.killed) return;
+  try {
+    await fetch(backendBaseUrl + '/api/calendar/backup/shutdown', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-PDF-Suite-Token': token,
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (_) {
+    // non bloccante alla chiusura dell'applicazione
+  }
 }
 
 async function stopBackendAsync(timeoutMs = 2500) {
@@ -328,6 +348,7 @@ async function installAvailableUpdate() {
       progress: 100,
       message: `Chiusura motore locale e avvio installazione v${target.version}…`,
     });
+    await triggerShutdownBackup(3000);
     await stopBackendAsync();
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!w.isDestroyed()) w.destroy();
@@ -380,6 +401,7 @@ function registerIpc() {
       detail: "L'applicazione verrà chiusa e saranno rimossi esclusivamente i file eseguibili del programma. Le impostazioni locali, le chiavi API, i modelli scaricati e tutte le cartelle di lavoro/SharePoint/OneDrive (inclusi i file del Calendario e i tuoi PDF) non saranno toccati.",
     });
     if (confirm.response !== 0) return { started: false, cancelled: true };
+    await triggerShutdownBackup(3000);
     stopBackend();
     updater.launchUninstaller(uninstaller);
     app.quit();
@@ -410,13 +432,20 @@ function registerIpc() {
     return false;
   });
 
-  ipcMain.handle('pdfsuite:select-folder', async (_event, defaultPath) => {
+  ipcMain.handle('pdfsuite:select-folder', async (_event, defaultPathOrOpts) => {
     try {
+      const isObj = defaultPathOrOpts && typeof defaultPathOrOpts === 'object';
+      const title =
+        isObj && typeof defaultPathOrOpts.title === 'string' && defaultPathOrOpts.title.trim()
+          ? defaultPathOrOpts.title.trim()
+          : 'Seleziona la cartella SharePoint del Calendario';
+      const candidate = String(
+        isObj ? defaultPathOrOpts.defaultPath || '' : defaultPathOrOpts || ''
+      ).trim();
       const opts = {
-        title: 'Seleziona la cartella SharePoint del Calendario',
+        title,
         properties: ['openDirectory', 'createDirectory'],
       };
-      const candidate = String(defaultPath || '').trim();
       if (candidate && fs.existsSync(candidate)) {
         opts.defaultPath = candidate;
       }
@@ -604,5 +633,15 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
 }
-app.on('before-quit', stopBackend);
+app.on('before-quit', (event) => {
+  if (!shutdownBackupStarted && backendBaseUrl && backend && backend.exitCode === null && !backend.killed) {
+    event.preventDefault();
+    triggerShutdownBackup(3500).finally(() => {
+      stopBackend();
+      app.quit();
+    });
+    return;
+  }
+  stopBackend();
+});
 app.on('window-all-closed', () => app.quit());

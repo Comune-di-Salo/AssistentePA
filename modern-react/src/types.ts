@@ -391,6 +391,7 @@ export type CalendarStateResponse = {
     end: string;
   };
   trash?: CalendarTrashSnapshot[];
+  lastBackupAt?: string;
   syncStatus?: CalendarSyncStatus;
   operatorProfile?: OperatorProfile;
   versionBlocked?: boolean;
@@ -398,6 +399,25 @@ export type CalendarStateResponse = {
   suspendedPaths?: string[];
   pathValidation?: PathValidationStatus;
   legacyResidues?: LegacyResiduesStatus;
+};
+
+export type CalendarDownloadableFile = {
+  id: string;
+  sourceKey: string;
+  sourceLabel: string;
+  groupLabel: string;
+  year: number | null;
+  relativePath: string;
+  filename: string;
+  ext: string;
+  size: number;
+  updatedAt: string;
+};
+
+export type CalendarExportsListResponse = {
+  files: CalendarDownloadableFile[];
+  total: number;
+  scannedAt: string;
 };
 
 export type CalendarImportResult = {
