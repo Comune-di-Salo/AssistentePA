@@ -3,14 +3,14 @@
 Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (import/export multi-formato, report sale, modale *Scarica calendario* e backup automatico), assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.6`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.6.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.7`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.7.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.6-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.6-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.6`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.7-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.7-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.7`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,12 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.7 (Stabile) e v0.15.7-beta.1 (Beta) — Regole operative native e skill di workspace
+
+La versione **Stabile (`main`, `v0.15.7`)** è ora completamente allineata alla **Beta (`dev`, `v0.15.7-beta.1`)**:
+
+- **Workspace rule `always-on` (`AGENTS.md`) e skill native Antigravity (`.agents/skills/*/SKILL.md`)**: registrate come configurazione nativa del repository le regole operative permanenti (`REGOLA 0`–`REGOLA 6`, con menu interattivo obbligatorio a 3 opzioni su `"committa"` / `"aggiorna"`) e le 4 skill di dominio (`release-protocol`, `calendar-sync`, `pdf-engine`, `ai-orchestrator`) collegate ai manuali in `docs/skills/` e alla mappa progetto `PROJECT_MAP.md`.
 
 ## Novità v0.15.6 (Stabile) e v0.15.6-beta.1 (Beta) — Modale Scarica calendario (scroll e accordion), Calendario condiviso SharePoint, Dashboard Home, Edit PDF, OCR ibrido e disinstallazione sicura
 
