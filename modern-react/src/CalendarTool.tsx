@@ -5,6 +5,7 @@ import {
   getTodayIso,
 } from "./calendarAlerts";
 import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
+import {CalendarDownloadModal} from "./CalendarDownloadModal";
 import {OperatorProfileModal} from "./OperatorProfileModal";
 import type {
   CalendarCategory,
@@ -717,6 +718,8 @@ export function CalendarTool({
   const [folderInput, setFolderInput] = React.useState("");
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [settingsTab, setSettingsTab] = React.useState<"general" | "spaces">("general");
+  const [settingsNotice, setSettingsNotice] = React.useState("");
+  const [downloadModalOpen, setDownloadModalOpen] = React.useState(false);
   const [cfgPrefix, setCfgPrefix] = React.useState("Calendario_Eventi");
   const [cfgAutoExport, setCfgAutoExport] = React.useState(true);
   const [cfgEntity, setCfgEntity] = React.useState("Città di Salò");
@@ -828,7 +831,7 @@ export function CalendarTool({
   const isCalReady = Boolean(calState?.configured && calState?.exists);
   React.useEffect(() => {
     if (!isCalReady) return;
-    const canAutoRefresh = () => !busy && !operatorBlocked && !settingsOpen && !eventModalOpen && !importModalOpen && !backupModalOpen;
+    const canAutoRefresh = () => !busy && !operatorBlocked && !settingsOpen && !eventModalOpen && !importModalOpen && !backupModalOpen && !downloadModalOpen;
     const onFocusOrVisible = () => {
       if (document.visibilityState === "hidden") return;
       if (!canAutoRefresh()) return;
@@ -848,7 +851,7 @@ export function CalendarTool({
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.clearInterval(timer);
     };
-  }, [backupModalOpen, busy, eventModalOpen, importModalOpen, isCalReady, loadState, operatorBlocked, settingsOpen]);
+  }, [backupModalOpen, busy, downloadModalOpen, eventModalOpen, importModalOpen, isCalReady, loadState, operatorBlocked, settingsOpen]);
 
   React.useEffect(() => {
     const valid = new Set((calState?.events || []).map(e => e.id));
@@ -973,6 +976,7 @@ export function CalendarTool({
   const handlePublishExports = async () => {
     setBusy(true);
     setError("");
+    setSettingsNotice("");
     try {
       const res = await apiJson("/api/calendar/export", {
         method: "POST",
@@ -992,10 +996,51 @@ export function CalendarTool({
       }
       if (written.length > 0 || restored.length > 0) {
         const restoredMsg = restored.length > 0 ? ` Ripristinati file protetti: ${restored.join(", ")}.` : "";
-        setNotice(`Aggiornati in SharePoint: ${written.join(", ")}.${restoredMsg}`);
+        const msg = `Aggiornati in SharePoint: ${written.join(", ")}.${restoredMsg}`;
+        setNotice(msg);
+        setSettingsNotice(msg);
       } else if (locked.length === 0) {
-        setNotice("Esportazioni SharePoint già aggiornate.");
+        const msg = "Esportazioni SharePoint già aggiornate.";
+        setNotice(msg);
+        setSettingsNotice(msg);
       }
+    } catch (err: any) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRefreshCalendarFromSharePoint = async () => {
+    setBusy(true);
+    setError("");
+    setSettingsNotice("");
+    try {
+      const res = await apiJson("/api/calendar/refresh", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      });
+      lastRefreshRef.current = Date.now();
+      lastKnownDateRef.current = todayIso();
+      if (res.state) {
+        setCalState(res.state);
+        syncFormFromState(res.state, true);
+      }
+      const lockedItems = res.state?.syncStatus?.locked || [];
+      if (lockedItems.length > 0) {
+        setSyncWarning(
+          `Alcuni file SharePoint risultano aperti o bloccati e sono stati saltati senza interrompere l'app: ${lockedItems.map((x: any) => x.filename).join(", ")}.`
+        );
+      } else if (res.state?.syncStatus?.autoSynced) {
+        setSyncWarning("");
+      }
+      const count = Number(res.eventCount ?? res.state?.events?.length ?? 0);
+      const msg = res.externalChangesDetected
+        ? `Calendario aggiornato da SharePoint: rilevate e caricate modifiche dei colleghi (${count} eventi totali).`
+        : `Calendario riallineato da SharePoint (${count} eventi caricati).`;
+      setNotice(msg);
+      setSettingsNotice(msg);
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -2197,7 +2242,7 @@ export function CalendarTool({
             <strong>PDF pubblico</strong> e <strong>PDF ANC</strong>).
           </p>
         </div>
-        <div className="roleHeaderActions">
+        <div className="roleHeaderActions calHeaderActions">
           {configured && (
             <>
               <button
@@ -2212,48 +2257,31 @@ export function CalendarTool({
                 type="button"
                 className="btn light small"
                 disabled={!writable || busy}
-                onClick={handlePublishExports}
-                title="Rigenera subito i file del calendario e i report sale nella cartella SharePoint"
+                onClick={() => {resetImportModalState(); setImportModalOpen(true);}}
+                title="Importa calendari completi o singoli eventi da PDF, DOCX, Excel, ICS/ICAL/VCS, CSV, JSON o XML"
               >
-                ↻ Aggiorna i file SharePoint
+                ⬆ Importa calendari
               </button>
               <button
                 type="button"
                 className="btn light small"
-                disabled={!writable || busy}
-                onClick={() => {resetImportModalState(); setImportModalOpen(true);}}
-                title="Importa calendari completi o singoli eventi da PDF, DOCX, Excel, ICS/ICAL/VCS, CSV, JSON o XML"
+                disabled={busy}
+                onClick={() => setDownloadModalOpen(true)}
+                title="Scarica localmente uno o più file del calendario e i report sale da SharePoint"
               >
-                ⬆ Importa file
+                ↓ Scarica calendario
               </button>
               <button
                 type="button"
                 className="btn light small"
                 onClick={() => {
                   if (calState) syncFormFromState(calState, true);
+                  setSettingsNotice("");
                   setSettingsTab("general");
                   setSettingsOpen(true);
                 }}
               >
                 ⚙ Impostazioni
-              </button>
-              <button
-                type="button"
-                className="btn light small"
-                disabled={busy}
-                onClick={openBackupModal}
-                title="Cronologia backup SharePoint (Time Machine · ripristino entro 30 giorni)"
-              >
-                🕒 Cronologia backup{(calState.trash || []).length > 0 ? ` (${calState.trash!.length})` : ""}
-              </button>
-              <button
-                type="button"
-                className="btn danger small"
-                disabled={!writable || busy || calState.events.length === 0}
-                onClick={handleClearAllEvents}
-                title="Salva un backup su SharePoint (ripristinabile entro 30 giorni) ed elimina tutti gli eventi attivi"
-              >
-                🗑 Elimina tutti
               </button>
             </>
           )}
@@ -2345,40 +2373,12 @@ export function CalendarTool({
             </div>
             <div>
               <strong>Popolamento immediato</strong>
-              <p>Appena colleghi la cartella, usa «Importa file» per caricare interi calendari o singoli eventi da PDF, Word, Excel, ICS/ICAL/VCS, CSV, JSON o XML.</p>
+              <p>Appena colleghi la cartella, usa «Importa calendari» per caricare interi calendari o singoli eventi da PDF, Word, Excel, ICS/ICAL/VCS, CSV, JSON o XML.</p>
             </div>
           </div>
         </section>
       ) : (
         <>
-          <section className="calStatusStrip" aria-label="Stato cartella SharePoint">
-            <div className="calStatusLeft">
-              <span className={`calPermPill ${writable ? "rw" : "ro"}`}>
-                {writable ? "✓ Modifica attiva" : "🔒 Sola lettura (SharePoint)"}
-              </span>
-              <span className="calPathText" title={calState.config.rootDir}>
-                📁 {calState.config.rootDir}
-              </span>
-              <a
-                className="btn light small"
-                href={`file:///${calState.config.rootDir.replace(/\\/g, "/")}`}
-                onClick={e => {
-                  if (hasDesktopBridge) {
-                    e.preventDefault();
-                    void handleOpenFolderInExplorer();
-                  }
-                }}
-                title="Apri la cartella SharePoint dove sono salvati i file del calendario"
-              >
-                📂 Apri cartella
-              </a>
-            </div>
-            <div className="calStatusRight">
-              <span className="calMetaStamp">
-                Ultimo export: <strong>{formatDateTimeIt(calState.meta.lastExported)}</strong>
-              </span>
-            </div>
-          </section>
 
           {(draftEvents.length > 0 || pendingAncEvents.length > 0 || incompleteEvents.length > 0) && (
             <section className="calAlertsWrap" aria-label="Avvertimenti e promemoria calendario">
@@ -3919,13 +3919,21 @@ export function CalendarTool({
               {snapshots.length === 0 ? (
                 <div className="calEmptyList">
                   <strong>Nessun backup disponibile</strong>
-                  <p>Quando utilizzerai «Elimina tutti», lo snapshot completo verrà conservato qui per 30 giorni.</p>
+                  <p>I backup completi vengono creati automaticamente all&apos;avvio, alla chiusura dell&apos;applicazione e prima di «Elimina tutti», con conservazione di 30 giorni.</p>
                 </div>
               ) : (
                 <div className="calTimeMachineLayout">
                   <div className="calTmTimeline" role="listbox" aria-label="Elenco backup disponibili">
                     {snapshots.map(snap => {
                       const isSel = activeSnap?.id === snap.id;
+                      const originLabel =
+                        snap.origin === "startup"
+                          ? "Avvio app"
+                          : snap.origin === "shutdown"
+                            ? "Chiusura app"
+                            : snap.origin === "clear_all"
+                              ? "Prima di Elimina tutti"
+                              : "";
                       return (
                         <button
                           key={snap.id}
@@ -3942,7 +3950,7 @@ export function CalendarTool({
                             </span>
                           </div>
                           <div className="calTmItemMeta">
-                            <span>{snap.eventCount} {snap.eventCount === 1 ? "evento" : "eventi"}</span>
+                            <span>{snap.eventCount} {snap.eventCount === 1 ? "evento" : "eventi"}{originLabel ? ` · ${originLabel}` : ""}</span>
                             {snap.years && snap.years.length > 0 && <span>Anni: {snap.years.join(", ")}</span>}
                           </div>
                         </button>
@@ -4037,8 +4045,52 @@ export function CalendarTool({
               </button>
             </div>
 
-            {settingsTab === "general" ? (
+            {settingsTab === "general" ? (() => {
+              const lastBackupAt = calState?.lastBackupAt || calState?.trash?.[0]?.createdAt || "";
+              const trashCount = (calState?.trash || []).length;
+              return (
               <form className="calFormGrid" onSubmit={handleSaveConfig}>
+                {calState?.config.rootDir && (
+                  <div className="calSettingsStatusCard full" aria-label="Stato cartella SharePoint collegata">
+                    <div className="calSettingsStatusTop">
+                      <span className={`calPermPill ${writable ? "rw" : "ro"}`}>
+                        {writable ? "✓ Modifica attiva" : "🔒 Sola lettura (SharePoint)"}
+                      </span>
+                      <span className="calMetaStamp">
+                        Ultimo export: <strong>{formatDateTimeIt(calState.meta.lastExported)}</strong>
+                      </span>
+                    </div>
+                    <div className="calSettingsPathRow">
+                      <span className="calSettingsPathFull" title={calState.config.rootDir}>
+                        📁 {calState.config.rootDir}
+                      </span>
+                      <div className="calSettingsStatusBtns">
+                        <a
+                          className="btn light small"
+                          href={`file:///${calState.config.rootDir.replace(/\\/g, "/")}`}
+                          onClick={e => {
+                            if (hasDesktopBridge) {
+                              e.preventDefault();
+                              void handleOpenFolderInExplorer();
+                            }
+                          }}
+                          title="Apri la cartella SharePoint dove sono salvati i file del calendario"
+                        >
+                          📂 Apri cartella
+                        </a>
+                        <button type="button" className="btn danger small" onClick={handleDisconnectFolder}>
+                          Scollega cartella
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {settingsNotice && (
+                  <div className="calBanner ok full" role="status">
+                    <span>{settingsNotice}</span>
+                    <button type="button" className="btn plain small" onClick={() => setSettingsNotice("")}>Chiudi</button>
+                  </div>
+                )}
                 <label className="calField full">
                   <span>Cartella SharePoint sincronizzata</span>
                   <div className="calFolderRow">
@@ -4163,20 +4215,83 @@ export function CalendarTool({
                   <input type="checkbox" checked={cfgAutoExport} onChange={e => setCfgAutoExport(e.target.checked)}/>
                   Aggiorna automaticamente i file SharePoint (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC e report sale) dopo ogni modifica
                 </label>
+
+                <section className="calSettingsSection full" aria-label="Sincronizzazione manuale SharePoint">
+                  <div className="calSettingsSectionHead">
+                    <strong>Sincronizzazione manuale</strong>
+                    <small>Scegli se rigenerare i file di esportazione o rileggere subito gli eventi salvati dai colleghi.</small>
+                  </div>
+                  <div className="calSettingsActionGrid">
+                    <div className="calSettingsActionCard">
+                      <button
+                        type="button"
+                        className="btn light small"
+                        disabled={!writable || busy}
+                        onClick={handlePublishExports}
+                      >
+                        ↻ Aggiorna i file SharePoint
+                      </button>
+                      <small>Forza la rigenerazione e scrittura di tutti i file export (.docx, .pdf, .xlsx e report sale) sulle cartelle SharePoint configurate.</small>
+                    </div>
+                    <div className="calSettingsActionCard">
+                      <button
+                        type="button"
+                        className="btn light small"
+                        disabled={!configured || busy}
+                        onClick={handleRefreshCalendarFromSharePoint}
+                      >
+                        🔄 Aggiorna calendario
+                      </button>
+                      <small>Forza la rilettura immediata dei file evt_*.json dalla cartella SharePoint condivisa per allineare le modifiche dei colleghi.</small>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="calSettingsSection full" aria-label="Gestione backup ed eliminazione massiva">
+                  <div className="calSettingsSectionHead">
+                    <strong>Gestione Backup &amp; Eliminazione massiva</strong>
+                    <small>
+                      Backup automatico con timestamp creato all&apos;avvio dell&apos;app, alla chiusura e prima di «Elimina tutti» (retention 30 giorni).
+                    </small>
+                  </div>
+                  <div className="calBackupSummaryRow">
+                    <span className="calMetaStamp">
+                      Ultimo backup: <strong>{formatDateTimeIt(lastBackupAt)}</strong>
+                    </span>
+                    <div className="calConflictRowBtns">
+                      <button
+                        type="button"
+                        className="btn light small"
+                        disabled={busy}
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          openBackupModal();
+                        }}
+                        title="Cronologia backup SharePoint (Time Machine · ripristino entro 30 giorni)"
+                      >
+                        🕒 Cronologia backup{trashCount > 0 ? ` (${trashCount})` : ""}
+                      </button>
+                      {writable && (
+                        <button
+                          type="button"
+                          className="btn danger small"
+                          disabled={busy || (calState?.events || []).length === 0}
+                          onClick={handleClearAllEvents}
+                          title="Salva un backup su SharePoint (ripristinabile entro 30 giorni) ed elimina tutti gli eventi attivi"
+                        >
+                          🗑 Elimina tutti
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
                 <div className="dialogActions calModalActions full">
                   <div className="calConflictRowBtns">
-                    <button type="button" className="btn danger small" onClick={handleDisconnectFolder}>
-                      Scollega cartella
-                    </button>
                     {writable && (
-                      <>
-                        <button type="button" className="btn light small" disabled={busy} onClick={handleNormalizeAllTexts}>
-                          ✨ Regolarizza testi esistenti
-                        </button>
-                        <button type="button" className="btn danger small" disabled={busy} onClick={handleClearAllEvents}>
-                          Elimina tutti gli eventi
-                        </button>
-                      </>
+                      <button type="button" className="btn light small" disabled={busy} onClick={handleNormalizeAllTexts}>
+                        ✨ Regolarizza testi esistenti
+                      </button>
                     )}
                   </div>
                   <div className="calModalRightActions">
@@ -4185,7 +4300,8 @@ export function CalendarTool({
                   </div>
                 </div>
               </form>
-            ) : (
+              );
+            })() : (
               <div className="calSpacesEditor">
                 <div className="calSpacesList">
                   {spacesDraft.map((sp, idx) => (
@@ -4261,6 +4377,12 @@ export function CalendarTool({
           </div>
         </div>
       )}
+
+      <CalendarDownloadModal
+        open={downloadModalOpen}
+        onClose={() => setDownloadModalOpen(false)}
+        onDownloadComplete={summary => setNotice(summary)}
+      />
 
       {operatorBlocked && (
         <OperatorProfileModal

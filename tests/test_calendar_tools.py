@@ -1834,6 +1834,104 @@ def test_calendar_config_blocks_app_dir_and_appdata_paths():
     _with_isolated_env(_run)
 
 
+def test_auto_backups_refresh_and_downloadable_exports():
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_autobkp_") as sp_dir, \
+             tempfile.TemporaryDirectory(prefix="cal_autobkp_sec_") as sec_dir, \
+             tempfile.TemporaryDirectory(prefix="cal_dl_dest_") as dl_dir:
+            root = Path(sp_dir)
+            sec = Path(sec_dir)
+            dest = Path(dl_dir)
+            calendar_tools.save_calendar_config({
+                "rootDir": str(root),
+                "autoExport": True,
+                "centroSocialeSecondaryDir": str(sec),
+            })
+            calendar_tools.save_event(root, {
+                "title": "Conferenza Centro Sociale",
+                "startDate": "2027-02-10",
+                "space": "Centro Sociale Sala Conferenze",
+                "status": "confermato",
+            })
+            calendar_tools.publish_exports(root)
+
+            # 1. Backup automatico all'avvio + pulizia scaduti
+            expired_dir = root / "_dati_calendario" / "_backup_eventi" / "20250101-100000"
+            (expired_dir / "eventi").mkdir(parents=True, exist_ok=True)
+            (expired_dir / "manifest.json").write_text(json.dumps({
+                "id": "20250101-100000",
+                "createdAt": (dt_datetime.now() - dt_timedelta(days=40)).isoformat(),
+                "expiresAt": (dt_datetime.now() - dt_timedelta(days=10)).isoformat(),
+                "eventCount": 0,
+            }), encoding="utf-8")
+
+            startup_res = calendar_tools.sync_calendar_on_startup()
+            assert startup_res.get("startupBackup") is not None
+            assert startup_res["startupBackup"]["origin"] == "startup"
+            assert startup_res["startupBackup"]["eventCount"] == 1
+            assert not expired_dir.exists()
+
+            # 2. Backup automatico alla chiusura (idempotente se chiamato 2 volte)
+            calendar_tools.reset_shutdown_backup_guard()
+            shut1 = calendar_tools.backup_calendar_on_shutdown()
+            assert shut1["created"] is True
+            assert shut1["backup"]["origin"] == "shutdown"
+            shut2 = calendar_tools.backup_calendar_on_shutdown()
+            assert shut2.get("skipped") is True
+
+            state = calendar_tools.get_calendar_state()
+            assert state["lastBackupAt"]
+            assert len(state["trash"]) == 2
+
+            # 3. Refresh manuale da SharePoint rilegge nuovi evt_*.json dei colleghi
+            colleague_ev = calendar_tools.normalize_event({
+                "id": "evt_20270215_colleague",
+                "title": "Evento Collega SharePoint",
+                "startDate": "2027-02-15",
+                "space": "Sala Provveditori",
+            })
+            (root / "_dati_calendario" / "eventi" / f"{colleague_ev['id']}.json").write_text(
+                json.dumps(colleague_ev), encoding="utf-8"
+            )
+            ref = calendar_tools.refresh_calendar_from_sharepoint()
+            assert ref["externalChangesDetected"] is True
+            assert ref["eventCount"] == 2
+            assert any(e["title"] == "Evento Collega SharePoint" for e in ref["state"]["events"])
+
+            # 4. Lista file scaricabili e salvataggio su cartella scelta senza propagare readonly
+            listing = calendar_tools.list_downloadable_export_files()
+            files = listing["files"]
+            assert any(f["filename"] == "Calendario_Eventi.xlsx" and f["year"] is None for f in files)
+            assert any(f["filename"] == "Centro_Sociale.pdf" and f["sourceKey"] == "root" for f in files)
+            assert any(f["filename"] == "Centro_Sociale.pdf" and f["sourceKey"] == "centroSocialeSecondary" for f in files)
+            assert any(f["year"] == 2027 and f["filename"].endswith(".pdf") for f in files)
+
+            pick_ids = [
+                "root::Calendario_Eventi.xlsx",
+                "root::Centro_Sociale.pdf",
+                "centroSocialeSecondary::Centro_Sociale.pdf",
+            ]
+            saved = calendar_tools.save_export_files_to_folder(pick_ids, str(dest))
+            assert saved["savedCount"] == 3
+            saved_names = {item["filename"] for item in saved["savedFiles"]}
+            assert "Calendario_Eventi.xlsx" in saved_names
+            assert "Centro_Sociale.pdf" in saved_names
+            assert "Centro_Sociale_dedicata.pdf" in saved_names
+            for item in saved["savedFiles"]:
+                p = Path(item["path"])
+                assert p.is_file()
+                assert not (p.stat().st_mode & 0o200 == 0)
+
+            # Path traversal rifiutato
+            try:
+                calendar_tools._resolve_downloadable_export_file("root::../secret.pdf")
+                raise AssertionError("Atteso ValueError per path traversal")
+            except ValueError:
+                pass
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_single_folder_storage_crud_move_and_conflicts()
     test_exports_docx_xlsx_pdf_and_roundtrip_import()
@@ -1854,6 +1952,7 @@ def main():
     test_centro_sociale_secondary_protection_and_anti_tamper()
     test_operator_profile_audit_bulk_import_and_export_exclusion()
     test_calendar_config_blocks_app_dir_and_appdata_paths()
+    test_auto_backups_refresh_and_downloadable_exports()
     print("OK — test_calendar_tools.py: tutti i test superati.")
 
 

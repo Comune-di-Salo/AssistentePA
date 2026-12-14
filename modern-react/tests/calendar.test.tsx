@@ -85,10 +85,17 @@ describe("strumento Calendario condiviso SharePoint", () => {
     });
     fireEvent.click(screen.getByRole("button", {name: "Collega cartella"}));
 
-    await waitFor(() => expect(screen.getByText(/Modifica attiva/i)).not.toBeNull());
-    expect(screen.getByRole("button", {name: "+ Nuovo evento"})).not.toBeNull();
-    expect(screen.getByRole("button", {name: /Aggiorna i file SharePoint/i})).not.toBeNull();
-    expect(screen.queryByRole("button", {name: /Aggiorna i 5 file SharePoint/i})).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", {name: "+ Nuovo evento"})).not.toBeNull());
+    expect(screen.getByRole("button", {name: /Importa calendari/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /Scarica calendario/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /Impostazioni/i})).not.toBeNull();
+    expect(screen.getByRole("button", {name: /← Home/i})).not.toBeNull();
+    expect(screen.queryByRole("button", {name: /Aggiorna i file SharePoint/i})).toBeNull();
+    expect(screen.queryByRole("button", {name: /Cronologia backup/i})).toBeNull();
+    expect(screen.queryByRole("button", {name: /Elimina tutti/i})).toBeNull();
+    expect(screen.queryByText(/Modifica attiva/i)).toBeNull();
+    expect(screen.queryByRole("link", {name: /Apri cartella/i})).toBeNull();
+    expect(screen.queryByText(/Ultimo export:/i)).toBeNull();
     expect(screen.queryByRole("button", {name: "Ricarica"})).toBeNull();
   });
 
@@ -191,8 +198,8 @@ describe("strumento Calendario condiviso SharePoint", () => {
     // Di default si apre sulla tabella "Prossimi 30 giorni"
     await waitFor(() => expect(screen.getByRole("tab", {name: "Prossimi 30 giorni", selected: true})).not.toBeNull());
     expect(screen.getByText(/1 sovrapposizione sala rilevata/i)).not.toBeNull();
-    // Barra superiore: link alla cartella SharePoint presente, nessun pulsante di export globale
-    expect(screen.getByRole("link", {name: /Apri cartella/i})).not.toBeNull();
+    // Barra superiore pulita: niente banner stato né pulsanti di export/sync globale sulla schermata principale
+    expect(screen.queryByRole("link", {name: /Apri cartella/i})).toBeNull();
     expect(screen.queryByRole("button", {name: /↓ PDF uso interno/i})).toBeNull();
 
     // Verifica ordine schede: Prossimi 30 giorni -> Tabella mese -> Elenco -> Calendario
@@ -245,9 +252,11 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByRole("button", {name: "Aggiungi evento"}));
     await waitFor(() => expect(screen.getByText(/aggiunto al calendario/i)).not.toBeNull());
 
-    // Forza aggiornamento file SharePoint
+    // Forza aggiornamento file SharePoint dalle Impostazioni
+    fireEvent.click(screen.getByRole("button", {name: /Impostazioni/i}));
+    await waitFor(() => expect(screen.getByRole("button", {name: /Aggiorna i file SharePoint/i})).not.toBeNull());
     fireEvent.click(screen.getByRole("button", {name: /Aggiorna i file SharePoint/i}));
-    await waitFor(() => expect(screen.getByText(/Aggiornati in SharePoint: Calendario_Eventi\.docx/i)).not.toBeNull());
+    await waitFor(() => expect(screen.getAllByText(/Aggiornati in SharePoint: Calendario_Eventi\.docx/i).length).toBeGreaterThan(0));
   });
 
   it("gestisce gli eventi prolungati con fascia dedicata e orari Lun-Ven / Sabato / Domenica e festivi", async () => {
@@ -348,8 +357,11 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(capturedPayload.event.schedule.saturday).toEqual({start: "10:00", end: "20:00"});
     expect(capturedPayload.event.ancRequested).toBe(true);
     expect(capturedPayload.event.ancNotes).toBe("Apertura pista ore 14:30");
-    // Il pulsante Elimina tutti e la Cronologia backup sono disponibili su tutti i canali
-    expect(screen.getByRole("button", {name: /🗑 Elimina tutti/i})).not.toBeNull();
+    // Il pulsante Elimina tutti e la Cronologia backup sono spostati dentro Impostazioni (non sulla barra principale)
+    expect(screen.queryByRole("button", {name: /Elimina tutti/i})).toBeNull();
+    expect(screen.queryByRole("button", {name: /Cronologia backup/i})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Impostazioni/i}));
+    await waitFor(() => expect(screen.getByRole("button", {name: /🗑 Elimina tutti/i})).not.toBeNull());
     expect(screen.getByRole("button", {name: /🕒 Cronologia backup/i})).not.toBeNull();
   });
 
@@ -431,17 +443,26 @@ describe("strumento Calendario condiviso SharePoint", () => {
     }));
 
     render(<CalendarTool onBack={() => {}}/>);
+    const settingsBtn = await waitFor(() => screen.getByRole("button", {name: /Impostazioni/i}));
+    fireEvent.click(settingsBtn);
     const delAllBtn = await waitFor(() => screen.getByRole("button", {name: /🗑 Elimina tutti/i}));
     fireEvent.click(delAllBtn);
     await waitFor(() => expect(screen.getByText(/Calendario svuotato \(1 eventi rimossi\)/i)).not.toBeNull());
 
-    // Apri Time-Machine e ripristina snapshot
-    fireEvent.click(screen.getByRole("button", {name: /🕒 Cronologia backup \(1\)/i}));
+    // Apri Impostazioni -> verifica Ultimo backup + apri Time-Machine e ripristina snapshot
+    fireEvent.click(screen.getByRole("button", {name: /Impostazioni/i}));
+    const settingsDialog = await waitFor(() => screen.getByRole("dialog", {name: /Cartella SharePoint, Export e Spazi/i}));
+    expect(within(settingsDialog).getByText(/Ultimo backup:/i)).not.toBeNull();
+    expect(within(settingsDialog).getByText(/13\/12\/2026 16:00/)).not.toBeNull();
+    expect(within(settingsDialog).getAllByRole("button", {name: /Elimina tutti/i})).toHaveLength(1);
+    fireEvent.click(within(settingsDialog).getByRole("button", {name: /🕒 Cronologia backup \(1\)/i}));
     await waitFor(() => expect(screen.getByText(/Snapshot del 13\/12\/2026 16:00:00/i)).not.toBeNull());
     fireEvent.click(screen.getByRole("button", {name: /↺ Ripristina questo backup/i}));
     await waitFor(() => expect(screen.getByText(/Ripristinati 1 eventi dal backup/i)).not.toBeNull());
 
-    // Riapri Time-Machine ed elimina definitivamente
+    // Riapri Impostazioni -> Time-Machine ed elimina definitivamente
+    fireEvent.click(screen.getByRole("button", {name: /Impostazioni/i}));
+    await waitFor(() => expect(screen.getByRole("button", {name: /🕒 Cronologia backup \(1\)/i})).not.toBeNull());
     fireEvent.click(screen.getByRole("button", {name: /🕒 Cronologia backup \(1\)/i}));
     await waitFor(() => expect(screen.getByRole("button", {name: /🗑 Elimina definitivamente/i})).not.toBeNull());
     fireEvent.click(screen.getByRole("button", {name: /🗑 Elimina definitivamente/i}));
@@ -830,7 +851,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     }));
 
     render(<CalendarTool onBack={() => {}}/>);
-    const importBtn = await waitFor(() => screen.getByRole("button", {name: /Importa file/i}));
+    const importBtn = await waitFor(() => screen.getByRole("button", {name: /Importa calendari/i}));
     fireEvent.click(importBtn);
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -857,7 +878,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Chiudi"}));
 
     // Riapri e committa l'evento selezionato verso /api/calendar/import/commit
-    fireEvent.click(screen.getByRole("button", {name: /Importa file/i}));
+    fireEvent.click(screen.getByRole("button", {name: /Importa calendari/i}));
     const fileInput2 = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(fileInput2, {target: {files: [fakeFile]}});
     await waitFor(() => expect(screen.getByRole("button", {name: /Importa 1 evento in SharePoint/i})).not.toBeNull());
@@ -1344,5 +1365,206 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.change(screen.getByLabelText("Filtra per autore"), {target: {value: "Mario Rossi"}});
     expect(screen.queryByText("Evento Di Oggi")).toBeNull();
     expect(screen.getByText("Evento Domani")).not.toBeNull();
+  });
+
+  it("mostra esattamente i 5 pulsanti nell'header, sposta stato/sync/backup in Impostazioni e gestisce la modale Scarica calendario senza aprire i file", async () => {
+    const openFolderSpy = vi.fn();
+    const selectFolderSpy = vi.fn(async () => ({cancelled: false, path: "C:\\DownloadLocali"}));
+    (window as any).pdfSuiteDesktop = {
+      selectFolder: selectFolderSpy,
+      openFolder: openFolderSpy,
+    };
+
+    let savedPayload: any = null;
+    let refreshed = false;
+
+    const exportFilesList = [
+      {
+        id: "root::Calendario_Eventi.xlsx",
+        sourceKey: "root",
+        sourceLabel: "Cartella principale SharePoint",
+        groupLabel: "Calendario generale (finestra 6 mesi)",
+        year: null,
+        relativePath: "Calendario_Eventi.xlsx",
+        filename: "Calendario_Eventi.xlsx",
+        ext: "xlsx",
+        size: 15360,
+        updatedAt: "2026-12-14T09:15:00",
+      },
+      {
+        id: "root::Centro_Sociale.pdf",
+        sourceKey: "root",
+        sourceLabel: "Cartella principale SharePoint",
+        groupLabel: "Report sale (finestra 6 mesi)",
+        year: null,
+        relativePath: "Centro_Sociale.pdf",
+        filename: "Centro_Sociale.pdf",
+        ext: "pdf",
+        size: 24576,
+        updatedAt: "2026-12-14T09:15:00",
+      },
+      {
+        id: "root::2026/Calendario_Eventi_2026_pubblico.pdf",
+        sourceKey: "root",
+        sourceLabel: "Cartella principale SharePoint",
+        groupLabel: "Calendario generale — Anno 2026",
+        year: 2026,
+        relativePath: "2026/Calendario_Eventi_2026_pubblico.pdf",
+        filename: "Calendario_Eventi_2026_pubblico.pdf",
+        ext: "pdf",
+        size: 30720,
+        updatedAt: "2026-12-14T09:15:00",
+      },
+    ];
+
+    const makeState = () => ({
+      configured: true,
+      exists: true,
+      writable: true,
+      config: {
+        rootDir: "C:\\SharePoint\\Comune\\Calendario",
+        filePrefix: "Calendario_Eventi",
+        autoExport: true,
+        docTitle: "CALENDARIO EVENTI",
+        docSubtitle: "",
+        docBanner: "",
+        entityName: "Città di Salò",
+      },
+      dataDir: "C:\\SharePoint\\Comune\\Calendario\\_dati_calendario",
+      events: refreshed
+        ? [{
+            id: "evt_colleague",
+            title: "Evento Inserito Da Collega",
+            description: "",
+            startDate: "2027-05-01",
+            endDate: "2027-05-01",
+            startTime: "10:00",
+            endTime: "11:00",
+            openingTime: "",
+            space: "Sala Provveditori",
+            spaceColor: "#00e600",
+            backupSpace: "",
+            category: "evento",
+            domain: "spazi",
+            status: "confermato",
+            organizer: "Comune",
+            serviceNote: "",
+            internalNotes: "",
+            updatedAt: "2026-12-14T10:00:00",
+          }]
+        : [],
+      spaces: SAMPLE_SPACES,
+      meta: {
+        entityName: "Città di Salò",
+        title: "CALENDARIO EVENTI",
+        subtitle: "",
+        banner: "",
+        lastUpdated: "2026-12-14T09:00:00",
+        lastExported: "2026-12-14T09:15:00",
+      },
+      conflicts: [],
+      duplicateCount: 0,
+      exportFiles: [],
+      trash: [{
+        id: "20261214-083000",
+        createdAt: "2026-12-14T08:30:00",
+        expiresAt: "2027-01-13T08:30:00",
+        eventCount: 3,
+        years: [2026],
+        daysLeft: 30,
+        origin: "startup",
+      }],
+      lastBackupAt: "2026-12-14T08:30:00",
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/calendar/state") return {ok: true, json: async () => makeState()};
+      if (url === "/api/calendar/refresh" && opts?.method === "POST") {
+        refreshed = true;
+        return {
+          ok: true,
+          json: async () => ({
+            state: makeState(),
+            eventCount: 1,
+            externalChangesDetected: true,
+            refreshedAt: "2026-12-14T10:05:00",
+          }),
+        };
+      }
+      if (url === "/api/calendar/exports/list") {
+        return {ok: true, json: async () => ({files: exportFilesList, total: exportFilesList.length, scannedAt: "2026-12-14T10:00:00"})};
+      }
+      if (url === "/api/calendar/exports/save-to-folder" && opts?.method === "POST") {
+        savedPayload = JSON.parse(String(opts.body || "{}"));
+        return {
+          ok: true,
+          json: async () => ({
+            savedCount: savedPayload.fileIds.length,
+            destinationDir: savedPayload.destinationDir,
+            savedFiles: savedPayload.fileIds.map((id: string) => ({id, filename: id.split("::").pop(), path: `${savedPayload.destinationDir}\\file`, size: 100})),
+            errors: [],
+          }),
+        };
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    const {container} = render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByRole("button", {name: "+ Nuovo evento"})).not.toBeNull());
+
+    // 1. Verifica esatta dei 5 pulsanti nella barra principale e assenza del banner stato
+    const headerActions = container.querySelector(".calHeaderActions");
+    expect(headerActions).not.toBeNull();
+    const headerLabels = Array.from(headerActions!.querySelectorAll("button")).map(b => b.textContent?.trim() || "");
+    expect(headerLabels).toEqual([
+      "+ Nuovo evento",
+      "⬆ Importa calendari",
+      "↓ Scarica calendario",
+      "⚙ Impostazioni",
+      "← Home",
+    ]);
+    expect(container.querySelector(".calStatusStrip")).toBeNull();
+    expect(screen.queryByText(/Modifica attiva/i)).toBeNull();
+
+    // 2. Apri modale "Scarica calendario", usa Seleziona tutto e salva su cartella locale senza aprire file
+    fireEvent.click(screen.getByRole("button", {name: /↓ Scarica calendario/i}));
+    const downloadDialog = await waitFor(() => screen.getByRole("dialog", {name: /Scarica calendario/i}));
+    await waitFor(() => expect(within(downloadDialog).getByText("Calendario_Eventi.xlsx")).not.toBeNull());
+    expect(within(downloadDialog).getByText("Centro_Sociale.pdf")).not.toBeNull();
+    expect(within(downloadDialog).getByText("Calendario_Eventi_2026_pubblico.pdf")).not.toBeNull();
+
+    fireEvent.click(within(downloadDialog).getByLabelText("Seleziona tutto"));
+    fireEvent.click(within(downloadDialog).getByRole("button", {name: /↓ Scarica selezionati \(3\)/i}));
+
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+    expect(selectFolderSpy).toHaveBeenCalledTimes(1);
+    expect(savedPayload.destinationDir).toBe("C:\\DownloadLocali");
+    expect(savedPayload.fileIds).toHaveLength(3);
+    expect(openFolderSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(downloadDialog).getByText(/3 file salvati in C:\\DownloadLocali/i)).not.toBeNull());
+
+    fireEvent.click(within(downloadDialog).getByRole("button", {name: "Chiudi"}));
+
+    // 3. Apri Impostazioni -> verifica stato cartella collegata, 2 pulsanti sync e backup
+    fireEvent.click(screen.getByRole("button", {name: /⚙ Impostazioni/i}));
+    const settingsDialog = await waitFor(() => screen.getByRole("dialog", {name: /Cartella SharePoint, Export e Spazi/i}));
+    expect(within(settingsDialog).getByText(/✓ Modifica attiva/i)).not.toBeNull();
+    expect(within(settingsDialog).getByText(/C:\\SharePoint\\Comune\\Calendario/)).not.toBeNull();
+    expect(within(settingsDialog).getByRole("link", {name: /📂 Apri cartella/i})).not.toBeNull();
+    expect(within(settingsDialog).getByText(/14\/12\/2026 09:15/)).not.toBeNull();
+    expect(within(settingsDialog).getByRole("button", {name: "Scollega cartella"})).not.toBeNull();
+    expect(within(settingsDialog).getByRole("button", {name: /↻ Aggiorna i file SharePoint/i})).not.toBeNull();
+    expect(within(settingsDialog).getByRole("button", {name: /🔄 Aggiorna calendario/i})).not.toBeNull();
+    expect(within(settingsDialog).getByText(/14\/12\/2026 08:30/)).not.toBeNull();
+    expect(within(settingsDialog).getByRole("button", {name: /🕒 Cronologia backup \(1\)/i})).not.toBeNull();
+    expect(within(settingsDialog).getAllByRole("button", {name: /Elimina tutti/i})).toHaveLength(1);
+
+    // Clicca "Aggiorna calendario" -> chiama /api/calendar/refresh e carica l'evento del collega
+    fireEvent.click(within(settingsDialog).getByRole("button", {name: /🔄 Aggiorna calendario/i}));
+    await waitFor(() => expect(within(settingsDialog).getByText(/Calendario aggiornato da SharePoint/i)).not.toBeNull());
+    const closeButtons = within(settingsDialog).getAllByRole("button", {name: "Chiudi"});
+    fireEvent.click(closeButtons[closeButtons.length - 1]);
+    fireEvent.click(screen.getByRole("tab", {name: /Elenco \(1\)/i}));
+    await waitFor(() => expect(screen.getByText("Evento Inserito Da Collega")).not.toBeNull());
   });
 });

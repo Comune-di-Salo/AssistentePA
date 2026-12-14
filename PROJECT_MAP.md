@@ -47,7 +47,7 @@
 - **API AI interne**: `engine/trasparenza_assistant.py` (orchestrazione multi-provider), `engine/prompts/normativa_trasparenza_pa.md`, `engine/config_store.py`
 
 ### g) Modulo Calendario e altri strumenti
-- **UI Calendario** (viste `next30`/`table`/`list`/`month`, impostazioni, sale, import/export, audit/filtro autore): `modern-react/src/CalendarTool.tsx`, `modern-react/src/OperatorProfileModal.tsx`
+- **UI Calendario** (viste `next30`/`table`/`list`/`month`, impostazioni, sale, import/export/download, audit/filtro autore): `modern-react/src/CalendarTool.tsx`, `modern-react/src/CalendarDownloadModal.tsx`, `modern-react/src/OperatorProfileModal.tsx`
 - **Motore & Sync Calendario** (JSON per evento con `created_by`/`updated_by`, doppia finestra export, anagrafica sale, cestino 30 gg): `engine/calendar_tools.py`, `engine/startup_safety.py` (validazione percorsi, blocco versione, migrazione idempotente, `_archivio_obsoleti/`)
 - **Import / Export / Report sale**: `engine/calendar_importers.py`, `engine/calendar_exporters.py`, `engine/calendar_space_reports.py`
 - **QR Code Generator**: `engine/qr_tools.py` + `modern-react/src/QRCodeTool.tsx`
