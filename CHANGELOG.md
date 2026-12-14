@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.7-beta.1] - 2026-12-14
+### Workspace rules e skill native Antigravity per governance rilasci e moduli di dominio
+- **Workspace rule always-on (`AGENTS.md`)**: registrate le regole operative permanenti (`REGOLA 0`–`REGOLA 6`, incluso lo stop obbligatorio con menu a 3 opzioni su `"committa"` / `"aggiorna"`) per caricamento automatico ad ogni nuova sessione.
+- **Skill native di dominio (`.agents/skills/*/SKILL.md`)**: registrate le 4 skill `release-protocol`, `calendar-sync`, `pdf-engine` e `ai-orchestrator` collegate ai manuali in `docs/skills/`.
+- **Documentazione allineata (`PROJECT_MAP.md`, `README.md`, `docs/skills/release_protocol.md`)**: aggiornata la mappa progetto (entro le 70 righe) e allineate le versioni di riferimento a `v0.15.7` / `v0.15.7-beta.1`.
+
+---
+
 ## [0.15.6-beta.1] - 2026-12-14
 ### Modale Scarica calendario: scorrimento verticale fluido e gruppi accordion espandibili
 - **Layout flex a 3 zone nella modale Scarica calendario (`CalendarDownloadModal.tsx`, `workspace.css`)**: header fisso in alto (titolo, descrizione e barra `Seleziona tutto` / `Aggiorna elenco`), corpo centrale scrollabile (`min-height: 0; overflow-y: auto`) e footer fisso in basso con `Chiudi` e `Scarica selezionati (N)` sempre visibili. Rimosso il clipping `overflow: hidden` dai contenitori interni.
