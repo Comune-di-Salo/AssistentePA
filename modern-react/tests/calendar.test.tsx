@@ -1526,12 +1526,34 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(container.querySelector(".calStatusStrip")).toBeNull();
     expect(screen.queryByText(/Modifica attiva/i)).toBeNull();
 
-    // 2. Apri modale "Scarica calendario", usa Seleziona tutto e salva su cartella locale senza aprire file
+    // 2. Apri modale "Scarica calendario", verifica accordion default, espansione gruppi, selezione singola/gruppo e salvataggio locale
     fireEvent.click(screen.getByRole("button", {name: /↓ Scarica calendario/i}));
     const downloadDialog = await waitFor(() => screen.getByRole("dialog", {name: /Scarica calendario/i}));
     await waitFor(() => expect(within(downloadDialog).getByText("Calendario_Eventi.xlsx")).not.toBeNull());
+
+    const mainGroupToggle = within(downloadDialog).getByRole("button", {name: /Calendario generale \(finestra 6 mesi\)/i});
+    const reportGroupToggle = within(downloadDialog).getByRole("button", {name: /Report sale \(finestra 6 mesi\)/i});
+    const year2026GroupToggle = within(downloadDialog).getByRole("button", {name: /Calendario generale — Anno 2026/i});
+
+    expect(mainGroupToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(reportGroupToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(year2026GroupToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(downloadDialog).queryByText("Centro_Sociale.pdf")).toBeNull();
+    expect(within(downloadDialog).queryByText("Calendario_Eventi_2026_pubblico.pdf")).toBeNull();
+
+    // Espandi gli altri due gruppi e verifica visibilità file
+    fireEvent.click(reportGroupToggle);
+    fireEvent.click(year2026GroupToggle);
+    expect(reportGroupToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(year2026GroupToggle.getAttribute("aria-expanded")).toBe("true");
     expect(within(downloadDialog).getByText("Centro_Sociale.pdf")).not.toBeNull();
     expect(within(downloadDialog).getByText("Calendario_Eventi_2026_pubblico.pdf")).not.toBeNull();
+
+    // Seleziona singolo file e poi gruppo Report sale, quindi deseleziona per testare Seleziona tutto
+    fireEvent.click(within(downloadDialog).getByLabelText("Seleziona Calendario_Eventi.xlsx"));
+    expect(within(downloadDialog).getByRole("button", {name: /↓ Scarica selezionati \(1\)/i})).not.toBeNull();
+    fireEvent.click(within(downloadDialog).getByLabelText("Seleziona gruppo Report sale (finestra 6 mesi)"));
+    expect(within(downloadDialog).getByRole("button", {name: /↓ Scarica selezionati \(2\)/i})).not.toBeNull();
 
     fireEvent.click(within(downloadDialog).getByLabelText("Seleziona tutto"));
     fireEvent.click(within(downloadDialog).getByRole("button", {name: /↓ Scarica selezionati \(3\)/i}));

@@ -34,6 +34,8 @@ export function CalendarDownloadModal({
   const [downloading, setDownloading] = React.useState(false);
   const [error, setError] = React.useState("");
   const [confirmation, setConfirmation] = React.useState("");
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({});
+  const initializedExpansionRef = React.useRef(false);
 
   const loadFiles = React.useCallback(async () => {
     setLoading(true);
@@ -62,6 +64,8 @@ export function CalendarDownloadModal({
 
   React.useEffect(() => {
     if (!open) return;
+    initializedExpansionRef.current = false;
+    setExpandedGroups({});
     setSelectedIds({});
     setConfirmation("");
     setError("");
@@ -78,6 +82,37 @@ export function CalendarDownloadModal({
     }
     return Array.from(groups.entries());
   }, [files]);
+
+  React.useEffect(() => {
+    if (!open || initializedExpansionRef.current || groupedFiles.length === 0) return;
+    initializedExpansionRef.current = true;
+    const defaultEntry =
+      groupedFiles.find(([name]) => {
+        const low = name.trim().toLowerCase();
+        return low === "calendario generale (finestra 6 mesi)" || low.startsWith("calendario generale (finestra 6 mesi)");
+      }) || groupedFiles[0];
+    if (defaultEntry) {
+      setExpandedGroups({[defaultEntry[0]]: true});
+    }
+  }, [open, groupedFiles]);
+
+  const toggleGroupExpanded = React.useCallback((groupName: string) => {
+    setExpandedGroups(prev => ({...prev, [groupName]: !prev[groupName]}));
+  }, []);
+
+  const toggleGroupSelection = React.useCallback((groupItems: CalendarDownloadableFile[], checked: boolean) => {
+    setSelectedIds(prev => {
+      const next = {...prev};
+      for (const file of groupItems) {
+        if (checked) {
+          next[file.id] = true;
+        } else {
+          delete next[file.id];
+        }
+      }
+      return next;
+    });
+  }, []);
 
   if (!open) return null;
 
@@ -214,52 +249,54 @@ export function CalendarDownloadModal({
 
   return (
     <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) onClose();}}>
-      <div className="dialog calModal" role="dialog" aria-modal="true" aria-labelledby="calDownloadDialogTitle">
-        <div className="dialogTop">
-          <div>
-            <div className="eyebrow">ESPORTAZIONI SHAREPOINT</div>
-            <h2 id="calDownloadDialogTitle">Scarica calendario</h2>
+      <div className="dialog calModal calDownloadModal" role="dialog" aria-modal="true" aria-labelledby="calDownloadDialogTitle">
+        <div className="calDownloadHeader">
+          <div className="dialogTop">
+            <div>
+              <div className="eyebrow">ESPORTAZIONI SHAREPOINT</div>
+              <h2 id="calDownloadDialogTitle">Scarica calendario</h2>
+            </div>
+            <button type="button" className="squareBtn" onClick={onClose} aria-label="Chiudi finestra">✕</button>
           </div>
-          <button type="button" className="squareBtn" onClick={onClose} aria-label="Chiudi finestra">✕</button>
-        </div>
 
-        <p>
-          Seleziona uno o più file generati nelle cartelle SharePoint configurate (calendario principale, report sale Centro Sociale / Sala Provveditori e sottocartelle annuali) per salvarli localmente in una cartella a tua scelta. I file non verranno aperti automaticamente al termine del salvataggio.
-        </p>
+          <p className="calDownloadDesc">
+            Seleziona uno o più file generati nelle cartelle SharePoint configurate (calendario principale, report sale Centro Sociale / Sala Provveditori e sottocartelle annuali) per salvarli localmente in una cartella a tua scelta. I file non verranno aperti automaticamente al termine del salvataggio.
+          </p>
 
-        {error && (
-          <div className="calBanner error" role="alert">
-            <span>{error}</span>
+          {error && (
+            <div className="calBanner error" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+          {confirmation && (
+            <div className="calBanner ok" role="status">
+              <span>✓ {confirmation}</span>
+            </div>
+          )}
+
+          <div className="calDownloadTopBar">
+            <label className="calSelectAllLabel">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                disabled={loading || files.length === 0}
+                aria-label="Seleziona tutto"
+                onChange={e => toggleAll(e.target.checked)}
+              />
+              <span>Seleziona tutto</span>
+            </label>
+            <span className="calListSelCount">
+              <strong>{selectedList.length}</strong> {selectedList.length === 1 ? "selezionato" : "selezionati"} su {files.length}
+            </span>
+            <button
+              type="button"
+              className="btn plain small"
+              disabled={loading || downloading}
+              onClick={() => void loadFiles()}
+            >
+              ↻ Aggiorna elenco
+            </button>
           </div>
-        )}
-        {confirmation && (
-          <div className="calBanner ok" role="status">
-            <span>✓ {confirmation}</span>
-          </div>
-        )}
-
-        <div className="calDownloadTopBar">
-          <label className="calSelectAllLabel">
-            <input
-              type="checkbox"
-              checked={allSelected}
-              disabled={loading || files.length === 0}
-              aria-label="Seleziona tutto"
-              onChange={e => toggleAll(e.target.checked)}
-            />
-            <span>Seleziona tutto</span>
-          </label>
-          <span className="calListSelCount">
-            <strong>{selectedList.length}</strong> {selectedList.length === 1 ? "selezionato" : "selezionati"} su {files.length}
-          </span>
-          <button
-            type="button"
-            className="btn plain small"
-            disabled={loading || downloading}
-            onClick={() => void loadFiles()}
-          >
-            ↻ Aggiorna elenco
-          </button>
         </div>
 
         <div className="calDownloadBody">
@@ -273,47 +310,78 @@ export function CalendarDownloadModal({
               <p>Apri Impostazioni ed esegui «Aggiorna i file SharePoint» per generare i file Excel, DOCX e PDF.</p>
             </div>
           ) : (
-            groupedFiles.map(([groupName, groupItems]) => (
-              <section key={groupName} className="calDownloadGroupBox" aria-label={groupName}>
-                <div className="calDownloadGroupTitle">
-                  <span>{groupName}</span>
-                  <small>{groupItems.length} {groupItems.length === 1 ? "file" : "file"}</small>
-                </div>
-                <div className="calDownloadFileList">
-                  {groupItems.map(file => {
-                    const checked = Boolean(selectedIds[file.id]);
-                    return (
-                      <label key={file.id} className={`calDownloadRow ${checked ? "selected" : ""}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          aria-label={`Seleziona ${file.relativePath || file.filename}`}
-                          onChange={e => {
-                            const nextChecked = e.target.checked;
-                            setSelectedIds(prev => ({...prev, [file.id]: nextChecked}));
-                          }}
-                        />
-                        <span className={`calDownloadExt ext-${file.ext.toLowerCase()}`}>{file.ext.toUpperCase()}</span>
-                        <div className="calDownloadFileInfo">
-                          <strong>{file.filename}</strong>
-                          <small>
-                            {file.relativePath !== file.filename ? `${file.relativePath} · ` : ""}
-                            {file.sourceLabel}
-                          </small>
-                        </div>
-                        <span className="calDownloadMeta">
-                          {formatFileSize(file.size)} · {formatIsoDateTimeIt(file.updatedAt)}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </section>
-            ))
+            groupedFiles.map(([groupName, groupItems]) => {
+              const isExpanded = Boolean(expandedGroups[groupName]);
+              const groupSelectedCount = groupItems.filter(f => Boolean(selectedIds[f.id])).length;
+              const allGroupSelected = groupItems.length > 0 && groupSelectedCount === groupItems.length;
+              const someGroupSelected = groupSelectedCount > 0 && !allGroupSelected;
+
+              return (
+                <section key={groupName} className="calDownloadGroupBox" aria-label={groupName}>
+                  <div className={`calDownloadGroupTitle ${isExpanded ? "expanded" : "collapsed"}`}>
+                    <label className="calDownloadGroupCheck" title={`Seleziona tutti i file in ${groupName}`}>
+                      <input
+                        type="checkbox"
+                        checked={allGroupSelected}
+                        ref={el => {
+                          if (el) el.indeterminate = someGroupSelected;
+                        }}
+                        aria-label={`Seleziona gruppo ${groupName}`}
+                        onChange={e => toggleGroupSelection(groupItems, e.target.checked)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="calDownloadGroupToggle"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleGroupExpanded(groupName)}
+                    >
+                      <span className="calDownloadChevron" aria-hidden="true">{isExpanded ? "▼" : "▶"}</span>
+                      <span className="calDownloadGroupName">{groupName}</span>
+                      <small className="calDownloadGroupCount">
+                        {groupSelectedCount > 0 ? `${groupSelectedCount}/` : ""}
+                        {groupItems.length} file
+                      </small>
+                    </button>
+                  </div>
+                  {isExpanded && (
+                    <div className="calDownloadFileList">
+                      {groupItems.map(file => {
+                        const checked = Boolean(selectedIds[file.id]);
+                        return (
+                          <label key={file.id} className={`calDownloadRow ${checked ? "selected" : ""}`}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={`Seleziona ${file.relativePath || file.filename}`}
+                              onChange={e => {
+                                const nextChecked = e.target.checked;
+                                setSelectedIds(prev => ({...prev, [file.id]: nextChecked}));
+                              }}
+                            />
+                            <span className={`calDownloadExt ext-${file.ext.toLowerCase()}`}>{file.ext.toUpperCase()}</span>
+                            <div className="calDownloadFileInfo">
+                              <strong>{file.filename}</strong>
+                              <small>
+                                {file.relativePath !== file.filename ? `${file.relativePath} · ` : ""}
+                                {file.sourceLabel}
+                              </small>
+                            </div>
+                            <span className="calDownloadMeta">
+                              {formatFileSize(file.size)} · {formatIsoDateTimeIt(file.updatedAt)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </div>
 
-        <div className="dialogActions calModalActions">
+        <div className="dialogActions calModalActions calDownloadFooter">
           <button type="button" className="btn light" onClick={onClose}>Chiudi</button>
           <button
             type="button"
