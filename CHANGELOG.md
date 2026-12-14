@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.5-beta.1] - 2026-12-14
+### Riordino header Calendario, modale Scarica calendario e backup automatico avvio/chiusura
+- **Header Calendario riordinato e comandi spostati in Impostazioni (`CalendarTool.tsx`, `workspace.css`)**: barra superiore più pulita e focalizzata sulle azioni operative quotidiane, con funzioni amministrative/manutenzione raccolte nella sezione Impostazioni e pulsante dedicato per l'aggiornamento manuale da SharePoint (`/api/calendar/refresh`).
+- **Nuova modale Scarica calendario (`CalendarDownloadModal.tsx`, `engine/calendar_tools.py`, `server.py`)**: selezione guidata dei file export SharePoint (`.xlsx`, `.docx`, `.pdf`) da cartella principale e cartelle dedicate, con salvataggio diretto in una cartella locale (Electron) o download archivio ZIP.
+- **Backup automatico all'avvio e alla chiusura (`engine/calendar_tools.py`, `server.py`, `desktop/main.cjs`)**: snapshot automatico degli eventi SharePoint all'avvio e prima della chiusura/aggiornamento/disinstallazione dell'app con retention a 30 giorni e indicatore `lastBackupAt` in UI.
+
+---
+
 ## [0.15.4-beta.1] - 2026-12-14
 ### Vista Elenco Calendario prefiltrata dalla data odierna senza auto-scroll
 - **Filtro `Da data` preimpostato a oggi in vista Elenco (`CalendarTool.tsx`)**: all'apertura dello strumento, il campo **Da data** della vista *Elenco* parte automaticamente dal giorno odierno (`todayIso()`), lasciando **A data** aperto (con possibilità di premere **Azzera date** per includere anche gli eventi passati).
