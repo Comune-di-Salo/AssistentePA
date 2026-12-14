@@ -1310,20 +1310,25 @@ describe("strumento Calendario condiviso SharePoint", () => {
     await waitFor(() => expect(screen.getByRole("region", {name: "Azioni sugli eventi selezionati"})).not.toBeNull());
     expect(screen.getByLabelText("Seleziona Evento Di Oggi")).not.toBeNull();
 
-    // 4. Elenco: focus/scroll su oggi, range date Da data / A data e selezione massiva attiva
+    // 4. Elenco: filtro Da data preimpostato a oggi, nessun auto-scroll, A data / Azzera date e selezione massiva attiva
+    scrollSpy.mockClear();
     fireEvent.click(screen.getByRole("tab", {name: /Elenco/i}));
-    await waitFor(() => expect(screen.getByText("Evento Passato Lontano")).not.toBeNull());
-    const todayCard = document.querySelector('[data-today-target="true"]') as HTMLElement | null;
-    expect(todayCard).not.toBeNull();
-    expect(todayCard?.textContent).toContain("Evento Di Oggi");
-    expect(scrollSpy).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText("Evento Di Oggi")).not.toBeNull());
+    const dateFromInput = screen.getByLabelText("Da data") as HTMLInputElement;
+    const dateToInput = screen.getByLabelText("A data") as HTMLInputElement;
+    expect(dateFromInput.value).toBe(todayStr);
+    expect(dateToInput.value).toBe("");
+    expect(screen.queryByText("Evento Passato Lontano")).toBeNull();
+    expect(screen.getByText("Evento Domani")).not.toBeNull();
+    expect(scrollSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Da data"), {target: {value: todayStr}});
-    fireEvent.change(screen.getByLabelText("A data"), {target: {value: todayStr}});
+    fireEvent.change(dateToInput, {target: {value: todayStr}});
     expect(screen.queryByText("Evento Passato Lontano")).toBeNull();
     expect(screen.queryByText("Evento Domani")).toBeNull();
     expect(screen.getByText("Evento Di Oggi")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Azzera date"}));
+    expect(dateFromInput.value).toBe("");
+    expect(dateToInput.value).toBe("");
     expect(screen.getByText("Evento Passato Lontano")).not.toBeNull();
     expect(screen.getByText("Evento Domani")).not.toBeNull();
 

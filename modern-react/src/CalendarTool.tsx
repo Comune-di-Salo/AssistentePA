@@ -695,8 +695,6 @@ export function CalendarTool({
   const [cursorMonth, setCursorMonth] = React.useState(now.getMonth());
   const monthTodayCellRef = React.useRef<HTMLDivElement | null>(null);
   const monthAutoScrolledRef = React.useRef(false);
-  const listTodayTargetRef = React.useRef<HTMLDivElement | null>(null);
-  const listAutoScrolledRef = React.useRef(false);
 
   // Filtri
   const [search, setSearch] = React.useState("");
@@ -707,7 +705,7 @@ export function CalendarTool({
   const [filterVisibility, setFilterVisibility] = React.useState("");
   const [filterStatus, setFilterStatus] = React.useState("");
   const [filterAuthor, setFilterAuthor] = React.useState("");
-  const [listDateFrom, setListDateFrom] = React.useState("");
+  const [listDateFrom, setListDateFrom] = React.useState(() => todayIso());
   const [listDateTo, setListDateTo] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
   const [onlyIncomplete, setOnlyIncomplete] = React.useState(false);
@@ -1879,12 +1877,6 @@ export function CalendarTool({
 
   const todayStr = todayIso();
 
-  const listTodayTargetId = React.useMemo(() => {
-    if (listEvents.length === 0) return "";
-    const upcoming = listEvents.find(ev => (ev.endDate || ev.startDate) >= todayStr);
-    return (upcoming || listEvents[listEvents.length - 1]).id;
-  }, [listEvents, todayStr]);
-
   React.useEffect(() => {
     if (viewMode !== "month") {
       monthAutoScrolledRef.current = false;
@@ -1898,20 +1890,6 @@ export function CalendarTool({
       monthAutoScrolledRef.current = true;
     }
   }, [viewMode, cursorYear, cursorMonth, calState?.events]);
-
-  React.useEffect(() => {
-    if (viewMode !== "list") {
-      listAutoScrolledRef.current = false;
-      return;
-    }
-    if (listAutoScrolledRef.current) return;
-    const el = listTodayTargetRef.current;
-    if (el) {
-      el.scrollIntoView?.({behavior: "auto", block: "center"});
-      el.focus?.({preventScroll: true});
-      listAutoScrolledRef.current = true;
-    }
-  }, [viewMode, listTodayTargetId]);
 
   const next30VisibleIds = React.useMemo(() => {
     const seen = new Set<string>();
@@ -3024,13 +3002,9 @@ export function CalendarTool({
                   {listEvents.map(ev => {
                     const isChecked = Boolean(selectedListIds[ev.id]);
                     const isTodayCard = ev.startDate <= todayStr && (ev.endDate || ev.startDate) >= todayStr;
-                    const isTodayTarget = ev.id === listTodayTargetId;
                     return (
                       <div
                         key={ev.id}
-                        ref={isTodayTarget ? listTodayTargetRef : undefined}
-                        tabIndex={isTodayTarget ? -1 : undefined}
-                        data-today-target={isTodayTarget ? "true" : undefined}
                         className={`calListCard ${ev.status === "da_confermare" ? "draft" : ""} ${isChecked ? "selected" : ""} ${isTodayCard ? "todayCard" : ""}`}
                       >
                         <div className="calListCheckCol">

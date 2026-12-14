@@ -5,6 +5,20 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.4] - 2026-12-14
+### Rilascio Stabile: Vista Elenco Calendario prefiltrata dalla data odierna senza auto-scroll
+- **Filtro `Da data` preimpostato a oggi in vista Elenco (`CalendarTool.tsx`)**: all'apertura dello strumento, il campo **Da data** della vista *Elenco* parte automaticamente dal giorno odierno (`todayIso()`), lasciando **A data** aperto (con possibilità di premere **Azzera date** per includere anche gli eventi passati).
+- **Rimosso lo scroll automatico in vista Elenco**: eliminato `scrollIntoView` nella vista *Elenco* mantenendo in evidenza il badge `OGGI` sugli eventi del giorno corrente (lo scroll automatico sul giorno corrente resta attivo nella sola griglia mensile *Calendario*).
+
+---
+
+## [0.15.4-beta.1] - 2026-12-14
+### Vista Elenco Calendario prefiltrata dalla data odierna senza auto-scroll
+- **Filtro `Da data` preimpostato a oggi in vista Elenco (`CalendarTool.tsx`)**: all'apertura dello strumento, il campo **Da data** della vista *Elenco* parte automaticamente dal giorno odierno (`todayIso()`), lasciando **A data** aperto (con possibilità di premere **Azzera date** per includere anche gli eventi passati).
+- **Rimosso lo scroll automatico in vista Elenco**: eliminato `scrollIntoView` nella vista *Elenco* mantenendo in evidenza il badge `OGGI` sugli eventi del giorno corrente (lo scroll automatico sul giorno corrente resta attivo nella sola griglia mensile *Calendario*).
+
+---
+
 ## [0.15.3] - 2026-12-14
 ### Rilascio Stabile: Notifiche reali del Calendario in Home (solo eventi futuri) e rimozione segnaposto
 - **Notifiche live dal Calendario in Home (`DashboardHome.tsx`, `calendarAlerts.ts`)**: sostituiti tutti i segnaposto con gli avvisi reali provenienti da `/api/calendar/state` per **eventi da confermare**, **eventi ANC da notificare**, **sovrapposizioni sale rilevate** ed **eventi con dati mancanti**, con collegamento diretto al Calendario.
