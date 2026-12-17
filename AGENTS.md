@@ -8,9 +8,10 @@ Queste regole sono sempre attive per tutto il workspace `Assistente PA` (allinea
 
 - **REGOLA 0 (STOP SU AMBIGUITÀ)**: Se incontri requisiti ambigui, scelte architetturali dubbie o conflitti nel codice, fermati immediatamente e chiedi conferma all'utente prima di intervenire.
 
-- **REGOLA 1 (MAPPA PROGETTO)**: Prima di cercare file nel repository, leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini un file, aggiorna `PROJECT_MAP.md` mantenendolo sotto le 70 righe prima di chiudere il turno.
+- **REGOLA 1 (MAPPA PROGETTO)**: Prima di cercare file nel repository, leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini un file, aggiorna `PROJECT_MAP.md` mantenendolo sotto le **120 righe** prima di chiudere il turno. `PROJECT_MAP.md` deve restare **solo un indice ad alto livello** (cartelle, file principali, ruolo sintetico di una riga ciascuno e indice finale con link ai file in `docs/skills/`), evitando spiegazioni lunghe o tutorial (che vanno spostati in `docs/skills/`).
 
 - **REGOLA 2 (SKILL DI DOMINIO)**: Prima di intervenire su un'area coperta da una skill di workspace in `.agents/skills/` (e dal relativo manuale in `docs/skills/`), leggila e rispettane i vincoli:
+  - Architettura a layer, Funzioni/keep-alive, routing/Dashboard o `engine/core/` → `docs/skills/architecture.md`
   - Moduli PDF / OCR / `.p7m` / PDF/A / AcroForm / pagoPA → `.agents/skills/pdf-engine/SKILL.md` (`docs/skills/pdf_engine.md`)
   - Calendario condiviso SharePoint / report sale / sicurezza avvio → `.agents/skills/calendar-sync/SKILL.md` (`docs/skills/calendar_sync.md`)
   - Chiamate AI / prompt / adapter / cache SHA-256 → `.agents/skills/ai-orchestrator/SKILL.md` (`docs/skills/ai_orchestrator.md`)
@@ -30,3 +31,8 @@ Queste regole sono sempre attive per tutto il workspace `Assistente PA` (allinea
     3. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa e pusha `origin/main` (`stable`), monitora la build e riporta il working tree locale su `dev`.
   - Attendi sempre la scelta esplicita dell'utente prima di eseguire operazioni Git.
   - Non usare mai `--force` in nessun comando Git, non toccare mai `main` senza conferma esplicita e ricorda che `dev` / `origin/dev` corrisponde al canale `beta` su GitHub (non esiste un ramo `beta` separato).
+
+- **REGOLA 7 (PERSISTENZA KEEP-ALIVE FUNZIONI)**: Gli **Strumenti standalone** della sezione `STRUMENTI` mantengono il ciclo di vita standard (con `unmount` al cambio scheda). Al contrario, **qualsiasi nuova Funzione aggiunta in futuro** nella sezione `FUNZIONI` deve obbligatoriamente:
+  a) essere registrata nel registro di navigazione delle Funzioni (`OFFICE_FUNCTIONS` in `modern-react/src/RoleKeepAliveHost.tsx`) e nel wrapper di persistenza `keep-alive` dedicato alle Funzioni (CSS `display: none` / `hidden` dopo il primo mount, senza `unmount` al cambio scheda);
+  b) non interrompere chiamate API o elaborazioni asincrone in corso al cambio scheda (vietato usare `AbortController` o cleanup distruttivi legati al semplice cambio scheda);
+  c) mantenere attivo l'indicatore discreto di attività nella barra laterale (`onActivityChange`) finché un task in background è in esecuzione.

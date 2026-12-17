@@ -4,6 +4,7 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
 
 ## 1. Compatibilità Multi-Utente SharePoint (`min_required_version`)
 - **Modifiche a schema `.json` eventi o logica di sync**: incrementare obbligatoriamente `min_required_version` in `version.json` (e allineare il fallback `DEFAULT_MIN_REQUIRED_VERSION` in `engine/startup_safety.py`) per bloccare le versioni obsolete dei colleghi prima che scrivano dati incompatibili.
+- **Aggiunte puramente additive all'anagrafica sale (`spazi.json` / `DEFAULT_SPACES`, es. `Biblioteca Aula Corsi`)**: se non modificano lo schema dei file `evt_*.json` né eseguono migrazioni sullo storico eventi, restano retrocompatibili e **non** richiedono l'incremento di `min_required_version`.
 - **Modifiche solo UI o puramente locali**: mantenere `min_required_version` invariata.
 
 ## 2. Migrazioni Incrementali Idempotenti
@@ -24,7 +25,7 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
   - `engine/startup_safety.py` (`DEFAULT_MIN_REQUIRED_VERSION`, fallback da allineare quando cambia `version.json`)
 - **Documentazione e note di rilascio**:
   - `CHANGELOG.md` (estratto automaticamente da `.github/workflows/release.yml` tramite intestazione `## [<versione>]`)
-  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.7` / `v0.15.7-beta.1` con Dashboard Home, Calendario condiviso SharePoint, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
+  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.7` (stabile) / `v0.15.8-beta.1` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
 - **Fallback statici non primari**:
   - `installer.iss` (`#define MyAppVersion` / `#define AppChannel`, sovrascritti dalla CI con `/DMyAppVersion` e `/DAppChannel`)
   - `modern-react/src/App.tsx` (`FALLBACK_VERSION`, usato solo se `pkg.version` mancasse)

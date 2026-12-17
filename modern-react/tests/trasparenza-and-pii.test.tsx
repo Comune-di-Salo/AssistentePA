@@ -40,7 +40,7 @@ describe("funzioni ufficio e barra laterale a 2 sezioni", () => {
     expect(functionsSection.textContent).not.toContain("QR Code Generator");
     expect(functionsSection.textContent).not.toContain("Calendario");
 
-    // Entra nelle funzioni in sviluppo (tutte tranne Trasparenza): mostra il banner di blocco al posto degli strumenti associati
+    // Entra nelle funzioni in sviluppo: mostra il banner di blocco al posto degli strumenti associati
     fireEvent.click(screen.getByTitle("Affidamenti diretti < 5k"));
     expect(screen.getByRole("heading", {level: 1, name: /Affidamenti diretti < 5k/i})).not.toBeNull();
     expect(screen.getByRole("status", {name: /Funzione Affidamenti diretti < 5k in sviluppo e attualmente bloccata/i})).not.toBeNull();
@@ -60,16 +60,21 @@ describe("funzioni ufficio e barra laterale a 2 sezioni", () => {
     expect(screen.getByRole("status", {name: /Funzione Gestione palestre in sviluppo e attualmente bloccata/i})).not.toBeNull();
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
+    // Passaggio a Manifestazioni (attiva): mostra avvisi eventi + 3 card strumenti (Calendario e Statistiche attivi, 1 bloccata)
     fireEvent.click(screen.getByTitle("Manifestazioni"));
     expect(screen.getByRole("heading", {level: 1, name: "Manifestazioni"})).not.toBeNull();
-    expect(screen.getByRole("status", {name: /Funzione Manifestazioni in sviluppo e attualmente bloccata/i})).not.toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "Avvisi e notifiche eventi"})).not.toBeNull();
+    expect(screen.queryByRole("status", {name: /Funzione Manifestazioni in sviluppo e attualmente bloccata/i})).toBeNull();
+    expect((screen.getByRole("button", {name: /Calendario.*Apri Calendario/i}) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", {name: /Statistiche.*Apri Statistiche/i}) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", {name: /Organizza e gestisci un evento/i}) as HTMLButtonElement).disabled).toBe(true);
     expect(document.querySelectorAll(".roleWorkspace .homeToolCard")).toHaveLength(0);
 
     // Apertura dello strumento Calendario dalla sezione STRUMENTI
     fireEvent.click(screen.getByTitle("Calendario"));
     expect(screen.getByRole("heading", {level: 1, name: "Calendario"})).not.toBeNull();
 
-    // Passaggio diretto a Trasparenza dalla barra laterale (unica funzione attiva)
+    // Passaggio diretto a Trasparenza dalla barra laterale (funzione attiva)
     fireEvent.click(screen.getByTitle("Trasparenza"));
     expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
   });

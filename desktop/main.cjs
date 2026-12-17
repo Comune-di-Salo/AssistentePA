@@ -472,6 +472,29 @@ function registerIpc() {
     return false;
   });
 
+  ipcMain.handle('pdfsuite:show-in-folder', async (_event, targetPath) => {
+    try {
+      const p = String(targetPath || '').trim();
+      if (!p) return false;
+      if (fs.existsSync(p)) {
+        if (fs.statSync(p).isDirectory()) {
+          await shell.openPath(p);
+        } else {
+          shell.showItemInFolder(p);
+        }
+        return true;
+      }
+      const parent = path.dirname(p);
+      if (parent && parent !== p && fs.existsSync(parent) && fs.statSync(parent).isDirectory()) {
+        await shell.openPath(parent);
+        return true;
+      }
+    } catch (_) {
+      // ignora
+    }
+    return false;
+  });
+
   ipcMain.handle('pdfsuite:save-file', async (_event, payload) => {
     try {
       const opts = payload && typeof payload === 'object' ? payload : {};

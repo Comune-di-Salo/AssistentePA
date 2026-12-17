@@ -171,6 +171,8 @@ class RoomConfig:
         if not split_group:
             if cs_flag:
                 split_group = "centro_sociale"
+            elif clean_id.startswith("biblioteca_") or normalize_room_key(clean_name).startswith("biblioteca"):
+                split_group = "biblioteca"
             elif normalize_room_key(clean_name) == "sala provveditori":
                 split_group = "sala_provveditori"
 
@@ -225,6 +227,7 @@ OFFICIAL_ROOMS: tuple[RoomConfig, ...] = (
     RoomConfig("biblioteca_auditorium", "Biblioteca Auditorium", "#e81cff", "#ffffff", "spazi", True),
     RoomConfig("biblioteca_spazio_bimbi", "Biblioteca Spazio Bimbi", "#d946ef", "#ffffff", "spazi", True),
     RoomConfig("biblioteca_salotto_cultura", "Biblioteca Salotto Cultura", "#c026d3", "#ffffff", "spazi", True),
+    RoomConfig("biblioteca_aula_corsi", "Biblioteca Aula Corsi", "#a21caf", "#ffffff", "spazi", True),
     RoomConfig("auditorium_ceccato", "Auditorium P. Ceccato", "#fde047", "#3b2f00", "spazi", True),
     RoomConfig("centro_sociale_sala_conferenze", "Centro Sociale Sala Conferenze", "#00d4ff", "#083344", "spazi", True, True, ("Sala Conferenze",), "centro_sociale"),
     RoomConfig("centro_sociale_saletta_ritrovo", "Centro Sociale Saletta di ritrovo", "#22d3ee", "#083344", "spazi", True, True, ("Saletta di ritrovo",), "centro_sociale"),

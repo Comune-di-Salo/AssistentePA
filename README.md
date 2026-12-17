@@ -1,6 +1,6 @@
 # Assistente PA
 
-Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (import/export multi-formato, report sale, modale *Scarica calendario* e backup automatico), assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
+Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (layout A4 verticale, import/export multi-formato, filtri personalizzati, report sale, modale *Scarica calendario* e backup automatico), funzioni **Trasparenza PA** e **Manifestazioni** (con avvisi condivisi, Calendario e Statistiche in `keep-alive`, mentre **Affidamenti diretti < 5k**, **Gestione spazi** e **Gestione palestre** restano predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
 1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.7`)*.
@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.7-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.7-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.7`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,15 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.8-beta.1 (Beta) — Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale e filtri personalizzati
+
+La nuova **Beta (`dev`, `v0.15.8-beta.1`)** introduce importanti novità operative rispetto alla stabile `v0.15.7`:
+
+- **Funzione Manifestazioni attiva e persistenza `keep-alive` delle Funzioni**: sbloccata la Funzione **Manifestazioni** con avvisi condivisi, **Calendario** e **Statistiche** in `keep-alive` interno (`ManifestazioniWorkspace`); introdotto `RoleKeepAliveHost` per mantenere montate le Funzioni al cambio scheda con indicatore discreto di attività in sidebar e slot documento isolati lato backend così da usare gli strumenti PDF standalone senza sovrascrivere il documento aperto in **Trasparenza**.
+- **Statistiche Calendario in sola lettura e report personalizzati**: nuovo modulo **Statistiche** in **Manifestazioni** (strettamente in sola lettura sul DB SharePoint) con KPI, grafici e generazione report personalizzati in **PDF A4 verticale**, **DOCX** e **XLSX**.
+- **Calendario condiviso SharePoint (layout A4 verticale, filtri personalizzati e UX export)**: motore grafico unificato A4 verticale per tutti gli export DOCX/PDF e i report sale (con importatore PDF retrocompatibile), filtri rapidi personalizzati con export mirato, aggiunta della 23ª sala ufficiale **Biblioteca Aula Corsi** e banner post-export con apertura diretta di file e cartella.
+- **Architettura e test**: aggiunta `REGOLA 7` (persistenza `keep-alive` Funzioni) con manuale `docs/skills/architecture.md` ed estese le suite di test Python e Vitest.
 
 ## Novità v0.15.7 (Stabile) e v0.15.7-beta.1 (Beta) — Regole operative native e skill di workspace
 

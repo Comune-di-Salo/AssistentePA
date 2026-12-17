@@ -1,4 +1,5 @@
 import * as React from "react";
+import type {RoleActivityState} from "./RoleKeepAliveHost";
 import type {OfficeRole} from "./types";
 
 type RoleTemplate = {
@@ -8,7 +9,7 @@ type RoleTemplate = {
   bannerNote: string;
 };
 
-const ROLE_TEMPLATES: Record<Exclude<OfficeRole, "trasparenza">, RoleTemplate> = {
+const ROLE_TEMPLATES: Record<Exclude<OfficeRole, "trasparenza" | "manifestazioni">, RoleTemplate> = {
   affidamenti5k: {
     eyebrow: "FUNZIONE UFFICIO / CONTRATTI PUBBLICI · ART. 50 C. 1 LETT. B D.LGS. 36/2023",
     title: "Affidamenti diretti < 5k",
@@ -33,24 +34,20 @@ const ROLE_TEMPLATES: Record<Exclude<OfficeRole, "trasparenza">, RoleTemplate> =
     bannerNote:
       "Le funzionalità dedicate alla gestione delle palestre sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
   },
-  manifestazioni: {
-    eyebrow: "FUNZIONE UFFICIO / EVENTI E CULTURA",
-    title: "Manifestazioni",
-    description:
-      "Area dedicata a pratiche, patrocini, autorizzazioni e fascicoli relativi a eventi e manifestazioni. Questa funzione è attualmente in fase di sviluppo.",
-    bannerNote:
-      "Le funzionalità dedicate alle manifestazioni sono ancora in fase di realizzazione e questa sezione è attualmente bloccata.",
-  },
 };
 
 export function AffidamentiWorkspace({
   role = "affidamenti5k",
   onBackHome,
   onOpenTrasparenza,
+  isActive: _isActive = true,
+  onActivityChange: _onActivityChange,
 }: {
-  role?: Exclude<OfficeRole, "trasparenza">;
+  role?: Exclude<OfficeRole, "trasparenza" | "manifestazioni">;
   onBackHome: () => void;
   onOpenTrasparenza?: () => void;
+  isActive?: boolean;
+  onActivityChange?: (activity: RoleActivityState) => void;
 }) {
   const tpl = ROLE_TEMPLATES[role] || ROLE_TEMPLATES.affidamenti5k;
 

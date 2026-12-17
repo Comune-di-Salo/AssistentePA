@@ -6,6 +6,7 @@ import {createRoot} from "react-dom/client";
 import {PDFTools} from "./PDFTools";
 import type {PDFTool} from "./PDFTools";
 import {TrasparenzaWorkspace} from "./TrasparenzaWorkspace";
+import {ManifestazioniWorkspace} from "./ManifestazioniWorkspace";
 import {AffidamentiWorkspace} from "./AffidamentiWorkspace";
 import {QRCodeTool} from "./QRCodeTool";
 import {CalendarTool} from "./CalendarTool";
@@ -14,18 +15,17 @@ import {EditPdfTool} from "./EditPdfTool";
 import {DashboardHome} from "./DashboardHome";
 import {OperatorProfileModal, isValidOperatorEmail} from "./OperatorProfileModal";
 import {LegacyResiduesModal, MissingPathsModal, VersionBlockedModal} from "./StartupSafetyModals";
+import {
+  OFFICE_FUNCTIONS,
+  OFFICE_FUNCTION_MAP,
+  RoleKeepAliveHost,
+  isOfficeFunction,
+} from "./RoleKeepAliveHost";
+import type {RoleActivityState} from "./RoleKeepAliveHost";
 import type {AiConfig, DownloadProgress, OfficeRole, OperatorProfile, PiiStatus, PiiSuggestResponse, StartupSafetyReport, TrasparenzaSession, UploadMeta, VersionPolicyStatus} from "./types";
 import pkg from "../package.json";
 
-type Screen = "home" | "role-trasparenza" | "role-area" | "edit-pdf" | "settings" | "help" | "tools" | "qr" | "calendar" | "ocr";
-
-const ROLE_LABELS: Record<OfficeRole, string> = {
-  trasparenza: "Trasparenza",
-  affidamenti5k: "Affidamenti < 5k",
-  spazi: "Gestione spazi",
-  palestre: "Gestione palestre",
-  manifestazioni: "Manifestazioni",
-};
+type Screen = "home" | "role" | "edit-pdf" | "settings" | "help" | "tools" | "qr" | "calendar" | "ocr";
 
 const glyphs: Record<string, string> = {
   home: "M3 10 12 3l9 7v10H3V10z M9 20v-7h6v7",
@@ -80,7 +80,7 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.15.7-beta.1";
+const FALLBACK_VERSION = pkg.version || "0.15.8-beta.1";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
@@ -136,6 +136,9 @@ const emptyTrasparenzaSession: TrasparenzaSession = {
 
 const seedState = {
   activeRole: null as OfficeRole | null,
+  mountedRoles: [] as OfficeRole[],
+  roleActivities: {} as Partial<Record<OfficeRole, RoleActivityState>>,
+  aiConfigVersion: 0,
   screen: "home" as Screen,
   tool: "redact" as PDFTool,
   toolInstanceKey: 0,
@@ -168,6 +171,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   unsubscribeUpdates: any;
   piiPollTimer: number | null;
   networkPollTimer: number | null;
+  roleActivityHandlers: Partial<Record<OfficeRole, (activity: RoleActivityState) => void>>;
   constructor(props: any) {
     super(props);
     this.state = {
@@ -177,6 +181,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     this.unsubscribeUpdates = null;
     this.piiPollTimer = null;
     this.networkPollTimer = null;
+    this.roleActivityHandlers = {};
   }
   handleBrowserOnline = () => {
     this.setState({isOnline: true});
@@ -410,13 +415,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         body: JSON.stringify({addApiKey: rawKey}),
       });
       const modelsList = updated.aiModels || updated.geminiModels || [];
-      this.setState({
+      this.setState(prev => ({
         aiConfig: updated,
+        aiConfigVersion: prev.aiConfigVersion + 1,
         settingsApiKey: "",
         settingsModels: modelsList.join(", "),
         notice: "Chiave API aggiunta sul PC e ordine di fallback aggiornato automaticamente.",
         error: "",
-      });
+      }));
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
@@ -430,12 +436,13 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         body: JSON.stringify({removeApiKeyId: keyId}),
       });
       const modelsList = updated.aiModels || updated.geminiModels || [];
-      this.setState({
+      this.setState(prev => ({
         aiConfig: updated,
+        aiConfigVersion: prev.aiConfigVersion + 1,
         settingsModels: modelsList.join(", "),
         notice: "Chiave API rimossa dalla configurazione locale.",
         error: "",
-      });
+      }));
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
@@ -449,12 +456,13 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         body: JSON.stringify({moveApiKey: {id: keyId, direction}}),
       });
       const modelsList = updated.aiModels || updated.geminiModels || [];
-      this.setState({
+      this.setState(prev => ({
         aiConfig: updated,
+        aiConfigVersion: prev.aiConfigVersion + 1,
         settingsModels: modelsList.join(", "),
         notice: "Priorità delle chiavi API aggiornata.",
         error: "",
-      });
+      }));
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
@@ -468,12 +476,13 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         body: JSON.stringify({resetAiModels: true}),
       });
       const modelsList = updated.aiModels || updated.geminiModels || [];
-      this.setState({
+      this.setState(prev => ({
         aiConfig: updated,
+        aiConfigVersion: prev.aiConfigVersion + 1,
         settingsModels: modelsList.join(", "),
         notice: "Ordine di fallback ripristinato automaticamente in base alle chiavi inserite.",
         error: "",
-      });
+      }));
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
@@ -494,13 +503,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         body: JSON.stringify(payload),
       });
       const modelsList = updated.aiModels || updated.geminiModels || [];
-      this.setState({
+      this.setState(prev => ({
         aiConfig: updated,
+        aiConfigVersion: prev.aiConfigVersion + 1,
         settingsApiKey: "",
         settingsModels: modelsList.join(", "),
         notice: "Configurazione Assistente AI salvata sul PC.",
         error: "",
-      });
+      }));
     } catch (err: any) {
       this.setState({error: err?.message || String(err)});
     }
@@ -636,22 +646,63 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   };
 
   enterRole = (role: OfficeRole) => {
-    this.setState({
+    if (!isOfficeFunction(role)) return;
+    this.setState(prev => ({
       activeRole: role,
-      screen: role === "trasparenza" ? "role-trasparenza" : "role-area",
+      mountedRoles: prev.mountedRoles.includes(role) ? prev.mountedRoles : [...prev.mountedRoles, role],
+      screen: "role",
       error: "",
       notice: "",
+    }));
+  };
+
+  handleRoleActivityChange = (role: OfficeRole, activity: RoleActivityState) => {
+    this.setState(prev => {
+      const current = prev.roleActivities[role];
+      if (current && current.active === activity.active && current.label === activity.label) {
+        return null;
+      }
+      return {
+        roleActivities: {
+          ...prev.roleActivities,
+          [role]: activity,
+        },
+      };
     });
   };
 
+  getRoleActivityHandler = (role: OfficeRole) => {
+    if (!this.roleActivityHandlers[role]) {
+      this.roleActivityHandlers[role] = (activity: RoleActivityState) => {
+        this.handleRoleActivityChange(role, activity);
+      };
+    }
+    return this.roleActivityHandlers[role]!;
+  };
+
+  preserveAppState = (prev: typeof seedState) => ({
+    ...seedState,
+    activeRole: prev.activeRole,
+    mountedRoles: prev.mountedRoles,
+    roleActivities: prev.roleActivities,
+    aiConfigVersion: prev.aiConfigVersion,
+    trasparenzaSession: prev.trasparenzaSession,
+    appInfo: prev.appInfo,
+    updateState: prev.updateState,
+    updateDismissed: prev.updateDismissed,
+    piiStatus: prev.piiStatus,
+    operatorProfile: prev.operatorProfile,
+    opFirstName: prev.opFirstName,
+    opLastName: prev.opLastName,
+    opEmail: prev.opEmail,
+    startupSafety: prev.startupSafety,
+    isOnline: prev.isOnline,
+  });
+
   returnToRoleOrHome = () => {
     const {activeRole} = this.state;
-    if (activeRole === "trasparenza") {
-      this.setState({screen: "role-trasparenza", notice: "", error: ""});
-      return;
-    }
-    if (activeRole) {
-      this.setState({screen: "role-area", notice: "", error: ""});
+    if (activeRole && isOfficeFunction(activeRole)) {
+      this.setState({screen: "role", notice: "", error: ""});
       return;
     }
     this.goHome();
@@ -661,36 +712,14 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   openEditPdfTool = () =>
     this.setState(prev => ({
-      ...seedState,
-      activeRole: prev.activeRole,
-      trasparenzaSession: prev.trasparenzaSession,
-      appInfo: prev.appInfo,
-      updateState: prev.updateState,
-      updateDismissed: prev.updateDismissed,
-      piiStatus: prev.piiStatus,
-      operatorProfile: prev.operatorProfile,
-      opFirstName: prev.opFirstName,
-      opLastName: prev.opLastName,
-      opEmail: prev.opEmail,
-      isOnline: prev.isOnline,
+      ...this.preserveAppState(prev),
       screen: "edit-pdf",
       version: prev.version + 1,
     }));
 
   openTool = (tool: PDFTool, handoffFile: UploadMeta | null = null, handoffPii: PiiSuggestResponse | null = null) =>
     this.setState(prev => ({
-      ...seedState,
-      activeRole: prev.activeRole,
-      trasparenzaSession: prev.trasparenzaSession,
-      appInfo: prev.appInfo,
-      updateState: prev.updateState,
-      updateDismissed: prev.updateDismissed,
-      piiStatus: prev.piiStatus,
-      operatorProfile: prev.operatorProfile,
-      opFirstName: prev.opFirstName,
-      opLastName: prev.opLastName,
-      opEmail: prev.opEmail,
-      isOnline: prev.isOnline,
+      ...this.preserveAppState(prev),
       tool,
       toolInstanceKey: prev.toolInstanceKey + 1,
       redactHandoffFile: tool === "redact" ? handoffFile : null,
@@ -701,54 +730,21 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   openQrTool = () =>
     this.setState(prev => ({
-      ...seedState,
-      activeRole: prev.activeRole,
-      trasparenzaSession: prev.trasparenzaSession,
-      appInfo: prev.appInfo,
-      updateState: prev.updateState,
-      updateDismissed: prev.updateDismissed,
-      piiStatus: prev.piiStatus,
-      operatorProfile: prev.operatorProfile,
-      opFirstName: prev.opFirstName,
-      opLastName: prev.opLastName,
-      opEmail: prev.opEmail,
-      isOnline: prev.isOnline,
+      ...this.preserveAppState(prev),
       screen: "qr",
       version: prev.version + 1,
     }));
 
   openCalendarTool = () =>
     this.setState(prev => ({
-      ...seedState,
-      activeRole: prev.activeRole,
-      trasparenzaSession: prev.trasparenzaSession,
-      appInfo: prev.appInfo,
-      updateState: prev.updateState,
-      updateDismissed: prev.updateDismissed,
-      piiStatus: prev.piiStatus,
-      operatorProfile: prev.operatorProfile,
-      opFirstName: prev.opFirstName,
-      opLastName: prev.opLastName,
-      opEmail: prev.opEmail,
-      isOnline: prev.isOnline,
+      ...this.preserveAppState(prev),
       screen: "calendar",
       version: prev.version + 1,
     }));
 
   openOcrTool = () =>
     this.setState(prev => ({
-      ...seedState,
-      activeRole: prev.activeRole,
-      trasparenzaSession: prev.trasparenzaSession,
-      appInfo: prev.appInfo,
-      updateState: prev.updateState,
-      updateDismissed: prev.updateDismissed,
-      piiStatus: prev.piiStatus,
-      operatorProfile: prev.operatorProfile,
-      opFirstName: prev.opFirstName,
-      opLastName: prev.opLastName,
-      opEmail: prev.opEmail,
-      isOnline: prev.isOnline,
+      ...this.preserveAppState(prev),
       screen: "ocr",
       version: prev.version + 1,
     }));
@@ -767,14 +763,9 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   renderRail() {
     const {activeRole, screen, tool} = this.state;
-    const roleItems: Array<{id: OfficeRole; label: string; title: string; icon: string; locked?: boolean}> = [
-      {id: "trasparenza", label: "Trasparenza", title: "Trasparenza", icon: "scale"},
-      {id: "affidamenti5k", label: "Affidamenti < 5k", title: "Affidamenti diretti < 5k", icon: "briefcase", locked: true},
-      {id: "spazi", label: "Gestione spazi", title: "Gestione spazi", icon: "building", locked: true},
-      {id: "palestre", label: "Gestione palestre", title: "Gestione palestre", icon: "activity", locked: true},
-      {id: "manifestazioni", label: "Manifestazioni", title: "Manifestazioni", icon: "calendar", locked: true},
-    ];
-    const inRoleScreen = screen === "role-trasparenza" || screen === "role-area";
+    const visibleRole = this.getVisibleRole();
+    const inRoleScreen = visibleRole !== null;
+    const activeRoleMeta = activeRole ? OFFICE_FUNCTION_MAP[activeRole] : null;
     return (
       <aside className="rail" aria-label="Barra degli strumenti laterale">
         <button
@@ -786,31 +777,46 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           <Icon name="home" size={17}/><span>Dashboard</span>
         </button>
 
-        {activeRole && (
-          <div className={`railRoleHeader ${activeRole !== "trasparenza" ? "affidamenti" : ""}`}>
+        {activeRoleMeta && (
+          <div className={`railRoleHeader ${activeRoleMeta.headerVariant === "affidamenti" ? "affidamenti" : ""}`}>
             <small>FUNZIONE ATTIVA</small>
-            <strong>{ROLE_LABELS[activeRole]}</strong>
+            <strong>{activeRoleMeta.label}</strong>
           </div>
         )}
 
         <div className="railGroup railGroupRoles" role="region" aria-label="Sezione Funzioni">
           <div className="railSectionLabel">FUNZIONI</div>
-          {roleItems.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={[
-                activeRole === item.id && inRoleScreen ? "active" : activeRole === item.id ? "roleCurrent" : "",
-                item.locked ? "roleLocked" : "",
-              ].filter(Boolean).join(" ")}
-              title={item.title}
-              onClick={() => this.enterRole(item.id)}
-            >
-              <Icon name={item.icon} size={17}/>
-              <span>{item.label}</span>
-              {item.locked && <i className="railLockIcon" aria-hidden="true"><Icon name="lock" size={12}/></i>}
-            </button>
-          ))}
+          {OFFICE_FUNCTIONS.map(item => {
+            const roleActivity = this.state.roleActivities[item.id];
+            const showBgActivity = Boolean(roleActivity?.active) && visibleRole !== item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={[
+                  activeRole === item.id && inRoleScreen ? "active" : activeRole === item.id ? "roleCurrent" : "",
+                  item.locked ? "roleLocked" : "",
+                  showBgActivity ? "roleBusyBg" : "",
+                ].filter(Boolean).join(" ")}
+                title={showBgActivity ? `${item.title} — ${roleActivity?.label || "attività in corso"}` : item.title}
+                onClick={() => this.enterRole(item.id)}
+              >
+                <Icon name={item.icon} size={17}/>
+                <span>{item.label}</span>
+                {showBgActivity && (
+                  <span
+                    className="railActivityIndicator"
+                    role="status"
+                    aria-label={`Attività in corso in ${item.label}: ${roleActivity?.label || "elaborazione in corso"}`}
+                    title={roleActivity?.label || `Attività in corso in ${item.label}`}
+                  >
+                    <i className="railActivitySpinner" aria-hidden="true"/>
+                  </span>
+                )}
+                {item.locked && <i className="railLockIcon" aria-hidden="true"><Icon name="lock" size={12}/></i>}
+              </button>
+            );
+          })}
         </div>
 
         <div className="railGroup railGroupTools" role="region" aria-label="Sezione Strumenti">
@@ -1264,7 +1270,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <h1>Guida rapida</h1>
         <div className="secondaryCard">
           <h2>Funzioni dell'ufficio</h2>
-          <p>Dalla schermata iniziale o dalla sezione <strong>FUNZIONI</strong> a sinistra puoi aprire la funzione attiva <strong>Trasparenza</strong>. Le funzioni <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong>, <strong>Gestione palestre</strong> e <strong>Manifestazioni</strong> sono attualmente in sviluppo e bloccate; gli strumenti generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
+          <p>Dalla schermata iniziale o dalla sezione <strong>FUNZIONI</strong> a sinistra puoi aprire le funzioni attive <strong>Trasparenza</strong> e <strong>Manifestazioni</strong>. Le funzioni <strong>Affidamenti diretti &lt; 5k</strong>, <strong>Gestione spazi</strong> e <strong>Gestione palestre</strong> sono attualmente in sviluppo e bloccate; gli strumenti generali restano sempre accessibili nella sezione <strong>STRUMENTI</strong> a sinistra.</p>
           <h2>Assistente Trasparenza PA</h2>
           <p>Carica un atto PDF: l'app controlla subito in locale se il file è in <strong>PDF/A</strong> e se contiene <strong>dati personali da anonimizzare (Rizzo PII)</strong>. Con una o più chiavi API configurate in Impostazioni, produce l'inquadramento normativo completo basato su <code>normativa_trasparenza_pa.md</code> (modificabile dall'app) e attiva la chat guidata.</p>
           <h2>Oscura dati con Rizzo PII + controllo visivo manuale</h2>
@@ -1277,31 +1283,74 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     );
   }
 
-  renderMainContent() {
+  getVisibleRole(): OfficeRole | null {
     const {screen, activeRole} = this.state;
-    const backLabel = activeRole ? `← Torna a ${ROLE_LABELS[activeRole]}` : "← Home";
-    if (screen === "home") return this.renderHome();
-    if (screen === "role-trasparenza") {
-      return (
+    if (screen === "role" && activeRole && isOfficeFunction(activeRole)) {
+      return activeRole;
+    }
+    return null;
+  }
+
+  renderRolePane = (role: OfficeRole, isActive: boolean) => {
+    const onActivityChange = this.getRoleActivityHandler(role);
+    const roleRenderers: Record<OfficeRole, () => React.ReactNode> = {
+      trasparenza: () => (
         <TrasparenzaWorkspace
           session={this.state.trasparenzaSession}
           onSessionChange={this.updateTrasparenzaSession}
-          onOpenRedactWithSuggestions={(file, pii) => this.openTool("redact", file, pii)}
-          onOpenPdfaTool={() => this.openTool("pdfa")}
           onBackHome={this.goHome}
           isOnline={this.state.isOnline}
+          isActive={isActive}
+          aiConfigVersion={this.state.aiConfigVersion}
+          onActivityChange={onActivityChange}
         />
-      );
-    }
-    if (screen === "role-area" && activeRole && activeRole !== "trasparenza") {
-      return (
+      ),
+      affidamenti5k: () => (
         <AffidamentiWorkspace
-          role={activeRole}
+          role="affidamenti5k"
+          isActive={isActive}
+          onActivityChange={onActivityChange}
           onBackHome={this.goHome}
           onOpenTrasparenza={() => this.enterRole("trasparenza")}
         />
-      );
-    }
+      ),
+      spazi: () => (
+        <AffidamentiWorkspace
+          role="spazi"
+          isActive={isActive}
+          onActivityChange={onActivityChange}
+          onBackHome={this.goHome}
+          onOpenTrasparenza={() => this.enterRole("trasparenza")}
+        />
+      ),
+      palestre: () => (
+        <AffidamentiWorkspace
+          role="palestre"
+          isActive={isActive}
+          onActivityChange={onActivityChange}
+          onBackHome={this.goHome}
+          onOpenTrasparenza={() => this.enterRole("trasparenza")}
+        />
+      ),
+      manifestazioni: () => (
+        <ManifestazioniWorkspace
+          isActive={isActive}
+          isBeta={this.state.appInfo.channel === "beta"}
+          operatorProfile={this.state.operatorProfile}
+          onOperatorProfileSaved={profile => this.handleOperatorProfileSaved(profile)}
+          onBackHome={this.goHome}
+          onActivityChange={onActivityChange}
+        />
+      ),
+    };
+    return roleRenderers[role]();
+  };
+
+  renderNonRoleScreen() {
+    const {screen, activeRole} = this.state;
+    const activeLabel = activeRole ? OFFICE_FUNCTION_MAP[activeRole]?.label : "";
+    const backLabel = activeLabel ? `← Torna a ${activeLabel}` : "← Home";
+    if (screen === "home") return this.renderHome();
     if (screen === "tools") {
       return (
         <PDFTools
@@ -1357,6 +1406,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
 
   render() {
     const {screen, notice, error, busy, appInfo, updateState, updateDismissed, startupSafety} = this.state;
+    const visibleRole = this.getVisibleRole();
     const isBeta = appInfo.channel === "beta";
     const versionPolicy: VersionPolicyStatus | null = startupSafety?.versionPolicy?.blocked
       ? startupSafety.versionPolicy
@@ -1427,7 +1477,13 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
                 <button type="button" className="btn light small" onClick={() => this.setState({updateDismissed: true})}>Più tardi</button>
               </div>
             )}
-            {this.renderMainContent()}
+            <RoleKeepAliveHost
+              functions={OFFICE_FUNCTIONS}
+              activeRole={visibleRole}
+              mountedRoles={this.state.mountedRoles}
+              renderRole={this.renderRolePane}
+            />
+            {visibleRole === null && this.renderNonRoleScreen()}
             {(error || notice) && (
               <div className={"notice " + (error ? "error" : "")} role="status">
                 {error ? <Icon name="warn" size={18}/> : <Icon name={busy ? "refresh" : "check"} size={18}/>}

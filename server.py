@@ -15,6 +15,7 @@ import signal
 import sys
 import tempfile
 import traceback
+import uuid
 import webbrowser
 import zipfile
 from http import HTTPStatus
@@ -127,6 +128,7 @@ class Server(ThreadingHTTPServer):
         self.extracted_from_p7m = False
         self.num_pages = 0
         self.sig_flag = -1
+        self.doc_slots: dict[str, dict] = {}
         self.edit_pdf_store = pdf_editor.EditPdfSessionStore(Path(self.tmp.name) / "edit_pdf")
         from threading import Lock
         self.lock = Lock()
@@ -172,10 +174,46 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("Dimensione richiesta non valida")
         raw = self.rfile.read(length)
         return json.loads(raw) if raw.strip() else {}
-    def get_doc(self):
-        if not self.server.source:
-            raise ValueError("Carica prima un PDF")
-        return Path(self.server.source)
+    def _normalize_doc_slot(self, raw: object = None) -> str:
+        """Normalizza lo slot documento (default retrocompatibile per gli strumenti standalone)."""
+        cleaned = re.sub(r"[^a-z0-9_-]", "", str(raw or "").strip().lower())[:32]
+        return cleaned or "default"
+
+    def get_doc_slot_meta(self, slot: str = "default") -> dict:
+        """Restituisce i metadati del documento attivo per lo slot richiesto."""
+        norm = self._normalize_doc_slot(slot)
+        meta = self.server.doc_slots.get(norm)
+        if meta and meta.get("source"):
+            return meta
+        if norm == "default" and self.server.source:
+            return {
+                "source": self.server.source,
+                "filename": self.server.filename,
+                "original_filename": self.server.original_filename,
+                "extracted_from_p7m": bool(self.server.extracted_from_p7m),
+                "num_pages": self.server.num_pages,
+                "sig_flag": self.server.sig_flag,
+            }
+        raise ValueError("Carica prima un PDF")
+
+    def get_doc(self, slot: str = "default"):
+        return Path(self.get_doc_slot_meta(slot)["source"])
+
+    def set_doc_slot(self, slot: str, meta: dict) -> None:
+        """Aggiorna uno slot documento isolato senza toccare gli altri slot attivi."""
+        norm = self._normalize_doc_slot(slot)
+        prev = self.server.doc_slots.get(norm)
+        old_path = prev.get("source") if prev else (self.server.source if norm == "default" else None)
+        self.server.doc_slots[norm] = dict(meta)
+        if norm == "default":
+            self.server.source = meta.get("source")
+            self.server.filename = meta.get("filename", "")
+            self.server.original_filename = meta.get("original_filename", "")
+            self.server.extracted_from_p7m = bool(meta.get("extracted_from_p7m"))
+            self.server.num_pages = int(meta.get("num_pages", 0) or 0)
+            self.server.sig_flag = int(meta.get("sig_flag", -1))
+        if old_path and old_path != meta.get("source"):
+            Path(old_path).unlink(missing_ok=True)
     def authenticated(self):
         # In Electron il token casuale non è accessibile al codice React.
         expected = os.getenv("PDF_SUITE_AUTH_TOKEN", "")
@@ -204,12 +242,23 @@ class Handler(SimpleHTTPRequestHandler):
             }))
             return
         if path == "/api/current-file":
+            qs = parse_qs(parsed.query)
+            slot = self._normalize_doc_slot(qs.get("slot", [""])[0])
             with self.server.lock:
+                meta = self.server.doc_slots.get(slot)
+                if meta is None and slot == "default" and self.server.source:
+                    meta = {
+                        "source": self.server.source,
+                        "filename": self.server.filename,
+                        "pages": self.server.num_pages,
+                        "num_pages": self.server.num_pages,
+                        "sig_flag": self.server.sig_flag,
+                    }
                 self.respond(200, as_json({
-                    "loaded": bool(self.server.source),
-                    "filename": self.server.filename,
-                    "pages": self.server.num_pages,
-                    "signatureFlag": self.server.sig_flag,
+                    "loaded": bool(meta and meta.get("source")),
+                    "filename": (meta or {}).get("filename", ""),
+                    "pages": (meta or {}).get("num_pages", 0),
+                    "signatureFlag": (meta or {}).get("sig_flag", -1),
                 }))
             return
         if path == "/api/config/ai":
@@ -274,6 +323,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/calendar/state":
             try:
                 self.respond(200, as_json(calendar_tools.get_calendar_state()))
+            except Exception as exc:
+                self.fail(exc)
+            return
+        if path == "/api/calendar/stats/data":
+            try:
+                import calendar_stats_report
+                self.respond(200, as_json(calendar_stats_report.read_calendar_stats_snapshot()))
             except Exception as exc:
                 self.fail(exc)
             return
@@ -372,8 +428,10 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.fullmatch(r"/api/page/(\d+)", path)
         if m:
             try:
+                qs = parse_qs(parsed.query)
+                slot = self._normalize_doc_slot(qs.get("slot", [""])[0])
                 with self.server.lock:
-                    source = self.get_doc()
+                    source = self.get_doc(slot)
                     page_no = int(m.group(1))
                     with fitz.open(source) as doc:
                         if page_no < 1 or page_no > doc.page_count:
@@ -381,8 +439,8 @@ class Handler(SimpleHTTPRequestHandler):
                         page = doc[page_no - 1]
                         # Le miniature nella barra laterale usano immagini leggere:
                         # non serve rasterizzare ogni pagina a larghezza piena.
-                        thumbnail = parse_qs(parsed.query).get("thumb", [""])[0] == "1"
-                        high_resolution = parse_qs(parsed.query).get("hd", [""])[0] == "1"
+                        thumbnail = qs.get("thumb", [""])[0] == "1"
+                        high_resolution = qs.get("hd", [""])[0] == "1"
                         maxw = 180 if thumbnail else (1800 if high_resolution else 1000)
                         scale = min(3.1 if high_resolution and not thumbnail else 2.1, maxw / page.rect.width)
                         pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
@@ -405,6 +463,8 @@ class Handler(SimpleHTTPRequestHandler):
             path = urlparse(self.path).path
             if path == "/api/upload":
                 content = self.request_body()
+                qs = parse_qs(urlparse(self.path).query)
+                slot = self._normalize_doc_slot(self.headers.get("X-Doc-Slot") or qs.get("slot", [""])[0])
                 raw_name = self.headers.get("X-Pdf-Name", "documento.pdf")
                 raw_name = Path(unquote(raw_name.replace("\\", "/"))).name
                 unwrapped = unwrap_document_bytes(content, raw_name, require_pdf=False)
@@ -433,16 +493,16 @@ class Handler(SimpleHTTPRequestHandler):
                         raise
                     if unwrapped.extracted_from_p7m and sigs <= 0:
                         sigs = 1
-                    old = self.server.source
-                    self.server.source = tmpname
-                    self.server.filename = name
-                    self.server.original_filename = unwrapped.original_filename
-                    self.server.extracted_from_p7m = unwrapped.extracted_from_p7m
-                    self.server.num_pages = count
-                    self.server.sig_flag = sigs
-                    trasparenza_assistant.clear_document_cache()
-                    if old:
-                        Path(old).unlink(missing_ok=True)
+                    self.set_doc_slot(slot, {
+                        "source": tmpname,
+                        "filename": name,
+                        "original_filename": unwrapped.original_filename,
+                        "extracted_from_p7m": unwrapped.extracted_from_p7m,
+                        "num_pages": count,
+                        "sig_flag": sigs,
+                    })
+                    if slot == "trasparenza" or (slot == "default" and "trasparenza" not in self.server.doc_slots):
+                        trasparenza_assistant.clear_document_cache()
                 self.respond(200, as_json({
                     "filename": name,
                     "originalFilename": unwrapped.original_filename,
@@ -507,9 +567,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/redact":
                 data = json.loads(self.request_body())
+                slot = self._normalize_doc_slot(data.get("slot"))
                 with self.server.lock:
-                    source = self.get_doc()
-                    result = redact_pdf(source, data.get("boxes"))
+                    source = self.get_doc(slot)
+                    tmp_copy = Path(self.server.tmp.name) / f"redact_{uuid.uuid4().hex}_{Path(source).name}"
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    result = redact_pdf(tmp_copy, data.get("boxes"))
                     if data.get("pdfa") is True:
                         with tempfile.TemporaryDirectory(prefix="redact_pdfa_", dir=self.server.tmp.name) as temp:
                             intermediate = Path(temp) / "documento_oscurato.pdf"
@@ -517,6 +581,8 @@ class Handler(SimpleHTTPRequestHandler):
                             result, report = convert_pdfa(intermediate)
                             if not report["preflight"]:
                                 raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
                 name = "Documento_Oscurato_PDF-A-2b.pdf" if data.get("pdfa") is True else "Documento_Oscurato.pdf"
                 self.respond(200, result, "application/pdf", name)
                 return
@@ -621,10 +687,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/pdfa":
                 # Il contenuto della richiesta è JSON e non contiene dati personali.
-                self.request_body()
+                data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 with self.server.lock:
-                    source = self.get_doc()
-                    result, report = convert_pdfa(source)
+                    source = self.get_doc(slot)
+                    tmp_copy = Path(self.server.tmp.name) / f"pdfa_{uuid.uuid4().hex}_{Path(source).name}"
+                    tmp_copy.write_bytes(Path(source).read_bytes())
+                try:
+                    result, report = convert_pdfa(tmp_copy)
+                finally:
+                    tmp_copy.unlink(missing_ok=True)
                 if not report["preflight"]:
                     raise RuntimeError("Il controllo preliminare PDF/A non è stato superato")
                 self.respond(
@@ -687,6 +759,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/pii/suggest":
                 data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 cfg = config_store.load_config()
                 ocr_mode = data.get("ocrMode", cfg.get("ocr_mode", "auto"))
                 ocr_preset = data.get("ocrPreset", cfg.get("ocr_preset", "balanced"))
@@ -694,8 +767,8 @@ class Handler(SimpleHTTPRequestHandler):
                 excluded_tags = data.get("excludedTags", cfg.get("pii_excluded_tags", []))
                 use_model = bool(data.get("useModel", True))
                 with self.server.lock:
-                    source = self.get_doc()
-                    tmp_copy = Path(self.server.tmp.name) / ("pii_" + Path(source).name)
+                    source = self.get_doc(slot)
+                    tmp_copy = Path(self.server.tmp.name) / f"pii_{uuid.uuid4().hex}_{Path(source).name}"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     result = pii_engine.suggest_pdf_redactions(
@@ -732,14 +805,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/ocr/run":
                 data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 cfg = config_store.load_config()
                 with self.server.lock:
-                    source = self.get_doc()
-                    filename = self.server.filename
-                    original_filename = self.server.original_filename or filename
-                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
-                    sig_flag = self.server.sig_flag
-                    tmp_copy = Path(self.server.tmp.name) / ("ocr_" + Path(source).name)
+                    meta = self.get_doc_slot_meta(slot)
+                    source = Path(meta["source"])
+                    filename = meta["filename"]
+                    original_filename = meta["original_filename"] or filename
+                    extracted_from_p7m = bool(meta["extracted_from_p7m"])
+                    sig_flag = int(meta["sig_flag"])
+                    tmp_copy = Path(self.server.tmp.name) / f"ocr_{uuid.uuid4().hex}_{Path(source).name}"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     result = ocr_tools.run_hybrid_ocr(
@@ -762,15 +837,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/ocr/export":
                 data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 cfg = config_store.load_config()
                 fmt = str(data.get("format") or "pdf").strip().lower().lstrip(".")
                 if fmt == "markdown":
                     fmt = "md"
                 with self.server.lock:
-                    source = self.get_doc()
-                    filename = self.server.filename
-                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
-                    tmp_copy = Path(self.server.tmp.name) / ("ocrexport_" + Path(source).name)
+                    meta = self.get_doc_slot_meta(slot)
+                    source = Path(meta["source"])
+                    filename = meta["filename"]
+                    extracted_from_p7m = bool(meta["extracted_from_p7m"])
+                    tmp_copy = Path(self.server.tmp.name) / f"ocrexport_{uuid.uuid4().hex}_{Path(source).name}"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     out_bytes, report = ocr_tools.export_ocr_document(
@@ -811,14 +888,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/trasparenza/inspect":
                 data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 cfg = config_store.load_config()
                 with self.server.lock:
-                    source = self.get_doc()
-                    filename = self.server.filename
-                    pages = self.server.num_pages
-                    sig_flag = self.server.sig_flag
-                    extracted_from_p7m = bool(self.server.extracted_from_p7m)
-                    tmp_copy = Path(self.server.tmp.name) / ("insp_" + Path(source).name)
+                    meta = self.get_doc_slot_meta(slot)
+                    source = Path(meta["source"])
+                    filename = meta["filename"]
+                    pages = int(meta["num_pages"])
+                    sig_flag = int(meta["sig_flag"])
+                    extracted_from_p7m = bool(meta["extracted_from_p7m"])
+                    tmp_copy = Path(self.server.tmp.name) / f"insp_{uuid.uuid4().hex}_{Path(source).name}"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     pdfa_info = inspect_pdfa(tmp_copy)
@@ -845,10 +924,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/trasparenza/analyze":
                 data = self.request_json()
+                slot = self._normalize_doc_slot(data.get("slot"))
                 with self.server.lock:
-                    source = self.get_doc()
-                    filename = self.server.filename
-                    tmp_copy = Path(self.server.tmp.name) / ("trasp_" + clean_stem(filename) + ".pdf")
+                    meta = self.get_doc_slot_meta(slot)
+                    source = Path(meta["source"])
+                    filename = meta["filename"]
+                    tmp_copy = Path(self.server.tmp.name) / f"trasp_{uuid.uuid4().hex}_{clean_stem(filename)}.pdf"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     pdfa_info = data.get("pdfa") or inspect_pdfa(tmp_copy)
@@ -866,10 +947,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/trasparenza/chat":
                 data = json.loads(self.request_body())
+                slot = self._normalize_doc_slot(data.get("slot"))
                 with self.server.lock:
-                    source = self.get_doc()
-                    filename = self.server.filename
-                    tmp_copy = Path(self.server.tmp.name) / ("chat_" + clean_stem(filename) + ".pdf")
+                    meta = self.get_doc_slot_meta(slot)
+                    source = Path(meta["source"])
+                    filename = meta["filename"]
+                    tmp_copy = Path(self.server.tmp.name) / f"chat_{uuid.uuid4().hex}_{clean_stem(filename)}.pdf"
                     tmp_copy.write_bytes(Path(source).read_bytes())
                 try:
                     result = trasparenza_assistant.chat_trasparenza(
@@ -1047,7 +1130,30 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 import calendar_exporters
-                content, name, mime = calendar_exporters.export_events(Path(cfg["rootDir"]), [str(x) for x in (data.get("ids") or [])], str(data.get("format") or ""))
+                content, name, mime = calendar_exporters.export_events(
+                    Path(cfg["rootDir"]),
+                    [str(x) for x in (data.get("ids") or [])],
+                    str(data.get("format") or ""),
+                    filter_name=str(data.get("filterName") or "").strip(),
+                )
+                self.respond(200, content, mime, name)
+                return
+            if path == "/api/calendar/stats/report":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                import calendar_stats_report
+                raw_ids = data.get("eventIds")
+                event_ids = [str(x) for x in raw_ids] if isinstance(raw_ids, list) else None
+                content, name, mime = calendar_stats_report.build_custom_stats_report(
+                    Path(cfg["rootDir"]),
+                    title=str(data.get("title") or "").strip(),
+                    fmt=str(data.get("format") or "pdf"),
+                    sections=data.get("sections") if isinstance(data.get("sections"), dict) else {},
+                    event_ids=event_ids,
+                    filter_summary=data.get("filterSummary") if isinstance(data.get("filterSummary"), dict) else {},
+                )
                 self.respond(200, content, mime, name)
                 return
             if path in ("/api/calendar/trash/restore", "/api/calendar/trash/delete", "/api/calendar/trash/delete-all"):

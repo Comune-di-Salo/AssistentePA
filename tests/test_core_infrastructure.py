@@ -47,10 +47,13 @@ from core.schemas import (
 
 class CoreInfrastructureTests(unittest.TestCase):
     def test_schemas_validation_and_serialization(self):
-        self.assertEqual(len(OFFICIAL_ROOMS), 22)
+        self.assertEqual(len(OFFICIAL_ROOMS), 23)
         cs_rooms = get_centro_sociale_rooms()
         self.assertEqual(len(cs_rooms), 6)
         self.assertTrue(all(r.is_centro_sociale for r in cs_rooms))
+        aula_corsi = next(r for r in OFFICIAL_ROOMS if r.id == "biblioteca_aula_corsi")
+        self.assertEqual(aula_corsi.name, "Biblioteca Aula Corsi")
+        self.assertEqual(aula_corsi.split_report_group, "biblioteca")
 
         with self.assertRaises(ValueError):
             CalendarEvent(id="e1", title="Titolo", start_date="2026-12-20", end_date="2026-12-19")

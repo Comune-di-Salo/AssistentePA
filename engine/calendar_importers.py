@@ -96,14 +96,14 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"sala\s+appalti", re.I), "Sala Appalti"),
     (re.compile(r"biblioteca[^\n]*spazio\s+bimbi|spazio\s+bimbi", re.I), "Biblioteca Spazio Bimbi"),
     (re.compile(r"biblioteca[^\n]*salotto\s+cultura|salotto\s+cultura", re.I), "Biblioteca Salotto Cultura"),
-    (re.compile(r"biblioteca[^\n]*auditorium|\bbiblioteca\b", re.I), "Biblioteca Auditorium"),
+    (re.compile(r"biblioteca[^\n]*aula\s+corsi|\baula\s+corsi\b", re.I), "Biblioteca Aula Corsi"),
+    (re.compile(r"biblioteca[^\n]*auditorium", re.I), "Biblioteca Auditorium"),
     (re.compile(r"auditorium[^\n]*ceccato|\bal\s+ceccato\b|\bceccato\b", re.I), "Auditorium P. Ceccato"),
     (re.compile(r"centro\s+sociale[^\n]*saletta\s+di\s+ritrovo", re.I), "Centro Sociale Saletta di ritrovo"),
     (re.compile(r"centro\s+sociale[^\n]*saletta\s+bar", re.I), "Centro Sociale Saletta Bar"),
     (re.compile(r"centro\s+sociale[^\n]*palestra", re.I), "Centro Sociale Palestra"),
     (re.compile(r"centro\s+sociale[^\n]*locale\s+adiacente", re.I), "Centro Sociale Locale adiacente alla segreteria"),
     (re.compile(r"centro\s+sociale[^\n]*segreteria", re.I), "Centro Sociale Segreteria"),
-    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala Conferenze"),
     (re.compile(r"fossa\s+piazza\s+v(?:ittorio)?\.?\s*emanuele|fossa\s*-\s*piazza|fondo\s+fossa|\bfossa\b", re.I), "Fossa - Piazza V. Emanuele II"),
     (re.compile(r"piazza\s+vittoria", re.I), "Piazza Vittoria"),
     (re.compile(r"piazza\s+v(?:ittorio)?\.?\s*emanuele", re.I), "Fossa - Piazza V. Emanuele II"),
@@ -113,6 +113,11 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"lungolago|centro\s+storico|vie\s+di\s+sal[oò]", re.I), "Centro storico / Lungolago"),
     (re.compile(r"\bon\s*line\b", re.I), "On line"),
     (re.compile(r"sala\s+da\s+definire", re.I), "Da definire"),
+]
+
+_GENERIC_SPACE_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"\bbiblioteca\b", re.I), "Biblioteca Auditorium", "biblioteca"),
+    (re.compile(r"centro\s+sociale", re.I), "Centro Sociale Sala Conferenze", "centro sociale"),
 ]
 
 _CENTRO_SOCIALE_ROOM_MAP: list[tuple[re.Pattern[str], str]] = [
@@ -265,10 +270,23 @@ def _parse_flexible_date(val: Any) -> dt.date | None:
 
 
 _SPACE_SEMANTIC_HINTS = (
-    "sala", "saletta", "biblioteca", "centro", "sociale", "auditorium",
+    "sala", "saletta", "aula", "corsi", "biblioteca", "centro", "sociale", "auditorium",
     "piazza", "fossa", "palestra", "duomo", "giardino", "comune",
     "battisti", "provveditori", "conferenze", "ritrovo", "segreteria", "bar",
 )
+
+_GENERIC_COMPLEX_TOKENS: dict[str, set[str]] = {
+    "biblioteca": {"biblioteca", "comunale", "civica", "salo", "in", "presso"},
+    "centro sociale": {"centro", "sociale", "comunale", "salo", "in", "presso"},
+}
+
+
+def _resolve_catalog_name(sp_name: str, spaces: list[dict[str, Any]]) -> str:
+    target = _strip_accents_low(sp_name)
+    for sp in spaces:
+        if _strip_accents_low(sp.get("name", "")) == target:
+            return sp["name"]
+    return sp_name
 
 
 def _match_space_to_catalog(raw_space: str, spaces: list[dict[str, Any]]) -> str:
@@ -281,33 +299,39 @@ def _match_space_to_catalog(raw_space: str, spaces: list[dict[str, Any]]) -> str
     for sp in spaces:
         if _strip_accents_low(sp.get("name", "")) == low:
             return sp["name"]
-    # 2. Match su pattern noti (Salò + Centro Sociale)
-    for pat, sp_name in _SPACE_PATTERNS:
-        if pat.search(clean):
-            for sp in spaces:
-                if _strip_accents_low(sp.get("name", "")) == _strip_accents_low(sp_name):
-                    return sp["name"]
-            return sp_name
-    for pat, sp_name in _CENTRO_SOCIALE_ROOM_MAP:
-        if pat.search(clean):
-            for sp in spaces:
-                if _strip_accents_low(sp.get("name", "")) == _strip_accents_low(sp_name):
-                    return sp["name"]
-            return sp_name
-    # 3. Match per inclusione su spazi catalogo (evitando falsi positivi corti)
-    for sp in spaces:
-        sn = _strip_accents_low(sp.get("name", ""))
-        if len(sn) >= 5 and (sn in low or (len(low) >= 6 and low in sn)):
-            return sp["name"]
-    # 4. Distanza di Levenshtein sull'anagrafica ufficiale, poi AI solo nei casi semanticamente dubbi
+    # 2. Distanza di Levenshtein esatta / automatica (>= 0.90) sull'anagrafica ufficiale
     import calendar_tools
 
     res = calendar_tools.resolve_space_name(clean, spaces)
     if res["status"] in ("exact", "auto"):
         return res["name"]
+    # 3. Match su pattern specifici noti (Salò + Biblioteca + Centro Sociale)
+    for pat, sp_name in _SPACE_PATTERNS:
+        if pat.search(clean):
+            return _resolve_catalog_name(sp_name, spaces)
+    for pat, sp_name in _CENTRO_SOCIALE_ROOM_MAP:
+        if pat.search(clean):
+            return _resolve_catalog_name(sp_name, spaces)
+    # 4. Match per inclusione su spazi catalogo (evitando falsi positivi corti)
+    for sp in spaces:
+        sn = _strip_accents_low(sp.get("name", ""))
+        if len(sn) >= 5 and (sn in low or (len(low) >= 6 and low in sn)):
+            return sp["name"]
+    # 5. Caso dubbio Levenshtein (0.70-0.90): delega all'adapter AI centrale
     tokens = set(calendar_tools._normalize_space_key(clean).split())
+    if res["status"] == "ambiguous":
+        ai_name = _ai_match_space(clean, spaces)
+        if ai_name:
+            return ai_name
+    # 6. Fallback generico di complesso solo se non ambiguo e privo di parole specifiche di sala
+    if res["status"] != "ambiguous" and tokens:
+        for pat, sp_name, prefix_low in _GENERIC_SPACE_PATTERNS:
+            allowed = _GENERIC_COMPLEX_TOKENS.get(prefix_low, set())
+            if pat.search(clean) and tokens <= allowed:
+                return _resolve_catalog_name(sp_name, spaces)
+    # 7. Bassa confidenza con indizi di luogo -> escalation AI
     has_venue_hint = any(tok in _SPACE_SEMANTIC_HINTS for tok in tokens)
-    if res["status"] == "ambiguous" or (res["status"] == "none" and res["score"] >= 0.45 and has_venue_hint):
+    if res["status"] == "none" and res["score"] >= 0.45 and has_venue_hint:
         ai_name = _ai_match_space(clean, spaces)
         if ai_name:
             return ai_name
@@ -341,15 +365,27 @@ def _detect_spaces_in_text(text: str, spaces: list[dict[str, Any]]) -> tuple[str
     if m_rain:
         backup = _match_space_to_catalog(m_rain.group(1), spaces)
         # Se il testo dopo "in caso di pioggia" contiene altro, estrai il primo match pulito
+        rain_matched = False
         for pat, sp_name in _SPACE_PATTERNS:
             if pat.search(m_rain.group(1)):
                 backup = _match_space_to_catalog(sp_name, spaces)
+                rain_matched = True
                 break
+        if not rain_matched:
+            for pat, sp_name, _prefix_low in _GENERIC_SPACE_PATTERNS:
+                if pat.search(m_rain.group(1)):
+                    backup = _match_space_to_catalog(sp_name, spaces)
+                    break
         cleaned_for_main = _RAIN_BACKUP_RE.sub("", text)
 
     found: list[str] = []
     for pat, sp_name in _SPACE_PATTERNS:
         if pat.search(cleaned_for_main):
+            mapped = _match_space_to_catalog(sp_name, spaces)
+            if mapped and mapped not in found:
+                found.append(mapped)
+    for pat, sp_name, prefix_low in _GENERIC_SPACE_PATTERNS:
+        if pat.search(cleaned_for_main) and not any(_strip_accents_low(f).startswith(prefix_low) for f in found):
             mapped = _match_space_to_catalog(sp_name, spaces)
             if mapped and mapped not in found:
                 found.append(mapped)
@@ -894,10 +930,8 @@ def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> li
     doc_has_six_col = False
 
     for page_idx, page in enumerate(doc):
-        w = float(page.rect.width or 842.0)
-        h = float(page.rect.height or 595.0)
-        if w <= h:
-            continue
+        w = float(page.rect.width or 595.0)
+        h = float(page.rect.height or 842.0)
         d = page.get_text("dict")
         items: list[tuple[float, float, str, bool]] = []
         for block in d.get("blocks", []):
@@ -912,7 +946,7 @@ def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> li
                     continue
                 x0 = float(line["bbox"][0])
                 y0 = float(line["bbox"][1])
-                if y0 > h - 30.0 and "Pagina " in txt:
+                if y0 > h - 36.0 and "Pagina " in txt:
                     continue
                 red_c = 0
                 tot_c = 0
@@ -953,10 +987,10 @@ def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> li
                 c4 = w + 10.0
                 c5 = w + 10.0
 
-        hdr_ys = [hy for hy, hx, ht, _ in items if ht == "DATA" and hx < margin + 30.0]
+        hdr_ys = [hy for hy, hx, ht, _ in items if ht == "DATA" and hx < margin + 35.0]
         if hdr_ys:
             for hy, hx, ht, _ in items:
-                if not any(abs(hy - y_ref) <= 4.0 for y_ref in hdr_ys):
+                if not any(abs(hy - y_ref) <= 6.0 for y_ref in hdr_ys):
                     continue
                 hu = ht.upper()
                 if hu.startswith("ORARIO"):
@@ -988,7 +1022,7 @@ def _parse_landscape_calendar_pdf(doc: Any, sp_list: list[dict[str, Any]]) -> li
         for b_idx, (y_start, kind, yr, mo) in enumerate(boundaries):
             if kind != "event":
                 continue
-            y_end = boundaries[b_idx + 1][0] - 2.5 if b_idx + 1 < len(boundaries) else h - 30.0
+            y_end = boundaries[b_idx + 1][0] - 2.5 if b_idx + 1 < len(boundaries) else h - 36.0
             band = [it for it in items if (y_start - 3.0) <= it[0] < y_end]
             band.sort(key=lambda it: (round(it[0] / 2.5), it[1]))
 
@@ -1265,13 +1299,25 @@ def parse_pdf_detailed(pdf_bytes: bytes, spaces: list[dict[str, Any]]) -> dict[s
                 "scannedPages": scanned_pages,
             }
 
-        # 1) Formato orizzontale Assistente PA (4/6 colonne)
-        if any(float(p.rect.width or 0) > float(p.rect.height or 0) for p in doc):
+        # 1) Formato Assistente PA (4/6 colonne, A4 verticale o orizzontale legacy)
+        def _looks_like_assistente_pa_pdf() -> bool:
+            for p in doc:
+                if float(p.rect.width or 0) > float(p.rect.height or 0):
+                    return True
+                ptxt = p.get_text("text") or ""
+                lines_u = [ln.strip().upper() for ln in ptxt.splitlines() if ln.strip()]
+                has_hdr = "DATA" in lines_u and any(ln.startswith("ORARIO") for ln in lines_u)
+                has_row = any(_LAND_ROW_START_RE.match(ln) for ln in lines_u)
+                if has_hdr and has_row:
+                    return True
+            return False
+
+        if _looks_like_assistente_pa_pdf():
             land_events = _parse_landscape_calendar_pdf(doc, spaces)
             if land_events:
                 return {
                     "events": land_events,
-                    "detectedFormat": "PDF Calendario Assistente PA (orizzontale)",
+                    "detectedFormat": "PDF Calendario Assistente PA",
                     "needsAi": False,
                     "aiReason": "",
                     "warnings": warnings,

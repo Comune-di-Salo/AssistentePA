@@ -87,8 +87,8 @@ export const DASHBOARD_SECTIONS: readonly DashboardSectionMeta[] = [
     subtitle: "Patrocini, autorizzazioni ed eventi sul territorio",
     icon: "calendar",
     accent: "violet",
-    locked: true,
-    openLabel: "Apri area",
+    notificationsLive: false,
+    openLabel: "Apri Manifestazioni",
   },
 ];
 

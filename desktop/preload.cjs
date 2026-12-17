@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('pdfSuiteDesktop', {
   openExternal: (url) => ipcRenderer.invoke('pdfsuite:open-external', url),
   selectFolder: (defaultPathOrOpts) => ipcRenderer.invoke('pdfsuite:select-folder', defaultPathOrOpts),
   openFolder: (targetPath) => ipcRenderer.invoke('pdfsuite:open-folder', targetPath),
+  showItemInFolder: (targetPath) => ipcRenderer.invoke('pdfsuite:show-in-folder', targetPath),
   saveFile: (options) => ipcRenderer.invoke('pdfsuite:save-file', options),
   onUpdateState: (listener) => {
     if (typeof listener !== 'function') return () => {};

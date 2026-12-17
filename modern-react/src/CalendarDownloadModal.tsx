@@ -1,6 +1,15 @@
 import * as React from "react";
-import {saveBlobWithFeedback} from "./fileSave";
+import {parentDirOf, saveBlobWithFeedback} from "./fileSave";
 import type {CalendarDownloadableFile, CalendarExportsListResponse} from "./types";
+
+export type CalendarDownloadCompletePayload = {
+  summary: string;
+  files: Array<{
+    filename: string;
+    path: string;
+    folderPath?: string;
+  }>;
+};
 
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
@@ -26,7 +35,7 @@ export function CalendarDownloadModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onDownloadComplete?: (summary: string) => void;
+  onDownloadComplete?: (payload: CalendarDownloadCompletePayload) => void;
 }) {
   const [files, setFiles] = React.useState<CalendarDownloadableFile[]>([]);
   const [selectedIds, setSelectedIds] = React.useState<Record<string, boolean>>({});
@@ -156,11 +165,26 @@ export function CalendarDownloadModal({
         }
         const count = Number(body.savedCount || ids.length);
         const dest = String(body.destinationDir || picked.path);
+        const savedEntries =
+          Array.isArray(body.savedFiles) && body.savedFiles.length > 0
+            ? body.savedFiles.map((f: any) => ({
+                filename: String(f?.filename || ""),
+                path: String(f?.path || ""),
+                folderPath: dest,
+              }))
+            : selectedList.map(item => ({
+                filename: item.filename,
+                path: "",
+                folderPath: dest,
+              }));
         const msg =
           `Salvataggio completato: ${count} ${count === 1 ? "file salvato" : "file salvati"} in ${dest} ` +
           "(nessun file è stato aperto automaticamente).";
         setConfirmation(msg);
-        onDownloadComplete?.(msg);
+        onDownloadComplete?.({
+          summary: `Download completato · ${count} file`,
+          files: savedEntries,
+        });
         return;
       }
 
@@ -169,6 +193,7 @@ export function CalendarDownloadModal({
         try {
           const dirHandle = await showDirectoryPicker({mode: "readwrite"});
           const usedNames = new Set<string>();
+          const savedEntries: Array<{filename: string; path: string; folderPath?: string}> = [];
           let savedCount = 0;
           for (const item of selectedList) {
             const res = await fetch(`/api/calendar/exports/file?id=${encodeURIComponent(item.id)}`);
@@ -191,13 +216,21 @@ export function CalendarDownloadModal({
             const writable = await fileHandle.createWritable();
             await writable.write(blob);
             await writable.close();
+            savedEntries.push({
+              filename: targetName,
+              path: "",
+              folderPath: dirHandle.name || "",
+            });
             savedCount += 1;
           }
           const msg =
             `Salvataggio completato: ${savedCount} ${savedCount === 1 ? "file salvato" : "file salvati"} nella cartella "${dirHandle.name || "scelta"}" ` +
             "(nessun file è stato aperto automaticamente).";
           setConfirmation(msg);
-          onDownloadComplete?.(msg);
+          onDownloadComplete?.({
+            summary: `Download completato · ${savedCount} file`,
+            files: savedEntries,
+          });
           return;
         } catch (pickerErr: any) {
           if (pickerErr?.name === "AbortError") {
@@ -220,7 +253,16 @@ export function CalendarDownloadModal({
         if (saveRes.status === "cancelled") return;
         const msg = `${saveRes.notice} (nessun file è stato aperto automaticamente).`;
         setConfirmation(msg);
-        onDownloadComplete?.(msg);
+        onDownloadComplete?.({
+          summary: "Download completato · 1 file",
+          files: [
+            {
+              filename: single.filename,
+              path: saveRes.path,
+              folderPath: saveRes.path ? parentDirOf(saveRes.path) : "",
+            },
+          ],
+        });
       } else {
         const res = await fetch("/api/calendar/exports/download-zip", {
           method: "POST",
@@ -238,7 +280,16 @@ export function CalendarDownloadModal({
         if (saveRes.status === "cancelled") return;
         const msg = `${saveRes.notice} (${selectedList.length} file · nessun file è stato aperto automaticamente).`;
         setConfirmation(msg);
-        onDownloadComplete?.(msg);
+        onDownloadComplete?.({
+          summary: `Download completato · ${selectedList.length} file`,
+          files: [
+            {
+              filename: "Calendari_SharePoint.zip",
+              path: saveRes.path,
+              folderPath: saveRes.path ? parentDirOf(saveRes.path) : "",
+            },
+          ],
+        });
       }
     } catch (err: any) {
       setError(err?.message || String(err));
