@@ -65,7 +65,7 @@
 - `engine/core/p7m.py` — sbustamento centralizzato `.p7m` / `.pdf.p7m`.
 - `engine/core/ai_adapter.py` — adapter AI compatto multi-provider con cache SHA-256 su disco.
 - `scripts/health_check.py` — smoke test rapido (< 2s) di sintassi, governance, contratti, `.p7m` e adapter AI.
-- `tests/`, `modern-react/tests/` — suite test unitari Python (`pytest`) e test UI React (`vitest`).
+- `tests/`, `modern-react/tests/`, `modern-react/vitest.config.ts` — suite test unitari Python (`pytest`) e test UI React (`vitest`).
 - `.github/workflows/release.yml` — workflow CI/CD build installer e pubblicazione release GitHub (`dev` = beta, `main` = stable).
 - `AGENTS.md`, `.antigravityrules`, `.agents/skills/` — regole operative permanenti e definizioni skill native del workspace.
 
