@@ -1,17 +1,19 @@
 import * as React from "react";
 import {
-  buildCalendarDashboardAlerts,
   computeUpcomingCalendarAlerts,
   getTodayIso,
 } from "./calendarAlerts";
 import {
-  CalendarDashboardAlertCards,
   CalendarInteractiveAlerts,
 } from "./CalendarAlertsPanel";
 import { CalendarTool } from "./CalendarTool";
 import { CalendarStatsTool } from "./CalendarStatsTool";
-import { PRIORITY_META } from "./dashboardConfig";
-import type { RoleActivityState } from "./RoleKeepAliveHost";
+import {
+  FunctionHeaderActions,
+  FunctionTerminateModal,
+  scrollToTop,
+  type RoleActivityState,
+} from "./RoleKeepAliveHost";
 import type { CalendarStateResponse, OperatorProfile } from "./types";
 
 const MANIF_GLYPHS: Record<string, string> = {
@@ -51,6 +53,7 @@ export function ManifestazioniWorkspace({
   operatorProfile = null,
   onOperatorProfileSaved,
   onBackHome,
+  onTerminateSession,
   onActivityChange,
 }: {
   isActive?: boolean;
@@ -58,6 +61,7 @@ export function ManifestazioniWorkspace({
   operatorProfile?: OperatorProfile | null;
   onOperatorProfileSaved?: (profile: OperatorProfile) => void;
   onBackHome: () => void;
+  onTerminateSession?: () => void;
   onActivityChange?: (activity: RoleActivityState) => void;
 }) {
   const [activeSubTool, setActiveSubTool] = React.useState<"main" | "calendar" | "stats">("main");
@@ -65,7 +69,8 @@ export function ManifestazioniWorkspace({
   const [mountedStats, setMountedStats] = React.useState(false);
   const [calState, setCalState] = React.useState<CalendarStateResponse | null>(null);
   const [calLoading, setCalLoading] = React.useState(true);
-  const [dismissedIds, setDismissedIds] = React.useState<string[]>([]);
+  const [confirmTerminateOpen, setConfirmTerminateOpen] = React.useState(false);
+  const activeControllersRef = React.useRef<Set<AbortController>>(new Set());
   const [focusEventRequest, setFocusEventRequest] = React.useState<{
     eventId: string;
     seq: number;
@@ -79,10 +84,31 @@ export function ManifestazioniWorkspace({
     label: "",
   });
 
+  const abortActiveRequests = React.useCallback(() => {
+    activeControllersRef.current.forEach((controller) => {
+      try {
+        controller.abort();
+      } catch {
+        // ignora
+      }
+    });
+    activeControllersRef.current.clear();
+  }, []);
+
+  React.useEffect(() => () => abortActiveRequests(), [abortActiveRequests]);
+
+  React.useEffect(() => {
+    if (isActive) {
+      scrollToTop();
+    }
+  }, [activeSubTool, isActive]);
+
   const loadCalendarState = React.useCallback(async () => {
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
     try {
       if (typeof fetch !== "function") return;
-      const res = await fetch("/api/calendar/state");
+      const res = await fetch("/api/calendar/state", { signal: controller.signal });
       if (!res.ok) return;
       const data = (await res.json()) as CalendarStateResponse;
       if (data && typeof data === "object") {
@@ -91,6 +117,7 @@ export function ManifestazioniWorkspace({
     } catch {
       // Offline o endpoint non disponibile in test
     } finally {
+      activeControllersRef.current.delete(controller);
       setCalLoading(false);
     }
   }, []);
@@ -158,24 +185,42 @@ export function ManifestazioniWorkspace({
   );
 
   const todayIso = getTodayIso();
-  const priorityAlerts = React.useMemo(() => {
-    const dismissed = new Set(dismissedIds);
-    return buildCalendarDashboardAlerts(calState, todayIso)
-      .filter((alert) => !dismissed.has(alert.id))
-      .sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
-  }, [calState, dismissedIds, todayIso]);
 
   const upcomingAlerts = React.useMemo(
     () => computeUpcomingCalendarAlerts(calState, todayIso),
     [calState, todayIso],
   );
 
-  const urgentAlertsCount = React.useMemo(
-    () => priorityAlerts.filter((a) => a.priority === "critical" || a.priority === "high").length,
-    [priorityAlerts],
-  );
-
   const isCalConfigured = Boolean(calState?.configured && calState?.exists);
+  const hasActiveDataOrTasks =
+    calendarBusy.active ||
+    statsBusy.active ||
+    activeSubTool !== "main" ||
+    mountedCalendar ||
+    mountedStats;
+
+  const handleRequestTerminate = React.useCallback(() => {
+    if (hasActiveDataOrTasks) {
+      setConfirmTerminateOpen(true);
+      return;
+    }
+    abortActiveRequests();
+    if (onTerminateSession) {
+      onTerminateSession();
+    } else {
+      onBackHome();
+    }
+  }, [abortActiveRequests, hasActiveDataOrTasks, onBackHome, onTerminateSession]);
+
+  const handleConfirmTerminate = React.useCallback(() => {
+    setConfirmTerminateOpen(false);
+    abortActiveRequests();
+    if (onTerminateSession) {
+      onTerminateSession();
+    } else {
+      onBackHome();
+    }
+  }, [abortActiveRequests, onBackHome, onTerminateSession]);
 
   return (
     <div className="roleKeepAliveGroup">
@@ -194,11 +239,7 @@ export function ManifestazioniWorkspace({
               per manifestazioni sul territorio.
             </p>
           </div>
-          <div className="roleHeaderActions">
-            <button type="button" className="btn light small" onClick={onBackHome}>
-              ← Home
-            </button>
-          </div>
+          <FunctionHeaderActions onTerminateSession={handleRequestTerminate} />
         </div>
 
         <section
@@ -211,27 +252,6 @@ export function ManifestazioniWorkspace({
               <h2>Avvisi e notifiche eventi</h2>
             </div>
             <div className="manifAlertsActions">
-              {isCalConfigured && (
-                <div className="dashSummaryPills" aria-label="Riepilogo avvisi Manifestazioni">
-                  <span className="dashSummaryPill">
-                    <strong>{priorityAlerts.length}</strong> avvisi
-                  </span>
-                  {urgentAlertsCount > 0 && (
-                    <span className="dashSummaryPill urgent">
-                      <strong>{urgentAlertsCount}</strong> prioritari
-                    </span>
-                  )}
-                </div>
-              )}
-              {dismissedIds.length > 0 && (
-                <button
-                  type="button"
-                  className="btn light small"
-                  onClick={() => setDismissedIds([])}
-                >
-                  <ManifIcon name="refresh" size={14} /> Ripristina avvisi ({dismissedIds.length})
-                </button>
-              )}
               <button
                 type="button"
                 className="btn light small"
@@ -246,15 +266,20 @@ export function ManifestazioniWorkspace({
           </div>
 
           <div className="manifAlertsStack">
-            <CalendarDashboardAlertCards
-              alerts={priorityAlerts}
-              loading={calLoading && !calState}
-              configured={Boolean(calState?.configured)}
-              exists={Boolean(calState?.exists)}
-              onAlertAction={() => openInternalCalendar()}
-              onDismiss={(id) => setDismissedIds((prev) => [...prev, id])}
-              onOpenCalendar={() => openInternalCalendar()}
-            />
+            <div
+              className="manifAlertsPlaceholder"
+              role="status"
+              aria-disabled="true"
+              aria-label="Sezione alert non ancora attiva"
+            >
+              <span className="manifToolBadge locked">
+                <ManifIcon name="lock" size={11} /> Sezione non attiva
+              </span>
+              <p>
+                Sezione alert non ancora attiva: sarà dedicata a scadenze, promemoria adempimenti
+                SIAE, adozione atti e verifiche autorizzative.
+              </p>
+            </div>
 
             {isCalConfigured && (
               <CalendarInteractiveAlerts
@@ -355,6 +380,7 @@ export function ManifestazioniWorkspace({
           <CalendarTool
             onBack={() => setActiveSubTool("main")}
             backLabel="← Torna a Manifestazioni"
+            onTerminateSession={handleRequestTerminate}
             isBeta={isBeta}
             isActive={isActive && activeSubTool === "calendar"}
             operatorProfile={operatorProfile}
@@ -379,12 +405,20 @@ export function ManifestazioniWorkspace({
             loading={calLoading}
             onBack={() => setActiveSubTool("main")}
             backLabel="← Torna a Manifestazioni"
+            onTerminateSession={handleRequestTerminate}
             onOpenCalendar={() => openInternalCalendar()}
             onDataRefreshed={handleStatsDataRefreshed}
             onBusyChange={handleStatsBusyChange}
           />
         </div>
       )}
+
+      <FunctionTerminateModal
+        open={confirmTerminateOpen}
+        functionName="Manifestazioni"
+        onCancel={() => setConfirmTerminateOpen(false)}
+        onConfirm={handleConfirmTerminate}
+      />
     </div>
   );
 }

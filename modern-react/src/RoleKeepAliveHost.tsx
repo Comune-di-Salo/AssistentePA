@@ -6,6 +6,121 @@ export type RoleActivityState = {
   label: string;
 };
 
+/**
+ * Riporta lo scroll in cima su window e sul container principale scorrevole.
+ */
+export function scrollToTop(container?: HTMLElement | null) {
+  if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    try {
+      window.scrollTo({top: 0, left: 0, behavior: "auto"});
+    } catch {
+      // jsdom o ambienti senza scrollTo
+    }
+  }
+  if (typeof document !== "undefined") {
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+    const target = container || document.querySelector<HTMLElement>(".main");
+    if (target) {
+      if (typeof target.scrollTo === "function") {
+        try {
+          target.scrollTo({top: 0, left: 0, behavior: "auto"});
+        } catch {
+          // jsdom
+        }
+      }
+      target.scrollTop = 0;
+    }
+  }
+}
+
+export function FunctionHeaderActions({
+  backLabel,
+  onBack,
+  onTerminateSession,
+  terminateLabel = "Termina e esci",
+  children,
+}: {
+  backLabel?: string;
+  onBack?: () => void;
+  onTerminateSession?: () => void;
+  terminateLabel?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="roleHeaderActions">
+      {children}
+      {onBack && backLabel && (
+        <button type="button" className="btn light small" onClick={onBack}>
+          {backLabel}
+        </button>
+      )}
+      {onTerminateSession && (
+        <button type="button" className="btn danger small" onClick={onTerminateSession}>
+          {terminateLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function FunctionTerminateModal({
+  open,
+  functionName,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  functionName: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      className="dialogBackdrop"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="terminateSessionTitle"
+      >
+        <div className="dialogTop">
+          <div>
+            <div className="eyebrow">TERMINA SESSIONE</div>
+            <h2 id="terminateSessionTitle">Terminare la sessione di {functionName}?</h2>
+          </div>
+          <button
+            type="button"
+            className="squareBtn"
+            onClick={onCancel}
+            aria-label="Chiudi"
+          >
+            ×
+          </button>
+        </div>
+        <p>
+          Eventuali analisi, elaborazioni o chiamate AI in corso in{" "}
+          <strong>{functionName}</strong> verranno interrotte e i dati della sessione corrente
+          saranno azzerati, riportando alla schermata iniziale pulita della funzione.
+        </p>
+        <div className="dialogActions calModalActions">
+          <button type="button" className="btn light small" onClick={onCancel}>
+            Annulla
+          </button>
+          <button type="button" className="btn danger small" onClick={onConfirm}>
+            Termina e esci
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export type OfficeFunctionNavItem<TId extends string = OfficeRole> = {
   id: TId;
   label: string;
@@ -39,6 +154,7 @@ export type RoleKeepAliveHostProps<TId extends string = OfficeRole> = {
   functions?: readonly Pick<OfficeFunctionNavItem<TId>, "id">[];
   activeRole: TId | null;
   mountedRoles: readonly TId[];
+  resetKeys?: Partial<Record<TId, number>>;
   renderRole: (role: TId, isActive: boolean) => React.ReactNode;
 };
 
@@ -50,6 +166,7 @@ export function RoleKeepAliveHost<TId extends string = OfficeRole>({
   functions = OFFICE_FUNCTIONS as unknown as readonly Pick<OfficeFunctionNavItem<TId>, "id">[],
   activeRole,
   mountedRoles,
+  resetKeys,
   renderRole,
 }: RoleKeepAliveHostProps<TId>) {
   const registeredIds = React.useMemo(
@@ -75,9 +192,10 @@ export function RoleKeepAliveHost<TId extends string = OfficeRole>({
     <div className="roleKeepAliveHost" data-keep-alive-group="functions">
       {eligibleMounted.map(role => {
         const isActive = activeRole === role;
+        const resetKey = resetKeys?.[role] ?? 0;
         return (
           <div
-            key={role}
+            key={`${role}-${resetKey}`}
             data-role-pane={role}
             className={`roleKeepAlivePane${isActive ? " active" : " hidden"}`}
             hidden={!isActive}

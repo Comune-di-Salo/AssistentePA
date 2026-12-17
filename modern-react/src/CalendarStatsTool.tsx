@@ -74,6 +74,7 @@ export function CalendarStatsTool({
   loading = false,
   onBack,
   backLabel = "← Torna a Manifestazioni",
+  onTerminateSession,
   onOpenCalendar,
   onDataRefreshed,
   onBusyChange,
@@ -82,6 +83,7 @@ export function CalendarStatsTool({
   loading?: boolean;
   onBack: () => void;
   backLabel?: string;
+  onTerminateSession?: () => void;
   onOpenCalendar?: () => void;
   onDataRefreshed?: (snapshot: Partial<CalendarStateResponse>) => void;
   onBusyChange?: (working: boolean, label: string) => void;
@@ -403,9 +405,6 @@ export function CalendarStatsTool({
           </p>
         </div>
         <div className="roleHeaderActions">
-          <button type="button" className="btn light small" onClick={onBack}>
-            {backLabel}
-          </button>
           {onOpenCalendar && (
             <button type="button" className="btn light small" onClick={onOpenCalendar}>
               Apri Calendario
@@ -419,6 +418,14 @@ export function CalendarStatsTool({
           >
             {refreshing ? "Aggiornamento…" : "Aggiorna dati"}
           </button>
+          <button type="button" className="btn light small" onClick={onBack}>
+            {backLabel}
+          </button>
+          {onTerminateSession && (
+            <button type="button" className="btn danger small" onClick={onTerminateSession}>
+              Termina e esci
+            </button>
+          )}
         </div>
       </div>
 

@@ -4,7 +4,7 @@
 ; disinstallazione automatica della precedente versione "PDF Suite" dello stesso canale.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.15.8-beta.3"
+  #define MyAppVersion "0.15.8-beta.4"
 #endif
 
 #ifndef AppChannel

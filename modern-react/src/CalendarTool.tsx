@@ -698,6 +698,7 @@ async function apiJson(url: string, options?: RequestInit) {
 export function CalendarTool({
   onBack,
   backLabel = "← Home",
+  onTerminateSession,
   isBeta: _isBeta = false,
   isActive = true,
   operatorProfile = null,
@@ -708,6 +709,7 @@ export function CalendarTool({
 }: {
   onBack: () => void;
   backLabel?: string;
+  onTerminateSession?: () => void;
   isBeta?: boolean;
   isActive?: boolean;
   operatorProfile?: OperatorProfile | null;
@@ -2224,6 +2226,11 @@ export function CalendarTool({
           </div>
           <div className="roleHeaderActions">
             <button type="button" className="btn light small" onClick={onBack}>{backLabel}</button>
+            {onTerminateSession && (
+              <button type="button" className="btn danger small" onClick={onTerminateSession}>
+                Termina e esci
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -2522,6 +2529,11 @@ export function CalendarTool({
           <button type="button" className="btn light small" onClick={onBack}>
             {backLabel}
           </button>
+          {onTerminateSession && (
+            <button type="button" className="btn danger small" onClick={onTerminateSession}>
+              Termina e esci
+            </button>
+          )}
         </div>
       </div>
 

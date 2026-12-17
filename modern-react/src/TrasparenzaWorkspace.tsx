@@ -2,7 +2,12 @@ import * as React from "react";
 import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import {MarkdownView} from "./MarkdownView";
 import {PDFTools} from "./PDFTools";
-import type {RoleActivityState} from "./RoleKeepAliveHost";
+import {
+  FunctionHeaderActions,
+  FunctionTerminateModal,
+  scrollToTop,
+  type RoleActivityState,
+} from "./RoleKeepAliveHost";
 import type {
   AiActivity,
   AiConfig,
@@ -53,6 +58,7 @@ export function TrasparenzaWorkspace({
   onOpenRedactWithSuggestions: _onOpenRedactWithSuggestions,
   onOpenPdfaTool: _onOpenPdfaTool,
   onBackHome,
+  onTerminateSession,
   isOnline = true,
   isActive = true,
   aiConfigVersion = 0,
@@ -63,6 +69,7 @@ export function TrasparenzaWorkspace({
   onOpenRedactWithSuggestions?: (file: UploadMeta, pii: PiiSuggestResponse | null) => void;
   onOpenPdfaTool?: () => void;
   onBackHome: () => void;
+  onTerminateSession?: () => void;
   isOnline?: boolean;
   isActive?: boolean;
   aiConfigVersion?: number;
@@ -70,6 +77,7 @@ export function TrasparenzaWorkspace({
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const chatEndRef = React.useRef<HTMLDivElement>(null);
+  const activeControllersRef = React.useRef<Set<AbortController>>(new Set());
 
   const [aiConfig, setAiConfig] = React.useState<AiConfig | null>(null);
   const [apiKeyInput, setApiKeyInput] = React.useState("");
@@ -88,6 +96,7 @@ export function TrasparenzaWorkspace({
   const [notice, setNotice] = React.useState("");
 
   const [mdOpen, setMdOpen] = React.useState(false);
+  const [confirmTerminateOpen, setConfirmTerminateOpen] = React.useState(false);
   const [mdContent, setMdContent] = React.useState("");
   const [mdCustomized, setMdCustomized] = React.useState(false);
   const [mdSaving, setMdSaving] = React.useState(false);
@@ -149,6 +158,25 @@ export function TrasparenzaWorkspace({
       loadConfig();
     }
   }, [aiConfigVersion, loadConfig]);
+
+  const abortActiveRequests = React.useCallback(() => {
+    activeControllersRef.current.forEach(controller => {
+      try {
+        controller.abort();
+      } catch {
+        // ignora
+      }
+    });
+    activeControllersRef.current.clear();
+  }, []);
+
+  React.useEffect(() => () => abortActiveRequests(), [abortActiveRequests]);
+
+  React.useEffect(() => {
+    if (isActive) {
+      scrollToTop();
+    }
+  }, [activeSubTool, isActive]);
 
   React.useEffect(() => {
     if (isActive && activeSubTool === "main" && chatEndRef.current && typeof chatEndRef.current.scrollIntoView === "function") {
@@ -270,10 +298,13 @@ export function TrasparenzaWorkspace({
       totalPlanned: configuredModels.length || 1,
       steps: ["Lettura documento e base normativa (.md)"],
     });
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
     try {
       const resp = await fetch("/api/trasparenza/analyze", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
+        signal: controller.signal,
         body: JSON.stringify({
           pdfa: current.pdfa,
           piiSummary: current.pii?.summary || null,
@@ -294,10 +325,12 @@ export function TrasparenzaWorkspace({
         multimodal: body.multimodal || [],
       }));
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       const msg = err instanceof Error ? err.message : String(err);
       setAnalysisError(msg);
       setError(msg);
     } finally {
+      activeControllersRef.current.delete(controller);
       setBusyAi(false);
     }
   }
@@ -312,6 +345,8 @@ export function TrasparenzaWorkspace({
     setError("");
     setSavedPath("");
     setNotice("Caricamento e controlli locali (PDF/A + Rizzo PII) in corso…");
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
     try {
       const upResp = await fetch("/api/upload", {
         method: "POST",
@@ -320,6 +355,7 @@ export function TrasparenzaWorkspace({
           "X-Pdf-Name": encodeURIComponent(candidate.name),
           "X-Doc-Slot": "trasparenza",
         },
+        signal: controller.signal,
         body: await candidate.arrayBuffer(),
       });
       const meta = await upResp.json().catch(() => ({error: "Caricamento non riuscito"}));
@@ -328,6 +364,7 @@ export function TrasparenzaWorkspace({
       const inspResp = await fetch("/api/trasparenza/inspect", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
+        signal: controller.signal,
         body: JSON.stringify({slot: "trasparenza"}),
       });
       const insp = await inspResp.json().catch(() => ({error: "Ispezione locale non riuscita"}));
@@ -359,9 +396,11 @@ export function TrasparenzaWorkspace({
       onSessionChange(nextSession);
       setNotice("Controlli locali PDF/A e privacy completati. Avvia l'analisi AI o scrivi in chat solo se ti serve.");
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      activeControllersRef.current.delete(controller);
       setBusyInspect(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -413,10 +452,13 @@ export function TrasparenzaWorkspace({
       totalPlanned: configuredModels.length || 1,
       steps: ["Preparazione contesto documento e domanda"],
     });
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
     try {
       const resp = await fetch("/api/trasparenza/chat", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
+        signal: controller.signal,
         body: JSON.stringify({
           history: nextChat,
           analysis: session.analysis,
@@ -436,12 +478,14 @@ export function TrasparenzaWorkspace({
         chat: [...prev.chat, {role: "ai", text: body.reply || "", provider: usedProvider, model: usedModel}],
       }));
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       const msg = err instanceof Error ? err.message : String(err);
       onSessionChange(prev => ({
         ...prev,
         chat: [...prev.chat, {role: "error", text: msg}],
       }));
     } finally {
+      activeControllersRef.current.delete(controller);
       setBusyChat(false);
     }
   }
@@ -452,10 +496,13 @@ export function TrasparenzaWorkspace({
     setError("");
     setSavedPath("");
     setNotice("Conversione in PDF/A-2b in corso…");
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
     try {
       const resp = await fetch("/api/pdfa", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
+        signal: controller.signal,
         body: JSON.stringify({slot: "trasparenza"}),
       });
       if (!resp.ok) {
@@ -474,9 +521,11 @@ export function TrasparenzaWorkspace({
       setSavedPath(saveRes.path);
       setNotice(saveRes.path ? saveRes.notice : `File convertito e scaricato in formato PDF/A-2b (${outName}).`);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setNotice("");
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      activeControllersRef.current.delete(controller);
       setBusyPdfa(false);
     }
   }
@@ -528,6 +577,42 @@ export function TrasparenzaWorkspace({
   const piiSummary = session.pii?.summary || null;
   const pdfa = session.pdfa;
   const tagCounts = piiSummary ? Object.entries(piiSummary.byTag).sort((a, b) => b[1] - a[1]) : [];
+  const hasActiveDataOrTasks =
+    busyInspect ||
+    busyAi ||
+    busyChat ||
+    busyPdfa ||
+    subToolBusy.redact.active ||
+    subToolBusy.pdfa.active ||
+    Boolean(session.file) ||
+    Boolean(session.analysis) ||
+    session.chat.length > 0 ||
+    activeSubTool !== "main" ||
+    mountedSubTools.redact ||
+    mountedSubTools.pdfa;
+
+  const handleRequestTerminate = () => {
+    if (hasActiveDataOrTasks) {
+      setConfirmTerminateOpen(true);
+      return;
+    }
+    abortActiveRequests();
+    if (onTerminateSession) {
+      onTerminateSession();
+    } else {
+      onBackHome();
+    }
+  };
+
+  const handleConfirmTerminate = () => {
+    setConfirmTerminateOpen(false);
+    abortActiveRequests();
+    if (onTerminateSession) {
+      onTerminateSession();
+    } else {
+      onBackHome();
+    }
+  };
 
   return (
     <div className="roleKeepAliveSubHost">
@@ -547,14 +632,11 @@ export function TrasparenzaWorkspace({
             Trasparente usando la base normativa <code>normativa_trasparenza_pa.md</code>.
           </p>
         </div>
-        <div className="roleHeaderActions">
+        <FunctionHeaderActions onTerminateSession={handleRequestTerminate}>
           <button type="button" className="btn light small" onClick={() => {loadInstructions(); setMdOpen(true);}}>
             📄 Base normativa (.md){mdCustomized ? " · Modificata" : ""}
           </button>
-          <button type="button" className="btn light small" onClick={onBackHome}>
-            ← Cambia funzione
-          </button>
-        </div>
+        </FunctionHeaderActions>
       </div>
 
       <input
@@ -979,6 +1061,7 @@ export function TrasparenzaWorkspace({
             initialPii={redactHandoff.pii}
             backLabel="← Torna a Trasparenza"
             onBack={() => setActiveSubTool("main")}
+            onTerminateSession={handleRequestTerminate}
             isOnline={isOnline}
             onBusyChange={handleRedactBusyChange}
           />
@@ -999,11 +1082,19 @@ export function TrasparenzaWorkspace({
             isActive={isActive && activeSubTool === "pdfa"}
             backLabel="← Torna a Trasparenza"
             onBack={() => setActiveSubTool("main")}
+            onTerminateSession={handleRequestTerminate}
             isOnline={isOnline}
             onBusyChange={handlePdfaBusyChange}
           />
         </div>
       )}
+
+      <FunctionTerminateModal
+        open={confirmTerminateOpen}
+        functionName="Trasparenza"
+        onCancel={() => setConfirmTerminateOpen(false)}
+        onConfirm={handleConfirmTerminate}
+      />
     </div>
   );
 }
