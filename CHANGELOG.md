@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.8-beta.3] - 2026-12-17
+### Coerenza grafica modali Calendario e regola design system redesign-ready
+- **Modale filtri rapidi personalizzati allineata a "Scarica calendario" (`CalendarCustomFilterModal.tsx`, `workspace.css`)**: struttura `.dialog.calModal.calCustomModal` con header fisso `.calCustomHeader` (`.eyebrow` `FILTRI LOCALI`, titolo `h2`, sottotitolo `.calDownloadDesc`, `.squareBtn` `✕`), corpo scorrevole `.calCustomBody` e footer fisso `.dialogActions.calModalActions.calDownloadFooter` (`.btn.light` Annulla / `.btn.primary` Salva filtro); regole CSS di contenitore, header e corpo condivise con `.calDownloadModal` (sfondo `var(--paper)`), senza modifiche alla logica di salvataggio locale né ai filtri sui file `evt_*.json`.
+- **Governance grafica (`AGENTS.md`, `.antigravityrules`)**: `REGOLA 8` estesa a *Coerenza Grafica, Design System e Predisposizione al Redesign* (riuso obbligatorio di token `:root` e classi condivise, modali/banner uniformi, stati input coerenti, layout pulito, export PDF/DOCX A4 verticale centralizzati, zero valori grafici hardcoded nei componenti, token semantici, primitivi centralizzati, niente `!important`), con testo identico nei due file.
+- **Test UI (`calendar-custom-filters.test.tsx`)**: nuovo test di struttura della modale filtri personalizzati (classi dialog, header, corpo scorrevole, footer e chiusura).
+
+---
 ## [0.15.8-beta.2] - 2026-12-17
 ### Stabilità finestra Electron (anti-crash in chiusura/aggiornamento) e protocollo rilasci interattivo
 - **Hardening ciclo di vita finestra Electron (`desktop/main.cjs`)**: introdotti `getActiveWindow()` e `clearUpdateCheckTimer()`, verifiche `!isDestroyed()` su `BrowserWindow` e `webContents` in `publishUpdateState`, `checkUpdates`, `launch`, `second-instance`, `before-quit`, `installAvailableUpdate` e nei dialoghi IPC (`showMessageBox`, `showOpenDialog`, `showSaveDialog`), con pulizia `win = null` sull'evento `closed` e soppressione di `showErrorBox` durante lo shutdown per prevenire errori `Object has been destroyed`.

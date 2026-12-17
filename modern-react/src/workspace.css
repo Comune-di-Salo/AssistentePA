@@ -409,9 +409,9 @@
 .calCustomExportButtons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .calCustomExportBtn{font-size:11.5px !important;padding:5px 10px !important}
 .calCustomExportEmptyHint{font-size:11.5px;font-weight:700;color:#9a3412}
-.calCustomModal{width:min(860px,96vw)}
-.calCustomForm{display:flex;flex-direction:column;gap:12px;margin-top:10px}
-.calCustomSection{border:1px solid #dce8e2;background:#f9fcfb;border-radius:12px;padding:11px 13px;display:flex;flex-direction:column;gap:8px}
+.calCustomForm{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin-top:12px}
+.calCustomSection{flex:0 0 auto;border:1px solid #dce8e2;background:#fbfdfc;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.calCustomSection .calField input{background:var(--paper)}
 .calCustomSectionHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#1d3b31}
 .calCustomSubHead{margin-top:6px;padding-top:8px;border-top:1px dashed #d5e4dc}
 .calCustomSectionTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -421,13 +421,13 @@
 .calCustomDateRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .calCustomCheckGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:6px;max-height:190px;overflow-y:auto;padding:2px}
 .calCustomCheckStack{display:flex;flex-direction:column;gap:5px}
-.calCustomTwoCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.calCustomTwoCols{flex:0 0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .calCustomCheckItem{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;border:1px solid #dce8e2;background:#fff;font-size:12px;font-weight:600;color:#213d34;cursor:pointer}
 .calCustomCheckItem:hover{border-color:#9bcab7;background:#f4fbf8}
 .calCustomCheckItem.checked{border-color:#147b73;background:#eaf7f2;color:#0f5c4e;font-weight:700}
 .calCustomCheckItem input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#147b73;flex-shrink:0}
 .calCustomFlagRow{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px;border-top:1px dashed #d8e6df}
-.calCustomPreviewBar{padding:8px 12px;border-radius:10px;background:#eef8f4;border:1px solid #c6e5d7;font-size:12px;color:#145848}
+.calCustomPreviewBar{flex:0 0 auto;margin-top:12px;padding:8px 12px;border-radius:10px;background:#eef8f4;border:1px solid #c6e5d7;font-size:12px;color:#145848}
 .calAncCheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#27443a;cursor:pointer}
 .calGridWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #153d3408}
 .calGridHead{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#f4f8f6;border-bottom:1px solid #dce8e2}
@@ -723,12 +723,13 @@
 .calSettingsActionCard{border:1px solid #e1ece6;background:#fff;border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .calSettingsActionCard small{font-size:11px;color:#5a746a;line-height:1.4}
 .calBackupSummaryRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid #e1ece6;border-radius:10px}
-.calDownloadModal{display:flex;flex-direction:column;max-height:85vh;overflow:hidden}
-.calDownloadHeader{flex:0 0 auto}
+/* Modali Calendario allineate a "Scarica calendario": header fisso, corpo scorrevole, footer fisso (REGOLA 8). */
+.calDownloadModal,.calModal.calCustomModal{display:flex;flex-direction:column;max-height:85vh;overflow:hidden;background:var(--paper)}
+.calDownloadHeader,.calCustomHeader{flex:0 0 auto}
 .calDownloadDesc{color:#7f9385;font-size:12px;line-height:1.6;margin-top:10px}
 .calDownloadTopBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;margin:10px 0;background:#f4f8f6;border:1px solid #d7e6df;border-radius:11px}
 .calDownloadTopBar .btn{margin-left:auto}
-.calDownloadBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px}
+.calDownloadBody,.calCustomBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px}
 .calDownloadGroupBox{flex:0 0 auto;border:1px solid #dce8e2;border-radius:12px;background:#fbfdfc;overflow:visible}
 .calDownloadGroupTitle{display:flex;align-items:center;gap:8px;padding:6px 11px;background:#eef5f2;border-bottom:1px solid #dce8e2;border-radius:11px 11px 0 0;font-size:12px;font-weight:800;color:#1b3a30}
 .calDownloadGroupTitle.collapsed{border-bottom:none;border-radius:11px}

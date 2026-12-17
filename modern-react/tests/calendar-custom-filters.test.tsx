@@ -363,4 +363,39 @@ describe("CalendarTool — Filtri rapidi personalizzati e scaricamento diretto",
     expect(addBtn.disabled).toBe(true);
     expect(screen.getByText(/Limite massimo di 5 filtri personalizzati raggiunto/i)).not.toBeNull();
   });
+
+  it("applica alla modale Nuovo filtro rapido personalizzato la struttura grafica coerente con Scarica calendario", async () => {
+    setupCalendarFetchMock([makeSampleEvent()]);
+
+    render(<CalendarTool onBack={() => {}}/>);
+
+    const newBtn = await waitFor(() => screen.getByRole("button", {name: "+ Nuovo filtro rapido"}));
+    fireEvent.click(newBtn);
+
+    const dialog = await waitFor(() => screen.getByRole("dialog"));
+    expect(dialog.classList.contains("dialog")).toBe(true);
+    expect(dialog.classList.contains("calModal")).toBe(true);
+    expect(dialog.classList.contains("calCustomModal")).toBe(true);
+    expect(dialog.classList.contains("dialogCard")).toBe(false);
+
+    expect(within(dialog).getByText("FILTRI LOCALI")).not.toBeNull();
+    expect(
+      within(dialog).getByRole("heading", {name: "Nuovo filtro rapido personalizzato"})
+    ).not.toBeNull();
+
+    expect(dialog.querySelector(".calCustomHeader")).not.toBeNull();
+    expect(dialog.querySelector(".calCustomBody")).not.toBeNull();
+
+    const footer = dialog.querySelector(".dialogActions.calModalActions.calDownloadFooter");
+    expect(footer).not.toBeNull();
+    const cancelBtn = within(dialog).getByRole("button", {name: "Annulla"});
+    const saveBtn = within(dialog).getByRole("button", {name: "Salva filtro"});
+    expect(cancelBtn.className).toContain("btn light");
+    expect(saveBtn.className).toContain("btn primary");
+
+    const closeBtn = within(dialog).getByRole("button", {name: "Chiudi finestra"});
+    expect(closeBtn.className).toContain("squareBtn");
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

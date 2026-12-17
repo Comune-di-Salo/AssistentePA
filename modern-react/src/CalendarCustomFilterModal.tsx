@@ -188,37 +188,61 @@ export function CalendarCustomFilterModal({
   };
 
   return (
-    <div className="dialogBackdrop" role="presentation" onClick={onClose}>
+    <div
+      className="dialogBackdrop"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
-        className="dialogCard calModal calCustomModal"
+        className="dialog calModal calCustomModal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="calCustomFilterModalTitle"
-        onClick={e => e.stopPropagation()}
       >
-        <h2 id="calCustomFilterModalTitle">
-          {editingFilter ? "Modifica filtro rapido personalizzato" : "Nuovo filtro rapido personalizzato"}
-        </h2>
-        <p className="calOtherHint">
-          Salvato solo in locale su questo PC (nessuna sincronizzazione su SharePoint). Nelle sezioni con
-          checkbox lasciate vuote verranno inclusi tutti i valori.
-        </p>
+        <div className="calCustomHeader">
+          <div className="dialogTop">
+            <div>
+              <div className="eyebrow">FILTRI LOCALI</div>
+              <h2 id="calCustomFilterModalTitle">
+                {editingFilter ? "Modifica filtro rapido personalizzato" : "Nuovo filtro rapido personalizzato"}
+              </h2>
+            </div>
+            <button type="button" className="squareBtn" onClick={onClose} aria-label="Chiudi finestra">
+              ✕
+            </button>
+          </div>
+
+          <p className="calDownloadDesc">
+            Salvato solo in locale su questo PC (nessuna sincronizzazione su SharePoint). Nelle sezioni con
+            checkbox lasciate vuote verranno inclusi tutti i valori.
+          </p>
+
+          {formError && (
+            <div className="calBanner error" role="alert">
+              <span>{formError}</span>
+            </div>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="calCustomForm">
-          <label className="calField full">
-            <span>Nome filtro *</span>
-            <input
-              type="text"
-              value={draft.name}
-              onChange={e => {
-                setFormError("");
-                setDraft(prev => ({...prev, name: e.target.value}));
-              }}
-              placeholder="es. Eventi Biblioteca Q1, Presidi ANC da confermare"
-              maxLength={80}
-              autoFocus
-            />
-          </label>
+          <div className="calCustomBody">
+            <section className="calCustomSection" aria-label="Nome filtro">
+              <label className="calField full">
+                <span>Nome filtro *</span>
+                <input
+                  type="text"
+                  value={draft.name}
+                  onChange={e => {
+                    setFormError("");
+                    setDraft(prev => ({...prev, name: e.target.value}));
+                  }}
+                  placeholder="es. Eventi Biblioteca Q1, Presidi ANC da confermare"
+                  maxLength={80}
+                  autoFocus
+                />
+              </label>
+            </section>
 
           <section className="calCustomSection" aria-label="Intervallo di date del filtro">
             <div className="calCustomSectionHead">
@@ -606,11 +630,7 @@ export function CalendarCustomFilterModal({
             </div>
           </section>
 
-          {formError && (
-            <div className="calBanner error" role="alert">
-              <span>{formError}</span>
-            </div>
-          )}
+          </div>
 
           <div className="calCustomPreviewBar">
             <span>
@@ -619,7 +639,7 @@ export function CalendarCustomFilterModal({
             </span>
           </div>
 
-          <div className="dialogActions calModalActions">
+          <div className="dialogActions calModalActions calDownloadFooter">
             <button type="button" className="btn light" onClick={onClose}>
               Annulla
             </button>

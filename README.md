@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.2`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.2) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.3`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.3) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,13 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.8-beta.3 (Beta) — Coerenza grafica modali e design system redesign-ready
+
+La **Beta (`dev`, `v0.15.8-beta.3`)** consolida la `v0.15.8-beta.2` con miglioramenti di interfaccia e governance grafica:
+
+- **Modale "Nuovo filtro rapido personalizzato" uniformata a "Scarica calendario"**: finestra a sfondo bianco pieno sopra overlay scuro, header fisso (etichetta `FILTRI LOCALI`, titolo, sottotitolo e pulsante `✕`), corpo scorrevole con sezioni ben separate e footer fisso con `Annulla` a sinistra e `Salva filtro` a destra; nessun testo trasparente o sovrapposto alla pagina sottostante. Il salvataggio locale dei filtri resta invariato.
+- **Regola permanente di coerenza grafica e predisposizione al redesign (`REGOLA 8`)**: riuso obbligatorio di token, classi e componenti condivisi, modali e banner uniformi, export A4 verticale centralizzati e divieto di valori grafici hardcoded nei componenti, allineata tra `AGENTS.md` e `.antigravityrules`.
 
 ## Novità v0.15.8-beta.2 (Beta) — Stabilità finestra Electron e protocollo rilasci interattivo
 
