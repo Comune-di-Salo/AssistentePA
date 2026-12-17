@@ -5,6 +5,15 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.9] - 2026-12-17
+### Allineamento Stabile: reset scroll, header unificato "Termina e esci" e de-duplicazione alert Manifestazioni
+- **Reset scroll automatico al cambio vista (`RoleKeepAliveHost.tsx`, `App.tsx`, `TrasparenzaWorkspace.tsx`, `ManifestazioniWorkspace.tsx`)**: introdotto `scrollToTop()` invocato automaticamente a ogni apertura o cambio di Funzione, Strumento standalone o sotto-schermata interna.
+- **Header azioni unificato e ciclo di vita `Termina e esci` (`RoleKeepAliveHost.tsx`, `App.tsx`, `TrasparenzaWorkspace.tsx`, `ManifestazioniWorkspace.tsx`, `AffidamentiWorkspace.tsx`, `PDFTools.tsx`, `CalendarTool.tsx`, `CalendarStatsTool.tsx`)**: sostituita l'etichetta `Cambia funzione` con `Termina e esci` nella stessa posizione in alto a destra su tutte le Funzioni e i relativi sotto-strumenti (affiancato a `← Torna a [Funzione]` nei sotto-strumenti, mantenendo il `keep-alive`), con modale di conferma rapida `FunctionTerminateModal` solo in presenza di dati/task attivi, interruzione richieste tramite `AbortController` e reset completo della sessione.
+- **De-duplicazione alert in `Manifestazioni` (`ManifestazioniWorkspace.tsx`, `workspace.css`)**: rimosso il duplicato `CalendarDashboardAlertCards` mantenendo il primo riquadro come placeholder visivamente disattivato (`.manifAlertsPlaceholder`) dedicato ai futuri alert su scadenze, adempimenti SIAE, adozione atti e verifiche autorizzative, lasciando invariato il blocco `CalendarInteractiveAlerts`.
+- **Governance (`.antigravityrules`)**: aggiornata `REGOLA 7` con i vincoli permanenti su reset scroll e header azioni.
+
+---
+
 ## [0.15.8-beta.4] - 2026-12-17
 ### Reset scroll, header unificato "Termina e esci" e de-duplicazione alert Manifestazioni
 - **Reset scroll automatico al cambio vista (`RoleKeepAliveHost.tsx`, `App.tsx`, `TrasparenzaWorkspace.tsx`, `ManifestazioniWorkspace.tsx`)**: introdotto `scrollToTop()` invocato automaticamente a ogni apertura o cambio di Funzione, Strumento standalone o sotto-schermata interna.
