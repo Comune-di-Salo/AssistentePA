@@ -630,7 +630,7 @@ describe("persistenza selettiva (keep-alive) per le Funzioni", () => {
     });
     fireEvent.change(fileInput, {target: {files: [pdfFile]}});
 
-    await waitFor(() => expect(screen.getByText("determina_trasparenza.pdf")).not.toBeNull());
+    await waitFor(() => expect(screen.getByText("atto_test.pdf")).not.toBeNull());
 
     fireEvent.click(screen.getByRole("button", {name: "Termina e esci"}));
     await waitFor(() => expect(screen.getByRole("dialog")).not.toBeNull());
@@ -640,7 +640,7 @@ describe("persistenza selettiva (keep-alive) per le Funzioni", () => {
     const confirmBtn = dialog.querySelector("button.btn.danger") as HTMLButtonElement;
     fireEvent.click(confirmBtn);
 
-    await waitFor(() => expect(screen.queryByText("determina_trasparenza.pdf")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("atto_test.pdf")).toBeNull());
     expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
   });
 });
