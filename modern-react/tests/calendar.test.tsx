@@ -1107,7 +1107,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.change(screen.getByLabelText("Formato esportazione"), {target: {value: "ics"}});
     fireEvent.click(exportBtn);
     await waitFor(() => expect(exportedReq).not.toBeNull());
-    expect(exportedReq).toEqual({ids: ["evt_a", "evt_b"], format: "ics"});
+    expect(exportedReq).toEqual({ids: ["evt_a", "evt_b"], format: "ics", filterName: ""});
 
     // Deseleziona evt_b ed elimina solo evt_a
     fireEvent.click(screen.getByLabelText("Seleziona Mostra B"));

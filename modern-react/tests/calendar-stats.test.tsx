@@ -203,36 +203,37 @@ describe("Dashboard Statistiche Calendario (sola lettura)", () => {
     );
 
     const kpiSection = screen.getByLabelText("Indicatori chiave calendario");
+    const filterBar = screen.getByLabelText("Filtri interattivi statistiche calendario");
     expect(within(kpiSection).getByText("4")).not.toBeNull();
     expect(within(kpiSection).getByText("50,0%")).not.toBeNull();
     expect(within(kpiSection).getByText("Biblioteca Aula Corsi")).not.toBeNull();
 
     // Cambia preset ad Anno precedente -> solo 1 evento
     fireEvent.click(screen.getByRole("button", {name: "Anno precedente"}));
-    expect(screen.getByText(/1 evento filtrato/i)).not.toBeNull();
+    expect(within(filterBar).getByRole("status").textContent).toMatch(/1\s+evento filtrato/i);
 
     // Tutto lo storico -> tutti e 5 gli eventi
     fireEvent.click(screen.getByRole("button", {name: "Tutto lo storico"}));
-    expect(screen.getByText(/5 eventi filtrati/i)).not.toBeNull();
+    expect(within(filterBar).getByRole("status").textContent).toMatch(/5\s+eventi filtrati/i);
 
     // Filtro multi-selezione Spazi/Sale su Biblioteca Aula Corsi
     fireEvent.click(screen.getByRole("button", {name: /Spazi \/ Sale/i}));
     const spacesDialog = screen.getByRole("dialog", {name: "Filtro Spazi e Sale"});
     fireEvent.click(within(spacesDialog).getByLabelText("Biblioteca Aula Corsi"));
-    expect(screen.getByText(/2 eventi filtrati/i)).not.toBeNull();
+    expect(within(filterBar).getByRole("status").textContent).toMatch(/2\s+eventi filtrati/i);
 
     // Filtro Visibilità: Uso interno (incompatibile con gli eventi di Biblioteca Aula Corsi -> 0 eventi)
     fireEvent.click(screen.getByRole("button", {name: /Visibilità/i}));
     const visDialog = screen.getByRole("dialog", {name: "Filtro Visibilità"});
     fireEvent.click(within(visDialog).getByLabelText("Uso interno"));
-    expect(screen.getByText(/0 eventi filtrati/i)).not.toBeNull();
+    expect(within(filterBar).getByRole("status").textContent).toMatch(/0\s+eventi filtrati/i);
     expect(screen.getByText("Nessun evento corrisponde ai filtri impostati")).not.toBeNull();
     expect(document.body.textContent).not.toContain("NaN");
     expect(document.body.textContent).not.toContain("Infinity");
 
     // Reimposta filtri -> torna ad Anno corrente (4 eventi)
     fireEvent.click(screen.getAllByRole("button", {name: "Reimposta filtri"})[0]);
-    expect(screen.getByText(/4 eventi filtrati/i)).not.toBeNull();
+    expect(within(filterBar).getByRole("status").textContent).toMatch(/4\s+eventi filtrati/i);
   });
 
   it("supporta switch grafici, ordinamento tabella, refresh read-only e generazione report con Mostra nella cartella", async () => {
@@ -285,7 +286,8 @@ describe("Dashboard Statistiche Calendario (sola lettura)", () => {
     // Tabella riepilogativa: passa a Per Tipologia e ordina per nome
     fireEvent.click(screen.getByRole("button", {name: "Per Tipologia"}));
     fireEvent.click(screen.getByRole("button", {name: /^Tipologia/}));
-    expect(screen.getByText("Corso / Laboratorio")).not.toBeNull();
+    const summaryTable = screen.getByLabelText("Tabella riepilogativa dettagliata");
+    expect(within(summaryTable).getByText("Corso / Laboratorio")).not.toBeNull();
 
     // Refresh dati in sola lettura
     fireEvent.click(screen.getByRole("button", {name: "Aggiorna dati"}));

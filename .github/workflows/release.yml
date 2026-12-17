@@ -293,6 +293,8 @@ jobs:
             '--hidden-import', 'calendar_importers',
             '--hidden-import', 'calendar_exporters',
             '--hidden-import', 'calendar_space_reports',
+            '--hidden-import', 'calendar_export_layout',
+            '--hidden-import', 'calendar_stats_report',
             '--hidden-import', 'ocr_tools',
             '--hidden-import', 'pdf_editor',
             '--hidden-import', 'pdf_acroform',
