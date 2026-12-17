@@ -20,6 +20,7 @@ import {
   OFFICE_FUNCTION_MAP,
   RoleKeepAliveHost,
   isOfficeFunction,
+  scrollToTop,
 } from "./RoleKeepAliveHost";
 import type {RoleActivityState} from "./RoleKeepAliveHost";
 import type {AiConfig, DownloadProgress, OfficeRole, OperatorProfile, PiiStatus, PiiSuggestResponse, StartupSafetyReport, TrasparenzaSession, UploadMeta, VersionPolicyStatus} from "./types";
@@ -80,7 +81,7 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.15.8";
+const FALLBACK_VERSION = pkg.version || "0.15.8-beta.4";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
@@ -138,6 +139,7 @@ const seedState = {
   activeRole: null as OfficeRole | null,
   mountedRoles: [] as OfficeRole[],
   roleActivities: {} as Partial<Record<OfficeRole, RoleActivityState>>,
+  roleResetKeys: {} as Partial<Record<OfficeRole, number>>,
   aiConfigVersion: 0,
   screen: "home" as Screen,
   tool: "redact" as PDFTool,
@@ -172,6 +174,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   piiPollTimer: number | null;
   networkPollTimer: number | null;
   roleActivityHandlers: Partial<Record<OfficeRole, (activity: RoleActivityState) => void>>;
+  mainRef: React.RefObject<HTMLElement | null>;
   constructor(props: any) {
     super(props);
     this.state = {
@@ -182,6 +185,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     this.piiPollTimer = null;
     this.networkPollTimer = null;
     this.roleActivityHandlers = {};
+    this.mainRef = React.createRef();
   }
   handleBrowserOnline = () => {
     this.setState({isOnline: true});
@@ -236,6 +240,16 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           updateDismissed: next.status === "available" ? false : prev.updateDismissed,
         }));
       });
+    }
+  }
+  componentDidUpdate(_prevProps: {}, prevState: typeof seedState) {
+    if (
+      prevState.screen !== this.state.screen ||
+      prevState.activeRole !== this.state.activeRole ||
+      prevState.tool !== this.state.tool ||
+      prevState.toolInstanceKey !== this.state.toolInstanceKey
+    ) {
+      scrollToTop(this.mainRef.current);
     }
   }
   componentWillUnmount() {
@@ -685,6 +699,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     activeRole: prev.activeRole,
     mountedRoles: prev.mountedRoles,
     roleActivities: prev.roleActivities,
+    roleResetKeys: prev.roleResetKeys,
     aiConfigVersion: prev.aiConfigVersion,
     trasparenzaSession: prev.trasparenzaSession,
     appInfo: prev.appInfo,
@@ -709,6 +724,28 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
   };
 
   goHome = () => this.setState({activeRole: null, screen: "home", notice: "", error: ""});
+
+  terminateRoleSession = (role: OfficeRole) => {
+    this.setState(
+      prev => ({
+        activeRole: role,
+        mountedRoles: prev.mountedRoles.includes(role) ? prev.mountedRoles : [...prev.mountedRoles, role],
+        screen: "role",
+        trasparenzaSession: role === "trasparenza" ? emptyTrasparenzaSession : prev.trasparenzaSession,
+        roleActivities: {
+          ...prev.roleActivities,
+          [role]: {active: false, label: ""},
+        },
+        roleResetKeys: {
+          ...prev.roleResetKeys,
+          [role]: (prev.roleResetKeys[role] || 0) + 1,
+        },
+        error: "",
+        notice: "",
+      }),
+      () => scrollToTop(this.mainRef.current),
+    );
+  };
 
   openEditPdfTool = () =>
     this.setState(prev => ({
@@ -1299,6 +1336,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           session={this.state.trasparenzaSession}
           onSessionChange={this.updateTrasparenzaSession}
           onBackHome={this.goHome}
+          onTerminateSession={() => this.terminateRoleSession("trasparenza")}
           isOnline={this.state.isOnline}
           isActive={isActive}
           aiConfigVersion={this.state.aiConfigVersion}
@@ -1311,6 +1349,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           isActive={isActive}
           onActivityChange={onActivityChange}
           onBackHome={this.goHome}
+          onTerminateSession={() => this.terminateRoleSession("affidamenti5k")}
           onOpenTrasparenza={() => this.enterRole("trasparenza")}
         />
       ),
@@ -1320,6 +1359,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           isActive={isActive}
           onActivityChange={onActivityChange}
           onBackHome={this.goHome}
+          onTerminateSession={() => this.terminateRoleSession("spazi")}
           onOpenTrasparenza={() => this.enterRole("trasparenza")}
         />
       ),
@@ -1329,6 +1369,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           isActive={isActive}
           onActivityChange={onActivityChange}
           onBackHome={this.goHome}
+          onTerminateSession={() => this.terminateRoleSession("palestre")}
           onOpenTrasparenza={() => this.enterRole("trasparenza")}
         />
       ),
@@ -1339,6 +1380,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
           operatorProfile={this.state.operatorProfile}
           onOperatorProfileSaved={profile => this.handleOperatorProfileSaved(profile)}
           onBackHome={this.goHome}
+          onTerminateSession={() => this.terminateRoleSession("manifestazioni")}
           onActivityChange={onActivityChange}
         />
       ),
@@ -1468,7 +1510,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         </header>
         <div className="appBody">
           {this.renderRail()}
-          <main className="main">
+          <main className="main" ref={this.mainRef}>
             {updateState.status === "available" && !updateDismissed && screen !== "settings" && (
               <div className="updateBanner" role="status">
                 <Icon name="down" size={17}/>
@@ -1481,6 +1523,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
               functions={OFFICE_FUNCTIONS}
               activeRole={visibleRole}
               mountedRoles={this.state.mountedRoles}
+              resetKeys={this.state.roleResetKeys}
               renderRole={this.renderRolePane}
             />
             {visibleRole === null && this.renderNonRoleScreen()}

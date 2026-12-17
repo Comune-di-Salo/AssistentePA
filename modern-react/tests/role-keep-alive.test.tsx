@@ -535,15 +535,14 @@ describe("persistenza selettiva (keep-alive) per le Funzioni", () => {
     expect(manifSidebarBtn.classList.contains("roleLocked")).toBe(false);
     expect(screen.getByRole("button", {name: /Apri Manifestazioni/i})).not.toBeNull();
 
-    // 2. Apri Manifestazioni: mostra sia le card prioritarie sia le pillole/conflitti + le 3 card strumenti
+    // 2. Apri Manifestazioni: mostra il riquadro alert disattivato + le pillole/conflitti del Calendario (senza doppioni) + le 3 card strumenti
     fireEvent.click(manifSidebarBtn);
     await waitFor(() => expect(screen.getByRole("heading", {level: 1, name: "Manifestazioni"})).not.toBeNull());
-    await waitFor(() => expect(screen.getByText("1 sovrapposizione sala rilevata")).not.toBeNull());
-    expect(screen.getByText("1 evento da confermare")).not.toBeNull();
-    expect(screen.getByRole("button", {name: /^⏳ 1 evento da confermare/i})).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", {name: /^⏳ 1 evento da confermare/i})).not.toBeNull());
+    expect(screen.getByText(/Sezione alert non ancora attiva: sarà dedicata a scadenze, promemoria adempimenti SIAE/i)).not.toBeNull();
     expect(screen.getByRole("button", {name: /^📣 1 evento ANC da notificare/i})).not.toBeNull();
     expect(screen.getByRole("button", {name: /^⚠ 1 evento con dati mancanti/i})).not.toBeNull();
-    expect(document.querySelectorAll('[data-role-pane="manifestazioni"] .dashAlertCard').length).toBeGreaterThanOrEqual(3);
+    expect(document.querySelectorAll('[data-role-pane="manifestazioni"] .dashAlertCard').length).toBe(0);
 
     const calToolCard = screen.getByRole("button", {name: /Calendario.*Apri Calendario/i});
     const statsCard = screen.getByRole("button", {name: /Statistiche.*Apri Statistiche/i}) as HTMLButtonElement;
@@ -608,5 +607,40 @@ describe("persistenza selettiva (keep-alive) per le Funzioni", () => {
 
     expect((screen.getByRole("button", {name: "Tutto lo storico"})).getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByLabelText("Titolo del report") as HTMLInputElement).value).toBe("Report KeepAlive 2099");
+  });
+
+  it("azzera lo scroll al cambio vista e gestisce Termina e esci con conferma e reset sessione", async () => {
+    const scrollSpy = vi.fn();
+    vi.stubGlobal("scrollTo", scrollSpy);
+    const {fetchMock} = createTrasparenzaFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PDFSuiteApp/>);
+
+    fireEvent.click(screen.getByTitle("Trasparenza"));
+    await waitFor(() => expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull());
+    expect(screen.queryByRole("button", {name: /Cambia funzione/i})).toBeNull();
+    expect(screen.getByRole("button", {name: "Termina e esci"})).not.toBeNull();
+    expect(scrollSpy).toHaveBeenCalledWith({top: 0, left: 0, behavior: "auto"});
+
+    const fileInput = screen.getByLabelText("Carica PDF atto per Trasparenza") as HTMLInputElement;
+    const pdfFile = new File(["%PDF-1.4"], "atto_test.pdf", {type: "application/pdf"});
+    Object.defineProperty(pdfFile, "arrayBuffer", {
+      value: async () => new TextEncoder().encode("%PDF-1.4").buffer,
+    });
+    fireEvent.change(fileInput, {target: {files: [pdfFile]}});
+
+    await waitFor(() => expect(screen.getByText("determina_trasparenza.pdf")).not.toBeNull());
+
+    fireEvent.click(screen.getByRole("button", {name: "Termina e esci"}));
+    await waitFor(() => expect(screen.getByRole("dialog")).not.toBeNull());
+    expect(screen.getByText(/Terminare la sessione di Trasparenza\?/i)).not.toBeNull();
+
+    const dialog = screen.getByRole("dialog");
+    const confirmBtn = dialog.querySelector("button.btn.danger") as HTMLButtonElement;
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => expect(screen.queryByText("determina_trasparenza.pdf")).toBeNull());
+    expect(screen.getByRole("heading", {name: "Assistente Trasparenza PA"})).not.toBeNull();
   });
 });

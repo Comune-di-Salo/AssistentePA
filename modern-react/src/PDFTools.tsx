@@ -138,6 +138,7 @@ export function PDFTools({
   tool,
   onBack,
   backLabel = "← Tutti gli strumenti",
+  onTerminateSession,
   initialFile = null,
   initialPii = null,
   isOnline = true,
@@ -148,6 +149,7 @@ export function PDFTools({
   tool: PDFTool;
   onBack: () => void;
   backLabel?: string;
+  onTerminateSession?: () => void;
   initialFile?: Upload | null;
   initialPii?: PiiSuggestResponse | null;
   isOnline?: boolean;
@@ -972,7 +974,14 @@ export function PDFTools({
         <h1>{isRedact ? "Oscura dati sensibili" : "Converti in PDF/A"}</h1>
         <p>{isRedact ? "Carica un PDF, usa i suggerimenti automatici Rizzo PII (anche su scansioni OCR) oppure disegna/modifica manualmente i riquadri sull'anteprima." : "Trascina o seleziona uno o più file PDF, .p7m o Word (.docx): verranno convertiti e validati localmente, poi potrai scaricare ogni file singolarmente."}</p>
       </div>
-      <button type="button" className="btn light" onClick={onBack}>{backLabel}</button>
+      <div className="roleHeaderActions">
+        <button type="button" className="btn light small" onClick={onBack}>{backLabel}</button>
+        {onTerminateSession && (
+          <button type="button" className="btn danger small" onClick={onTerminateSession}>
+            Termina e esci
+          </button>
+        )}
+      </div>
     </div>
 
     {isRedact ? (

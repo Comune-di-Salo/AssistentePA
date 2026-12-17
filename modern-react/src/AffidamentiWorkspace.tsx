@@ -1,5 +1,5 @@
 import * as React from "react";
-import type {RoleActivityState} from "./RoleKeepAliveHost";
+import {FunctionHeaderActions, type RoleActivityState} from "./RoleKeepAliveHost";
 import type {OfficeRole} from "./types";
 
 type RoleTemplate = {
@@ -39,12 +39,14 @@ const ROLE_TEMPLATES: Record<Exclude<OfficeRole, "trasparenza" | "manifestazioni
 export function AffidamentiWorkspace({
   role = "affidamenti5k",
   onBackHome,
+  onTerminateSession,
   onOpenTrasparenza,
   isActive: _isActive = true,
   onActivityChange: _onActivityChange,
 }: {
   role?: Exclude<OfficeRole, "trasparenza" | "manifestazioni">;
   onBackHome: () => void;
+  onTerminateSession?: () => void;
   onOpenTrasparenza?: () => void;
   isActive?: boolean;
   onActivityChange?: (activity: RoleActivityState) => void;
@@ -59,11 +61,7 @@ export function AffidamentiWorkspace({
           <h1>{tpl.title}</h1>
           <p>{tpl.description}</p>
         </div>
-        <div className="roleHeaderActions">
-          <button type="button" className="btn light small" onClick={onBackHome}>
-            ← Home
-          </button>
-        </div>
+        <FunctionHeaderActions onTerminateSession={onTerminateSession || onBackHome} />
       </div>
 
       <section

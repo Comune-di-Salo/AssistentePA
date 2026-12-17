@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.3`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.3) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.8`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.4`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.4) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -24,14 +24,13 @@ Il repository include un workflow GitHub Actions (`.github/workflows/release.yml
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
 
-## Novità v0.15.8 (Stabile) — Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale, filtri personalizzati e stabilità Electron
+## Novità v0.15.8-beta.4 (Beta) — Reset scroll, header unificato `Termina e esci` e alert Manifestazioni
 
-La versione **Stabile (`main`, `v0.15.8`)** è ora completamente allineata alla **Beta (`dev`, `v0.15.8-beta.3`)**:
+La **Beta (`dev`, `v0.15.8-beta.4`)** consolida la `v0.15.8-beta.3` con miglioramenti di navigazione e UX delle Funzioni:
 
-- **Funzione Manifestazioni attiva e persistenza `keep-alive` delle Funzioni**: sbloccata la Funzione **Manifestazioni** con avvisi condivisi, **Calendario** e **Statistiche** in `keep-alive` interno (`ManifestazioniWorkspace`); introdotto `RoleKeepAliveHost` per mantenere montate le Funzioni al cambio scheda senza interrompere i task asincroni e con slot documento isolati lato backend per gli strumenti PDF standalone.
-- **Statistiche Calendario in sola lettura e report personalizzati**: nuovo modulo **Statistiche** in **Manifestazioni** (strettamente in sola lettura sul DB SharePoint) con KPI, grafici e generazione report personalizzati in **PDF A4 verticale**, **DOCX** e **XLSX**.
-- **Calendario condiviso SharePoint (layout A4 verticale, filtri personalizzati e UX export)**: motore grafico unificato A4 verticale per export DOCX/PDF e report sale, filtri rapidi personalizzati con export mirato e modale uniformata a *Scarica calendario*, aggiunta della 23ª sala ufficiale **Biblioteca Aula Corsi** e banner post-export con apertura diretta di file e cartella.
-- **Stabilità finestra Electron e governance (`desktop/main.cjs`, `AGENTS.md`, `.antigravityrules`)**: guardie anti-crash `Object has been destroyed` in chiusura/aggiornamento, protocollo rilasci interattivo a 4 opzioni e `REGOLA 8` per coerenza grafica e design system redesign-ready.
+- **Reset scroll automatico**: ad ogni cambio di Funzione, Strumento standalone o sotto-schermata interna lo scroll viene riportato automaticamente in cima.
+- **Header azioni unificato (`← Torna a [Funzione]` + `Termina e esci`)**: tutte le Funzioni e i loro sotto-strumenti espongono in alto a destra nella stessa posizione `Termina e esci` (con conferma rapida solo se ci sono dati/task attivi, interruzione dei task e reset completo alla schermata iniziale della Funzione) e `← Torna a [Funzione]` nei sotto-strumenti mantenendo il `keep-alive`.
+- **Alert Manifestazioni senza doppioni**: eliminata la duplicazione degli alert del Calendario nella prima sezione di *Manifestazioni*, mantenendo il primo riquadro come placeholder disattivato per i futuri alert su scadenze, adempimenti SIAE, atti e verifiche autorizzative.
 
 ## Novità v0.15.8-beta.3 (Beta) — Coerenza grafica modali e design system redesign-ready
 
