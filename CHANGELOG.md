@@ -5,6 +5,13 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.8-beta.2] - 2026-12-17
+### Stabilità finestra Electron (anti-crash in chiusura/aggiornamento) e protocollo rilasci interattivo
+- **Hardening ciclo di vita finestra Electron (`desktop/main.cjs`)**: introdotti `getActiveWindow()` e `clearUpdateCheckTimer()`, verifiche `!isDestroyed()` su `BrowserWindow` e `webContents` in `publishUpdateState`, `checkUpdates`, `launch`, `second-instance`, `before-quit`, `installAvailableUpdate` e nei dialoghi IPC (`showMessageBox`, `showOpenDialog`, `showSaveDialog`), con pulizia `win = null` sull'evento `closed` e soppressione di `showErrorBox` durante lo shutdown per prevenire errori `Object has been destroyed`.
+- **Protocollo rilasci interattivo a 4 opzioni (`AGENTS.md`, `.antigravityrules`, `.agents/skills/release-protocol/SKILL.md`, `docs/skills/release_protocol.md`, `PROJECT_MAP.md`)**: estesi i trigger a `"committa"`, `"commit"`, `"aggiorna"` e `"aggiorna github"` con selettore interattivo obbligatorio a scelta singola (`ask_question`: Solo Beta, Allinea Main + Solo Stabile, Allinea Main + Beta e Stabile, Altro).
+
+---
+
 ## [0.15.8-beta.1] - 2026-12-17
 ### Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale e filtri personalizzati
 - **Funzione Manifestazioni attiva e persistenza `keep-alive` delle Funzioni (`RoleKeepAliveHost.tsx`, `ManifestazioniWorkspace.tsx`, `App.tsx`, `TrasparenzaWorkspace.tsx`, `PDFTools.tsx`, `server.py`)**: sbloccata la Funzione *Manifestazioni* con avvisi condivisi, Calendario e Statistiche in `keep-alive` interno; introdotto `RoleKeepAliveHost` (`OFFICE_FUNCTIONS`) per mantenere montate via `display: none` / `hidden` le Funzioni al cambio scheda con indicatore discreto di attività in sidebar (`onActivityChange`), senza interrompere i task asincroni; aggiunti slot documento isolati (`doc_slots` / parametro `slot`) lato backend per usare gli strumenti PDF standalone senza sovrascrivere il documento aperto in *Trasparenza*.

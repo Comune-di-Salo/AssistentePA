@@ -25,7 +25,7 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
   - `engine/startup_safety.py` (`DEFAULT_MIN_REQUIRED_VERSION`, fallback da allineare quando cambia `version.json`)
 - **Documentazione e note di rilascio**:
   - `CHANGELOG.md` (estratto automaticamente da `.github/workflows/release.yml` tramite intestazione `## [<versione>]`)
-  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.7` (stabile) / `v0.15.8-beta.1` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
+  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.7` (stabile) / `v0.15.8-beta.2` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
 - **Fallback statici non primari**:
   - `installer.iss` (`#define MyAppVersion` / `#define AppChannel`, sovrascritti dalla CI con `/DMyAppVersion` e `/DAppChannel`)
   - `modern-react/src/App.tsx` (`FALLBACK_VERSION`, usato solo se `pkg.version` mancasse)
@@ -39,15 +39,18 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
   - `main` (`origin/main`) = **canale `stable`** (produzione).
 - **Anti-Skip Build**: prima di qualsiasi commit/push, verificare sempre l'ultima release pubblicata su GitHub (`gh release list` o tag Git `git tag --sort=-v:refname`) e incrementare automaticamente il numero di versione nei file primari (`desktop/package.json` e `modern-react/package.json`): `X.Y.Z-beta.(N+1)` su `dev` e `X.Y.(Z+1)` senza suffisso `-beta` su `main`. Altrimenti GitHub Actions salterà la compilazione degli installer (e su `main` bloccherà qualsiasi versione con suffisso `-beta`).
 
-## 7. Menu Interattivo Obbligatorio (`"aggiorna"` / `"committa"`)
-Quando l'utente scrive `"aggiorna"` o `"committa"`, **fermarsi prima di eseguire qualsiasi comando Git** e chiedere *"Cosa vuoi fare?"* presentando esattamente queste 3 opzioni numerate:
-1. **Solo Beta**: aggiorna `README.md`, committa su `dev` (canale `beta`) partendo da Antigravity `dev`, incrementa la versione beta, pusha su `origin/dev`, verifica la build/release su GitHub Actions e diagnostica/risolve eventuali errori.
-2. **Allinea Main + Rilascia sia Beta che Stabile**: aggiorna `README.md`, allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata, risolvendo eventuali divergenze a favore di `dev`), incrementa le rispettive versioni (`-beta.N` su `dev`, stabile su `main`), committa e pusha sia `origin/dev` (`beta`) sia `origin/main` (`stable`).
-3. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md`, allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa e pusha `origin/main` (`stable`), poi riporta il working tree locale su `dev`.
+## 7. Menu Interattivo Obbligatorio (`"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"`)
+Quando l'utente scrive `"committa"`, `"commit"`, `"aggiorna"` o `"aggiorna github"`, **fermarsi prima di eseguire qualsiasi comando Git** e **non limitarsi mai a stampare un elenco testuale in chat**. Porre obbligatoriamente la domanda *"Cosa vuoi fare?"* tramite il **selettore interattivo / opzioni cliccabili a scelta singola** (strumento `ask_question`, `is_multi_select: false`) presentando esattamente queste **4 opzioni**:
+1. **Solo Beta**: aggiorna `README.md` (e `CHANGELOG.md`), committa su `dev` (canale `beta`), incrementa la versione beta (`desktop/package.json` e `modern-react/package.json`), pusha su `origin/dev` e verifica la build su GitHub Actions (diagnosticando/risolvendo eventuali errori).
+2. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa e pusha `origin/main` (`stable`), monitora la build e riporta il working tree locale su `dev`.
+3. **Allinea Main + Rilascia sia Beta che Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata, risolvendo eventuali divergenze a favore di `dev`), incrementa le rispettive versioni (`-beta.N` su `dev`, stabile su `main`), committa e pusha sia `origin/dev` (`beta`) sia `origin/main` (`stable`) e verifica le build su GitHub Actions.
+4. **Altro**: permette all'utente di specificare un'istruzione personalizzata di commit/rilascio.
+
+> **Nota operativa**: anche se lo strumento UI `ask_question` integra automaticamente una voce libera (*Other* / *Altro*), assicurarsi che tutte e 4 le scelte risultino selezionabili in modo interattivo senza ridursi mai a un semplice elenco testuale. In caso di scelta **4. Altro**, raccogliere ed eseguire le istruzioni personalizzate dell'utente rispettando sempre i vincoli di sicurezza (mai `--force`, nessuna modifica a `main` senza conferma esplicita).
 
 Attendere sempre la scelta esplicita dell'utente prima di eseguire operazioni Git (e non toccare `main` senza conferma).
 
-## 8. Controlli Pre e Post Rilascio Obbligatori (in tutti e 3 gli scenari)
+## 8. Controlli Pre e Post Rilascio Obbligatori (in tutti gli scenari applicabili, inclusi quelli personalizzati da "Altro")
 - **Controlli Pre-Rilascio**:
   1. Verificare che `README.md` (e `CHANGELOG.md`) sia aggiornato alla nuova versione e alle ultime modifiche.
   2. Eseguire `python scripts/health_check.py` (o check statico equivalente) con esito `0`.

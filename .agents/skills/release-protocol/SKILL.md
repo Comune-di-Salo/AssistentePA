@@ -2,9 +2,10 @@
 name: release-protocol
 description: >-
   Mandatory release, commit, versioning, README, and SharePoint compatibility
-  protocol for Assistente PA. Activate whenever the user says "committa" or
-  "aggiorna", asks to commit, push, release, bump versions, align dev/main, or
-  modify shared SharePoint JSON schemas or min_required_version.
+  protocol for Assistente PA. Activate whenever the user says "committa",
+  "commit", "aggiorna", or "aggiorna github", asks to commit, push, release,
+  bump versions, align dev/main, or modify shared SharePoint JSON schemas or
+  min_required_version.
 ---
 
 # Release & Migration Protocol (`release-protocol`)
@@ -14,12 +15,13 @@ Prima di eseguire qualsiasi operazione Git o di rilascio, leggi il riferimento c
 
 ## Regole critiche non negoziabili
 
-1. **Menu interattivo obbligatorio su `"committa"` / `"aggiorna"`**:
+1. **Menu interattivo obbligatorio su `"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"`**:
    - **Fermati PRIMA di eseguire qualsiasi comando Git** (`git add`, `git commit`, `git merge`, `git push`, `git checkout`).
-   - Chiedi *"Cosa vuoi fare?"* presentando le 3 opzioni numerate:
-     1. **Solo Beta** (`README.md` + bump `-beta.(N+1)` su `dev` + push `origin/dev` + monitor CI)
-     2. **Allinea Main + Rilascia sia Beta che Stabile** (`README.md` + allineamento `main` da `dev` + bump `-beta.(N+1)` su `dev` e stabile su `main` + push `origin/dev` e `origin/main` + monitor CI)
-     3. **Allinea Main + Rilascia solo Stabile** (`README.md` + allineamento `main` da `dev` + bump stabile su `main` + push `origin/main` + ritorno su `dev` + monitor CI)
+   - **Non limitarti mai a stampare un elenco testuale**: poni obbligatoriamente la domanda *"Cosa vuoi fare?"* usando il **selettore interattivo / opzioni cliccabili a scelta singola** (`ask_question`, `is_multi_select: false`) con queste **4 opzioni**:
+     1. **Solo Beta** (`README.md` + `CHANGELOG.md` + bump `-beta.(N+1)` su `dev` + push `origin/dev` + monitor CI)
+     2. **Allinea Main + Rilascia solo Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump stabile su `main` + push `origin/main` + monitor CI + ritorno su `dev`)
+     3. **Allinea Main + Rilascia sia Beta che Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump `-beta.(N+1)` su `dev` e stabile su `main` + push `origin/dev` e `origin/main` + monitor CI)
+     4. **Altro** (permette all'utente di specificare un'istruzione personalizzata di commit/rilascio)
    - Attendi la risposta esplicita dell'utente prima di toccare Git o `main`.
 
 2. **Anti-Skip CI e Mappa Versioni**:

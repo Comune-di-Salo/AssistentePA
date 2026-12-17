@@ -13,6 +13,7 @@ const updater = require('./updater.cjs');
 let backend = null;
 let backendBaseUrl = null;
 let win = null;
+let updateCheckTimer = null;
 let shuttingDown = false;
 let shutdownBackupStarted = false;
 let updateBusy = false;
@@ -51,10 +52,22 @@ let updateState = {
   message: '',
 };
 
+function getActiveWindow() {
+  return win && !win.isDestroyed() ? win : null;
+}
+
+function clearUpdateCheckTimer() {
+  if (updateCheckTimer) {
+    clearTimeout(updateCheckTimer);
+    updateCheckTimer = null;
+  }
+}
+
 function publishUpdateState(patch) {
   updateState = { ...updateState, ...patch };
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('pdfsuite:update-state', updateState);
+  const activeWin = getActiveWindow();
+  if (activeWin && activeWin.webContents && !activeWin.webContents.isDestroyed()) {
+    activeWin.webContents.send('pdfsuite:update-state', updateState);
   }
   return updateState;
 }
@@ -266,8 +279,9 @@ async function checkUpdates({ promptUser = false } = {}) {
           ? `Aggiornamento obbligatorio richiesto (minima: v${policy.minRequiredVersion}, disponibile: v${release.version}).`
           : `È disponibile la versione v${release.version} (attuale: v${APP_VERSION}).`,
       });
-      if (promptUser && win && !win.isDestroyed()) {
-        const answer = await dialog.showMessageBox(win, {
+      const activeWin = getActiveWindow();
+      if (promptUser && !shuttingDown && activeWin) {
+        const answer = await dialog.showMessageBox(activeWin, {
           type: policy?.blocked ? 'warning' : 'info',
           buttons: ['Aggiorna ora', 'Più tardi'],
           defaultId: 0,
@@ -350,9 +364,11 @@ async function installAvailableUpdate() {
     });
     await triggerShutdownBackup(3000);
     await stopBackendAsync();
+    clearUpdateCheckTimer();
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!w.isDestroyed()) w.destroy();
     });
+    win = null;
     updater.launchSilentInstaller(installerPath);
     setTimeout(() => app.exit(0), 50);
     return updateState;
@@ -391,7 +407,7 @@ function registerIpc() {
     if (!uninstaller) {
       return { started: false, message: 'Programma di disinstallazione non trovato nella cartella di installazione.' };
     }
-    const confirm = await dialog.showMessageBox(win, {
+    const uninstallDialogOpts = {
       type: 'warning',
       buttons: ['Disinstalla', 'Annulla'],
       defaultId: 1,
@@ -399,7 +415,11 @@ function registerIpc() {
       title: `Disinstalla ${APP_DISPLAY_NAME}`,
       message: `Vuoi disinstallare completamente ${APP_DISPLAY_NAME}?`,
       detail: "L'applicazione verrà chiusa e saranno rimossi esclusivamente i file eseguibili del programma. Le impostazioni locali, le chiavi API, i modelli scaricati e tutte le cartelle di lavoro/SharePoint/OneDrive (inclusi i file del Calendario e i tuoi PDF) non saranno toccati.",
-    });
+    };
+    const activeWin = getActiveWindow();
+    const confirm = activeWin
+      ? await dialog.showMessageBox(activeWin, uninstallDialogOpts)
+      : await dialog.showMessageBox(uninstallDialogOpts);
     if (confirm.response !== 0) return { started: false, cancelled: true };
     await triggerShutdownBackup(3000);
     stopBackend();
@@ -449,7 +469,10 @@ function registerIpc() {
       if (candidate && fs.existsSync(candidate)) {
         opts.defaultPath = candidate;
       }
-      const res = await dialog.showOpenDialog(win, opts);
+      const activeWin = getActiveWindow();
+      const res = activeWin
+        ? await dialog.showOpenDialog(activeWin, opts)
+        : await dialog.showOpenDialog(opts);
       if (res.canceled || !res.filePaths || !res.filePaths.length) {
         return { cancelled: true, path: '' };
       }
@@ -509,11 +532,15 @@ function registerIpc() {
       if (!base64Data) {
         return { cancelled: true, path: '', error: 'Nessun contenuto da salvare.' };
       }
-      const res = await dialog.showSaveDialog(win, {
+      const saveOpts = {
         title: String(opts.title || 'Salva documento elaborato'),
         defaultPath,
         filters,
-      });
+      };
+      const activeWin = getActiveWindow();
+      const res = activeWin
+        ? await dialog.showSaveDialog(activeWin, saveOpts)
+        : await dialog.showSaveDialog(saveOpts);
       if (res.canceled || !res.filePath) {
         return { cancelled: true, path: '' };
       }
@@ -585,24 +612,31 @@ async function launch() {
       webviewTag: false,
     },
   });
-  win.once('ready-to-show', () => {
-    if (!win || win.isDestroyed()) return;
-    win.maximize();
-    win.show();
+  const currentWin = win;
+  currentWin.on('closed', () => {
+    clearUpdateCheckTimer();
+    if (win === currentWin) win = null;
   });
-  win.webContents.on('page-title-updated', (event) => {
-    event.preventDefault();
-    if (win && !win.isDestroyed()) win.setTitle(WINDOW_TITLE);
+  currentWin.once('ready-to-show', () => {
+    if (currentWin.isDestroyed()) return;
+    currentWin.maximize();
+    currentWin.show();
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (event, destination) => {
-    try {
-      const u = new URL(destination);
-      if (u.origin !== allowedURL.origin) event.preventDefault();
-    } catch (_) {
+  if (currentWin.webContents && !currentWin.webContents.isDestroyed()) {
+    currentWin.webContents.on('page-title-updated', (event) => {
       event.preventDefault();
-    }
-  });
+      if (!currentWin.isDestroyed()) currentWin.setTitle(WINDOW_TITLE);
+    });
+    currentWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    currentWin.webContents.on('will-navigate', (event, destination) => {
+      try {
+        const u = new URL(destination);
+        if (u.origin !== allowedURL.origin) event.preventDefault();
+      } catch (_) {
+        event.preventDefault();
+      }
+    });
+  }
 
   const isBeta = APP_CHANNEL === 'beta';
   const accent = isBeta ? '#d97706' : '#147b73';
@@ -624,14 +658,20 @@ async function launch() {
   <p>Preparazione del motore locale…</p><div class="track"><div class="bar"></div></div>
   </main></body></html>`;
 
-  await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
+  if (shuttingDown || currentWin.isDestroyed()) return;
+  await currentWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash));
   await waitForBackend(base);
-  await win.loadURL(base);
-  win.setTitle(WINDOW_TITLE);
+  if (shuttingDown || currentWin.isDestroyed()) return;
+  await currentWin.loadURL(base);
+  if (shuttingDown || currentWin.isDestroyed()) return;
+  currentWin.setTitle(WINDOW_TITLE);
 
   // Controllo aggiornamenti in background all'avvio (solo eseguibile installato)
-  if (app.isPackaged) {
-    setTimeout(() => {
+  if (app.isPackaged && !shuttingDown && !currentWin.isDestroyed()) {
+    clearUpdateCheckTimer();
+    updateCheckTimer = setTimeout(() => {
+      updateCheckTimer = null;
+      if (shuttingDown || !getActiveWindow()) return;
       checkUpdates({ promptUser: true }).catch(() => {});
     }, 2000);
   }
@@ -641,9 +681,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
+    const activeWin = getActiveWindow();
+    if (activeWin) {
+      if (activeWin.isMinimized()) activeWin.restore();
+      activeWin.focus();
     }
   });
   app.whenReady()
@@ -652,11 +693,14 @@ if (!app.requestSingleInstanceLock()) {
       return launch();
     })
     .catch((err) => {
-      dialog.showErrorBox('Avvio Assistente PA non riuscito', String(err.message || err));
+      if (!shuttingDown) {
+        dialog.showErrorBox('Avvio Assistente PA non riuscito', String(err.message || err));
+      }
       app.quit();
     });
 }
 app.on('before-quit', (event) => {
+  clearUpdateCheckTimer();
   if (!shutdownBackupStarted && backendBaseUrl && backend && backend.exitCode === null && !backend.killed) {
     event.preventDefault();
     triggerShutdownBackup(3500).finally(() => {

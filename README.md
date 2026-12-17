@@ -10,7 +10,7 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.2`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.2) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.7`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,13 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.8-beta.2 (Beta) — Stabilità finestra Electron e protocollo rilasci interattivo
+
+La **Beta (`dev`, `v0.15.8-beta.2`)** consolida la `v0.15.8-beta.1` con miglioramenti di stabilità desktop e governance:
+
+- **Stabilità ciclo di vita finestra Electron (`desktop/main.cjs`)**: gestione sicura della finestra attiva e del timer di controllo aggiornamenti (`getActiveWindow`, `clearUpdateCheckTimer`) con guardie anti-crash `Object has been destroyed` in chiusura, riavvio, aggiornamento silenzioso e finestre di dialogo di sistema.
+- **Governance rilasci aggiornata**: menu interattivo a 4 opzioni su `"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"` allineato tra `AGENTS.md`, `.antigravityrules` e skill `release-protocol`.
 
 ## Novità v0.15.8-beta.1 (Beta) — Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale e filtri personalizzati
 
