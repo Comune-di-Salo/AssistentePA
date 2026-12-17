@@ -1,6 +1,7 @@
 import "./dashboard.css";
 import * as React from "react";
 import { buildCalendarDashboardAlerts } from "./calendarAlerts";
+import { CalendarDashboardAlertCards } from "./CalendarAlertsPanel";
 import {
   DASHBOARD_SECTION_MAP,
   PRIORITY_META,
@@ -490,69 +491,15 @@ export function DashboardHome({
                       </p>
                     </div>
                   </div>
-                ) : calendarLoading && !calendarState ? (
-                  <div className="dashSectionEmpty">
-                    <span>Caricamento avvisi dal calendario…</span>
-                  </div>
-                ) : !calendarState?.configured || !calendarState?.exists ? (
-                  <div className="dashSectionEmpty">
-                    <span>
-                      Calendario SharePoint non ancora configurato: apri il Calendario per collegare la cartella condivisa e attivare le notifiche.
-                    </span>
-                  </div>
-                ) : sectionAlerts.length === 0 ? (
-                  <div className="dashSectionEmpty">
-                    <span>Nessun avviso attivo per gli eventi futuri del calendario.</span>
-                  </div>
                 ) : (
-                  <div className="dashAlertList">
-                    {sectionAlerts.map((alert) => (
-                      <article
-                        key={alert.id}
-                        className={`dashAlertCard priority-${alert.priority}`}
-                        data-alert-id={alert.id}
-                      >
-                        <div className="dashAlertIcon">
-                          <DashIcon name={alert.icon} size={16} />
-                        </div>
-                        <div className="dashAlertBody">
-                          <div className="dashAlertTop">
-                            <strong>{alert.title}</strong>
-                            <span className={`dashPriorityBadge ${alert.priority}`}>
-                              {PRIORITY_META[alert.priority].label}
-                            </span>
-                          </div>
-                          <p className="dashAlertDesc">{alert.description}</p>
-                          {(alert.actionLabel || alert.dismissible) && (
-                            <div className="dashAlertFoot">
-                              {alert.actionLabel ? (
-                                <button
-                                  type="button"
-                                  className="dashAlertAction"
-                                  onClick={() => handleAlertAction(alert)}
-                                >
-                                  {alert.actionLabel} <DashIcon name="right" size={12} />
-                                </button>
-                              ) : (
-                                <span />
-                              )}
-                              {alert.dismissible && (
-                                <button
-                                  type="button"
-                                  className="dashAlertDismiss"
-                                  aria-label={`Chiudi avviso ${alert.title}`}
-                                  title="Nascondi avviso"
-                                  onClick={() => setDismissedIds((prev) => [...prev, alert.id])}
-                                >
-                                  <DashIcon name="close" size={13} />
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                  <CalendarDashboardAlertCards
+                    alerts={sectionAlerts}
+                    loading={calendarLoading && !calendarState}
+                    configured={Boolean(calendarState?.configured)}
+                    exists={Boolean(calendarState?.exists)}
+                    onAlertAction={handleAlertAction}
+                    onDismiss={(id) => setDismissedIds((prev) => [...prev, id])}
+                  />
                 )}
               </section>
             );

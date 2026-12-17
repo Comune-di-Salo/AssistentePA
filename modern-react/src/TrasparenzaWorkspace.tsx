@@ -1,6 +1,8 @@
 import * as React from "react";
 import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
 import {MarkdownView} from "./MarkdownView";
+import {PDFTools} from "./PDFTools";
+import type {RoleActivityState} from "./RoleKeepAliveHost";
 import type {
   AiActivity,
   AiConfig,
@@ -48,17 +50,23 @@ function cleanBaseName(name: string) {
 export function TrasparenzaWorkspace({
   session,
   onSessionChange,
-  onOpenRedactWithSuggestions,
-  onOpenPdfaTool,
+  onOpenRedactWithSuggestions: _onOpenRedactWithSuggestions,
+  onOpenPdfaTool: _onOpenPdfaTool,
   onBackHome,
   isOnline = true,
+  isActive = true,
+  aiConfigVersion = 0,
+  onActivityChange,
 }: {
   session: TrasparenzaSession;
   onSessionChange: (next: TrasparenzaSession | ((prev: TrasparenzaSession) => TrasparenzaSession)) => void;
-  onOpenRedactWithSuggestions: (file: UploadMeta, pii: PiiSuggestResponse | null) => void;
-  onOpenPdfaTool: () => void;
+  onOpenRedactWithSuggestions?: (file: UploadMeta, pii: PiiSuggestResponse | null) => void;
+  onOpenPdfaTool?: () => void;
   onBackHome: () => void;
   isOnline?: boolean;
+  isActive?: boolean;
+  aiConfigVersion?: number;
+  onActivityChange?: (activity: RoleActivityState) => void;
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const chatEndRef = React.useRef<HTMLDivElement>(null);
@@ -83,6 +91,26 @@ export function TrasparenzaWorkspace({
   const [mdContent, setMdContent] = React.useState("");
   const [mdCustomized, setMdCustomized] = React.useState(false);
   const [mdSaving, setMdSaving] = React.useState(false);
+
+  const [activeSubTool, setActiveSubTool] = React.useState<"main" | "redact" | "pdfa">("main");
+  const [mountedSubTools, setMountedSubTools] = React.useState<{redact: boolean; pdfa: boolean}>({
+    redact: false,
+    pdfa: false,
+  });
+  const [docUploadSeq, setDocUploadSeq] = React.useState(0);
+  const [redactHandoff, setRedactHandoff] = React.useState<{
+    file: UploadMeta | null;
+    pii: PiiSuggestResponse | null;
+    key: number;
+    forSeq: number;
+  }>({file: null, pii: null, key: 0, forSeq: -1});
+  const [subToolBusy, setSubToolBusy] = React.useState<{
+    redact: RoleActivityState;
+    pdfa: RoleActivityState;
+  }>({
+    redact: {active: false, label: ""},
+    pdfa: {active: false, label: ""},
+  });
 
   const loadConfig = React.useCallback(async () => {
     try {
@@ -117,16 +145,23 @@ export function TrasparenzaWorkspace({
   }, [loadConfig, loadInstructions]);
 
   React.useEffect(() => {
-    if (chatEndRef.current && typeof chatEndRef.current.scrollIntoView === "function") {
+    if (aiConfigVersion > 0) {
+      loadConfig();
+    }
+  }, [aiConfigVersion, loadConfig]);
+
+  React.useEffect(() => {
+    if (isActive && activeSubTool === "main" && chatEndRef.current && typeof chatEndRef.current.scrollIntoView === "function") {
       chatEndRef.current.scrollIntoView({behavior: "smooth"});
     }
-  }, [session.chat.length]);
+  }, [session.chat.length, isActive, activeSubTool]);
 
   React.useEffect(() => {
     if (!busyAi && !busyChat) {
       setAiActivity(null);
       return;
     }
+    if (!isActive) return;
     let cancelled = false;
     const pollActivity = async () => {
       try {
@@ -145,7 +180,70 @@ export function TrasparenzaWorkspace({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [busyAi, busyChat]);
+  }, [busyAi, busyChat, isActive]);
+
+  const handleRedactBusyChange = React.useCallback((active: boolean, label: string) => {
+    setSubToolBusy(prev =>
+      prev.redact.active === active && prev.redact.label === label
+        ? prev
+        : {...prev, redact: {active, label}}
+    );
+  }, []);
+
+  const handlePdfaBusyChange = React.useCallback((active: boolean, label: string) => {
+    setSubToolBusy(prev =>
+      prev.pdfa.active === active && prev.pdfa.label === label
+        ? prev
+        : {...prev, pdfa: {active, label}}
+    );
+  }, []);
+
+  React.useEffect(() => {
+    if (!onActivityChange) return;
+    if (busyAi) {
+      onActivityChange({active: true, label: aiActivity?.phase || "Analisi normativa AI in corso…"});
+    } else if (busyChat) {
+      onActivityChange({active: true, label: aiActivity?.phase || "Risposta chat AI in corso…"});
+    } else if (busyInspect) {
+      onActivityChange({active: true, label: "Controllo locale PDF/A e Rizzo PII…"});
+    } else if (busyPdfa) {
+      onActivityChange({active: true, label: "Conversione PDF/A-2b in corso…"});
+    } else if (subToolBusy.redact.active) {
+      onActivityChange(subToolBusy.redact);
+    } else if (subToolBusy.pdfa.active) {
+      onActivityChange(subToolBusy.pdfa);
+    } else {
+      onActivityChange({active: false, label: ""});
+    }
+  }, [
+    aiActivity?.phase,
+    busyAi,
+    busyChat,
+    busyInspect,
+    busyPdfa,
+    onActivityChange,
+    subToolBusy.pdfa,
+    subToolBusy.redact,
+  ]);
+
+  const openInternalRedact = React.useCallback(() => {
+    if (!session.file) return;
+    if (!mountedSubTools.redact || redactHandoff.forSeq !== docUploadSeq) {
+      setRedactHandoff(prev => ({
+        file: session.file,
+        pii: session.pii,
+        key: prev.key + 1,
+        forSeq: docUploadSeq,
+      }));
+    }
+    setMountedSubTools(prev => (prev.redact ? prev : {...prev, redact: true}));
+    setActiveSubTool("redact");
+  }, [docUploadSeq, mountedSubTools.redact, redactHandoff.forSeq, session.file, session.pii]);
+
+  const openInternalPdfa = React.useCallback(() => {
+    setMountedSubTools(prev => (prev.pdfa ? prev : {...prev, pdfa: true}));
+    setActiveSubTool("pdfa");
+  }, []);
 
   const primaryKeyEntry = aiConfig?.apiKeys?.[0] || null;
   const configuredModels = aiConfig?.aiModels?.length ? aiConfig.aiModels : (aiConfig?.geminiModels || []);
@@ -179,6 +277,7 @@ export function TrasparenzaWorkspace({
         body: JSON.stringify({
           pdfa: current.pdfa,
           piiSummary: current.pii?.summary || null,
+          slot: "trasparenza",
         }),
       });
       const body = await resp.json().catch(() => ({error: "Risposta non valida dal server locale."}));
@@ -219,6 +318,7 @@ export function TrasparenzaWorkspace({
         headers: {
           "Content-Type": "application/pdf",
           "X-Pdf-Name": encodeURIComponent(candidate.name),
+          "X-Doc-Slot": "trasparenza",
         },
         body: await candidate.arrayBuffer(),
       });
@@ -228,7 +328,7 @@ export function TrasparenzaWorkspace({
       const inspResp = await fetch("/api/trasparenza/inspect", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({}),
+        body: JSON.stringify({slot: "trasparenza"}),
       });
       const insp = await inspResp.json().catch(() => ({error: "Ispezione locale non riuscita"}));
       if (!inspResp.ok) throw new Error(insp.error || "Ispezione locale non riuscita");
@@ -253,6 +353,9 @@ export function TrasparenzaWorkspace({
         chat: [],
       };
       setAnalysisError("");
+      setMountedSubTools(prev => (prev.redact ? {...prev, redact: false} : prev));
+      setActiveSubTool("main");
+      setDocUploadSeq(s => s + 1);
       onSessionChange(nextSession);
       setNotice("Controlli locali PDF/A e privacy completati. Avvia l'analisi AI o scrivi in chat solo se ti serve.");
     } catch (err) {
@@ -319,6 +422,7 @@ export function TrasparenzaWorkspace({
           analysis: session.analysis,
           pdfa: session.pdfa,
           piiSummary: session.pii?.summary || null,
+          slot: "trasparenza",
         }),
       });
       const body = await resp.json().catch(() => ({error: "Risposta non valida dal server locale."}));
@@ -352,7 +456,7 @@ export function TrasparenzaWorkspace({
       const resp = await fetch("/api/pdfa", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({}),
+        body: JSON.stringify({slot: "trasparenza"}),
       });
       if (!resp.ok) {
         const body = await resp.json().catch(() => ({error: "Conversione PDF/A non riuscita"}));
@@ -426,7 +530,13 @@ export function TrasparenzaWorkspace({
   const tagCounts = piiSummary ? Object.entries(piiSummary.byTag).sort((a, b) => b[1] - a[1]) : [];
 
   return (
-    <div className="roleWorkspace">
+    <div className="roleKeepAliveSubHost">
+      <div
+        className="roleWorkspace"
+        hidden={activeSubTool !== "main"}
+        aria-hidden={activeSubTool !== "main"}
+        style={activeSubTool === "main" ? undefined : {display: "none"}}
+      >
       <div className="roleHeader">
         <div>
           <div className="eyebrow">FUNZIONE UFFICIO / AMMINISTRAZIONE TRASPARENTE · D.LGS. 33/2013</div>
@@ -530,7 +640,7 @@ export function TrasparenzaWorkspace({
                     {busyPdfa ? "Conversione…" : "Converti subito in PDF/A-2b"}
                   </button>
                 ) : (
-                  <button type="button" className="btn light small" onClick={onOpenPdfaTool}>
+                  <button type="button" className="btn light small" onClick={openInternalPdfa}>
                     Apri strumento PDF/A
                   </button>
                 )}
@@ -570,7 +680,7 @@ export function TrasparenzaWorkspace({
                 <button
                   type="button"
                   className="btn primary small"
-                  onClick={() => onOpenRedactWithSuggestions(session.file!, session.pii)}
+                  onClick={openInternalRedact}
                 >
                   {piiSummary?.total
                     ? `Apri in Oscura dati (${piiSummary.total} suggerimenti)`
@@ -848,6 +958,50 @@ export function TrasparenzaWorkspace({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      </div>
+
+      {mountedSubTools.redact && (
+        <div
+          className="roleSubToolPane"
+          data-role-subtool="redact"
+          hidden={activeSubTool !== "redact"}
+          aria-hidden={activeSubTool !== "redact"}
+          style={activeSubTool === "redact" ? undefined : {display: "none"}}
+        >
+          <PDFTools
+            key={`trasparenza-redact-${redactHandoff.key}`}
+            tool="redact"
+            docSlot="trasparenza"
+            isActive={isActive && activeSubTool === "redact"}
+            initialFile={redactHandoff.file}
+            initialPii={redactHandoff.pii}
+            backLabel="← Torna a Trasparenza"
+            onBack={() => setActiveSubTool("main")}
+            isOnline={isOnline}
+            onBusyChange={handleRedactBusyChange}
+          />
+        </div>
+      )}
+
+      {mountedSubTools.pdfa && (
+        <div
+          className="roleSubToolPane"
+          data-role-subtool="pdfa"
+          hidden={activeSubTool !== "pdfa"}
+          aria-hidden={activeSubTool !== "pdfa"}
+          style={activeSubTool === "pdfa" ? undefined : {display: "none"}}
+        >
+          <PDFTools
+            tool="pdfa"
+            docSlot="trasparenza-pdfa"
+            isActive={isActive && activeSubTool === "pdfa"}
+            backLabel="← Torna a Trasparenza"
+            onBack={() => setActiveSubTool("main")}
+            isOnline={isOnline}
+            onBusyChange={handlePdfaBusyChange}
+          />
         </div>
       )}
     </div>

@@ -141,6 +141,9 @@ export function PDFTools({
   initialFile = null,
   initialPii = null,
   isOnline = true,
+  isActive = true,
+  docSlot = "",
+  onBusyChange,
 }: {
   tool: PDFTool;
   onBack: () => void;
@@ -148,6 +151,9 @@ export function PDFTools({
   initialFile?: Upload | null;
   initialPii?: PiiSuggestResponse | null;
   isOnline?: boolean;
+  isActive?: boolean;
+  docSlot?: string;
+  onBusyChange?: (busy: boolean, label: string) => void;
 }) {
   const [file, setFile] = React.useState<Upload | null>(initialFile);
   const [page, setPage] = React.useState(1);
@@ -269,12 +275,27 @@ export function PDFTools({
     const downloading =
       piiStatus?.downloads?.ner?.status === "downloading" ||
       piiStatus?.downloads?.ocr?.status === "downloading";
-    if (!downloading) return;
+    if (!downloading || !isActive) return;
     const timer = window.setInterval(() => {
       refreshPiiStatus();
     }, 700);
     return () => window.clearInterval(timer);
-  }, [piiStatus, refreshPiiStatus]);
+  }, [piiStatus, refreshPiiStatus, isActive]);
+
+  React.useEffect(() => {
+    const working = busy || detecting || savingFile;
+    let label = "";
+    if (detecting) label = "Rilevamento Rizzo PII in corso…";
+    else if (savingFile) label = "Salvataggio documento…";
+    else if (busy) label = isRedact ? "Elaborazione oscuramento PDF…" : "Conversione PDF/A-2b in corso…";
+    onBusyChange?.(working, label);
+  }, [busy, detecting, savingFile, isRedact, onBusyChange]);
+
+  React.useEffect(() => {
+    return () => {
+      onBusyChange?.(false, "");
+    };
+  }, [onBusyChange]);
 
   async function runRizzoDetect() {
     if (!file || busy || detecting) return;
@@ -285,7 +306,7 @@ export function PDFTools({
       const resp = await fetch("/api/pii/suggest", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ocrMode}),
+        body: JSON.stringify(docSlot ? {ocrMode, slot: docSlot} : {ocrMode}),
       });
       const data = await resp.json().catch(() => ({error: "Rilevamento PII non riuscito"}));
       if (!resp.ok) throw new Error(data.error || "Rilevamento PII non riuscito");
@@ -408,9 +429,14 @@ export function PDFTools({
     if (candidate.size > MAX_PDF_SIZE) {setError("Il limite per documento è 80 MB."); return;}
     setBusy(true); setError(""); setNotice(""); setSavedPath("");
     try {
+      const uploadHeaders: Record<string, string> = {
+        "Content-Type": "application/pdf",
+        "X-Pdf-Name": encodeURIComponent(candidate.name),
+      };
+      if (docSlot) uploadHeaders["X-Doc-Slot"] = docSlot;
       const response = await fetch("/api/upload", {
         method: "POST",
-        headers: {"Content-Type": "application/pdf", "X-Pdf-Name": encodeURIComponent(candidate.name)},
+        headers: uploadHeaders,
         body: await candidate.arrayBuffer(),
       });
       const result = await response.json();
@@ -493,9 +519,14 @@ export function PDFTools({
         usedNames.add(outName.toLowerCase());
 
         try {
+          const uploadHeaders: Record<string, string> = {
+            "Content-Type": uploadContentType(source.name),
+            "X-Pdf-Name": encodeURIComponent(source.name),
+          };
+          if (docSlot) uploadHeaders["X-Doc-Slot"] = docSlot;
           const response = await fetch("/api/upload", {
             method: "POST",
-            headers: {"Content-Type": uploadContentType(source.name), "X-Pdf-Name": encodeURIComponent(source.name)},
+            headers: uploadHeaders,
             body: await source.arrayBuffer(),
           });
           const meta = await response.json();
@@ -503,7 +534,7 @@ export function PDFTools({
           lastUploaded = meta as Upload;
           if (meta.signatureFlag > 0 || meta.hasSignatures) signed += 1;
 
-          const {blob, validated, validator} = await downloadPdfaResult("/api/pdfa", {});
+          const {blob, validated, validator} = await downloadPdfaResult("/api/pdfa", docSlot ? {slot: docSlot} : {});
           if (validated) verapdfCount += 1;
           archive.file(outName, blob);
           successes += 1;
@@ -655,10 +686,11 @@ export function PDFTools({
   }
 
   React.useEffect(() => {
-    if (!isRedact || !file) return;
+    if (!isActive || !isRedact || !file) return;
     const viewport = viewportRef.current;
     if (!viewport) return;
     const measure = () => {
+      if (viewport.clientWidth === 0 || viewport.clientHeight === 0) return;
       const style = window.getComputedStyle(viewport);
       const horizontal = parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
       const vertical = parseFloat(style.paddingTop || "0") + parseFloat(style.paddingBottom || "0");
@@ -673,7 +705,7 @@ export function PDFTools({
     }
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [file, isRedact, expanded]);
+  }, [file, isRedact, expanded, isActive]);
 
   React.useEffect(() => {
     if (viewportRef.current) {
@@ -684,11 +716,11 @@ export function PDFTools({
   }, [page, expanded]);
 
   React.useEffect(() => {
-    if (!expanded) return;
+    if (!isActive || !expanded) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {document.body.style.overflow = previous;};
-  }, [expanded]);
+  }, [expanded, isActive]);
 
   function changeZoom(delta: number) {
     cancelDrawing(); panRef.current = null;
@@ -817,7 +849,7 @@ export function PDFTools({
   }
 
   React.useEffect(() => {
-    if (!isRedact || !file) return;
+    if (!isActive || !isRedact || !file) return;
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape" && expanded && !reviewOpen) {
         event.preventDefault(); cancelDrawing(); stopPanning(); setExpanded(false); return;
@@ -839,7 +871,7 @@ export function PDFTools({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isRedact, file, boxes, undoStack, redoStack, selectedBox, busy, reviewOpen, expanded]);
+  }, [isActive, isRedact, file, boxes, undoStack, redoStack, selectedBox, busy, reviewOpen, expanded]);
 
   function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
     if (editorMode !== "select" || busy || boxes.length >= 500 || event.button !== 0) return;
@@ -901,8 +933,12 @@ export function PDFTools({
     setBusy(true); setError(""); setSavedPath(""); setNotice(isRedact ? "Applicazione degli oscuramenti in corso…" : "Conversione PDF/A-2b in corso…");
     try {
       const payloadBoxes = activeBoxes.map(({page: p, x0, y0, x1, y1}) => ({page: p, x0, y0, x1, y1}));
+      const redactPayload = docSlot
+        ? {boxes: payloadBoxes, pdfa: asPdfa, slot: docSlot}
+        : {boxes: payloadBoxes, pdfa: asPdfa};
+      const pdfaPayload = docSlot ? {slot: docSlot} : {};
       const blob = await downloadResult(isRedact ? "/api/redact" : "/api/pdfa",
-        isRedact ? {boxes: payloadBoxes, pdfa: asPdfa} : {});
+        isRedact ? redactPayload : pdfaPayload);
       const suffix = isRedact ? (asPdfa ? "_OSCURATO_PDF-A-2b" : "_OSCURATO") : "_PDF-A-2b";
       const suggestedName = basename(file.filename) + suffix + ".pdf";
       const saveRes = await saveBlobWithFeedback(blob, suggestedName, {
@@ -1220,12 +1256,12 @@ export function PDFTools({
               <span className="tool-thumbnails-label">PAGINE <small>Clicca per cambiare</small></span>
               {Array.from({length: file.pages}, (_, index) => index + 1).map(number => <button type="button" key={number} className={`tool-thumbnail ${page === number ? "active" : ""}`} aria-current={page === number ? "page" : undefined}
                 title={`Vai alla pagina ${number}`} onClick={() => {cancelDrawing(); stopPanning(); setPage(number); setSelectedBox(null);}}>
-                <img loading="lazy" src={`/api/page/${number}?thumb=1&rev=${revision}`} alt={`Miniatura pagina ${number}`}/>
+                <img loading="lazy" src={`/api/page/${number}?${docSlot ? `slot=${encodeURIComponent(docSlot)}&` : ""}thumb=1&rev=${revision}`} alt={`Miniatura pagina ${number}`}/>
                 <span>Pagina {number}</span>{pageCounts.has(number) && <b title={`${pageCounts.get(number)} aree oscurate`}>{pageCounts.get(number)}</b>}
               </button>)}
             </nav>
           <div ref={viewportRef} className={`tool-canvas-scroll ${editorMode === "pan" ? "pan-mode" : ""}`} onPointerDown={startPanning} onPointerMove={movePanning} onPointerUp={stopPanning} onPointerCancel={stopPanning} onPointerLeave={stopPanning}><div className="tool-image-wrap" style={{width: imageWidth}}>
-            <img draggable={false} src={`/api/page/${page}?${expanded ? "hd=1&" : ""}rev=${revision}`} alt={`Pagina ${page} da oscurare`} onLoad={event => {const img = event.currentTarget; if (img.naturalWidth && img.naturalHeight) setPageAspect(img.naturalWidth / img.naturalHeight);}}/>
+            <img draggable={false} src={`/api/page/${page}?${docSlot ? `slot=${encodeURIComponent(docSlot)}&` : ""}${expanded ? "hd=1&" : ""}rev=${revision}`} alt={`Pagina ${page} da oscurare`} onLoad={event => {const img = event.currentTarget; if (img.naturalWidth && img.naturalHeight) setPageAspect(img.naturalWidth / img.naturalHeight);}}/>
             <div ref={layerRef} className={`tool-draw-layer ${editorMode === "pan" ? "pan-mode" : ""}`} onPointerDown={startDrawing} onPointerMove={moveDrawing}
               onPointerUp={stopDrawing} onPointerLeave={stopDrawing}
               onPointerCancel={cancelDrawing}
@@ -1482,7 +1518,7 @@ export function PDFTools({
                 </div>
                 <div className="tool-pdfa-preview-stage">
                   <img
-                    src={`/api/page/${pdfaRun.previewPage}?rev=${pdfaRun.previewRev}`}
+                    src={`/api/page/${pdfaRun.previewPage}?${docSlot ? `slot=${encodeURIComponent(docSlot)}&` : ""}rev=${pdfaRun.previewRev}`}
                     alt={`Anteprima pagina ${pdfaRun.previewPage} di ${pdfaRun.previewFile.filename}`}
                   />
                 </div>

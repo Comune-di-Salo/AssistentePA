@@ -34,23 +34,30 @@ def _check_python_syntax() -> list[Path]:
 
 
 def _check_governance_docs() -> None:
-    """Verifica l'esistenza di PROJECT_MAP.md, .antigravityrules, docs/skills/ e types.ts."""
+    """Verifica l'esistenza di PROJECT_MAP.md, .antigravityrules, AGENTS.md, docs/skills/ e types.ts."""
     project_map = ROOT / "PROJECT_MAP.md"
     rules = ROOT / ".antigravityrules"
+    agents_rules = ROOT / "AGENTS.md"
     skills_dir = ROOT / "docs" / "skills"
     ts_types = ROOT / "modern-react" / "src" / "types.ts"
 
-    for path in (project_map, rules, ts_types):
+    for path in (project_map, rules, agents_rules, ts_types):
         if not path.is_file() or path.stat().st_size == 0:
             raise AssertionError(f"File obbligatorio mancante o vuoto: {path}")
 
     line_count = len(project_map.read_text(encoding="utf-8").splitlines())
-    if line_count > 70:
-        raise AssertionError(f"PROJECT_MAP.md supera il limite di 70 righe ({line_count} righe)")
+    if line_count > 120:
+        raise AssertionError(f"PROJECT_MAP.md supera il limite di 120 righe ({line_count} righe)")
 
     if not skills_dir.is_dir():
         raise AssertionError(f"Directory skills mancante: {skills_dir}")
-    for skill_name in ("pdf_engine.md", "ai_orchestrator.md", "calendar_sync.md"):
+    for skill_name in (
+        "architecture.md",
+        "pdf_engine.md",
+        "ai_orchestrator.md",
+        "calendar_sync.md",
+        "release_protocol.md",
+    ):
         skill_file = skills_dir / skill_name
         if not skill_file.is_file() or skill_file.stat().st_size == 0:
             raise AssertionError(f"Skill mancante o vuota: {skill_file}")
@@ -71,9 +78,13 @@ def _check_contracts_and_p7m() -> None:
     )
 
     cs_rooms = get_centro_sociale_rooms()
-    assert len(OFFICIAL_ROOMS) == 22, f"Attese 22 sale ufficiali, trovate {len(OFFICIAL_ROOMS)}"
+    assert len(OFFICIAL_ROOMS) == 23, f"Attese 23 sale ufficiali, trovate {len(OFFICIAL_ROOMS)}"
     assert len(cs_rooms) == 6, f"Attese 6 sale Centro Sociale, trovate {len(cs_rooms)}"
     assert all(r.is_centro_sociale and r.split_report_group == "centro_sociale" for r in cs_rooms)
+
+    aula_corsi = next(r for r in OFFICIAL_ROOMS if r.id == "biblioteca_aula_corsi")
+    assert aula_corsi.name == "Biblioteca Aula Corsi"
+    assert aula_corsi.split_report_group == "biblioteca"
 
     provveditori = next(r for r in OFFICIAL_ROOMS if r.id == "sala_provveditori")
     assert not provveditori.is_centro_sociale

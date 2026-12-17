@@ -182,6 +182,61 @@ def build_xlsx(
     return buf.getvalue()
 
 
+def _build_space_report_doc_spec(
+    group: dict[str, Any],
+    sections: list[tuple[str, list[dict[str, Any]]]],
+    subtitle: str,
+    entity: str,
+    *,
+    protect: bool = False,
+):
+    import calendar_export_layout as cel
+
+    C = cel.COLORS
+    FS = cel.FONT_SIZES
+    split = len(sections) > 1
+    table_specs: list[cel.TableSpec] = []
+
+    for idx, (name, evs) in enumerate(sections):
+        rows: list[cel.RowSpec] = []
+        for n, ev in enumerate(evs):
+            is_draft = str(ev.get("status") or "").strip().lower() == "da_confermare"
+            txt_col = C["alert"] if is_draft else C["text"]
+            row_fill = C["draft_bg"] if is_draft else (C["zebra_bg"] if n % 2 else None)
+            vals = _row(ev)
+            status_bg = C["badge_draft"] if is_draft else "DCFCE7"
+            status_fg = C["white"] if is_draft else "166534"
+            cells: list[list[cel.CellItem]] = [
+                [cel.TextItem(vals[0], bold=True, color=txt_col, size_pt=FS["ev_desc"], space_after=0.0)],
+                [cel.TextItem(vals[1] or "—", bold=bool(vals[1]), color=txt_col, size_pt=FS["ev_desc"], space_after=0.0)],
+                [cel.TextItem(vals[2], bold=True, color=txt_col, size_pt=FS["ev_title"] - 0.5, space_after=0.0)],
+                [cel.TextItem(vals[3], color=C["text_sec"], size_pt=FS["ev_desc"], space_after=0.0)] if vals[3] else [],
+                [cel.TextItem(vals[4], italic=True, color=C["muted"], size_pt=FS["ev_org"], space_after=0.0)] if vals[4] else [],
+                [cel.BadgeItem(vals[5], bg_hex=status_bg, fg_hex=status_fg, size_pt=FS["badge"], space_after=0.0)] if vals[5] else [],
+            ]
+            rows.append(cel.RowSpec(cells=cells, fill_hex=row_fill))
+
+        table_specs.append(cel.TableSpec(
+            banner_text=name,
+            col_headers=[c.upper() for c in COLUMNS],
+            col_ratios=cel.SPACE_REPORT_RATIOS,
+            rows=rows,
+            empty_row_text="Nessun evento nel periodo.",
+            page_break_before=bool(split and idx > 0),
+        ))
+
+    return cel.DocumentSpec(
+        entity=entity,
+        title=f"CALENDARIO {group['label'].upper()}",
+        subtitle=subtitle,
+        footer_label=f"Report {group['label']}",
+        logo_bytes=calendar_tools._read_logo_bytes(),
+        cover_page=False,
+        sections=table_specs,
+        protect_readonly=protect,
+    )
+
+
 def build_docx(
     group: dict[str, Any],
     sections: list[tuple[str, list[dict[str, Any]]]],
@@ -190,133 +245,18 @@ def build_docx(
     *,
     protect: bool = False,
 ) -> bytes:
-    run, para, cell = calendar_tools._docx_run, calendar_tools._docx_para, calendar_tools._docx_cell
-    widths = [2300, 1500, 3300, 4300, 2400, 1700]
-    body: list[str] = [
-        para([run(entity, bold=True, size_pt=11, color="475569")], space_after=40),
-        para([run(f"CALENDARIO {group['label'].upper()}", bold=True, size_pt=20, color="1E3A8A")], space_after=40),
-        para([run(subtitle, italic=True, size_pt=11, color="475569")], space_after=200),
-    ]
-    for idx, (name, evs) in enumerate(sections):
-        body.append(para([run(name, bold=True, size_pt=15, color="0F172A")], space_before=0 if idx == 0 else 120, space_after=80,
-                         page_break_before=idx > 0))
-        hdr = "".join(cell([para([run(h, bold=True, size_pt=10, color="FFFFFF")], space_after=0)], widths[i], fill="1E3A8A")
-                      for i, h in enumerate(COLUMNS))
-        rows = [f"<w:tr><w:trPr><w:tblHeader/></w:trPr>{hdr}</w:tr>"]
-        if not evs:
-            rows.append("<w:tr>" + cell([para([run("Nessun evento nel periodo.", italic=True, size_pt=10)], space_after=0)],
-                                        sum(widths), grid_span=len(COLUMNS)) + "</w:tr>")
-        for n, ev in enumerate(evs):
-            fill = "F8FAFC" if n % 2 else None
-            vals = _row(ev)
-            cells = "".join(cell([para([run(v, bold=(i == 2), size_pt=10)], space_after=0)], widths[i], fill=fill)
-                            for i, v in enumerate(vals))
-            rows.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{cells}</w:tr>")
-        grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
-        body.append(
-            "<w:tbl><w:tblPr>" + f'<w:tblW w:w="{sum(widths)}" w:type="dxa"/>'
-            '<w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
-            '<w:left w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
-            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
-            '<w:right w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>'
-            '<w:insideH w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
-            '<w:insideV w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/></w:tblBorders></w:tblPr>'
-            f"<w:tblGrid>{grid}</w:tblGrid>" + "".join(rows) + "</w:tbl>"
-        )
-        body.append(para([], space_after=0))
-    document_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-        + "".join(body)
-        + '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
-        '<w:pgMar w:top="650" w:right="650" w:bottom="650" w:left="650" w:header="400" w:footer="400" w:gutter="0"/>'
-        "</w:sectPr></w:body></w:document>"
+    import calendar_export_layout
+    return calendar_export_layout.render_docx_document(
+        _build_space_report_doc_spec(group, sections, subtitle, entity, protect=protect)
     )
-    settings_override = (
-        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>'
-        if protect
-        else ""
-    )
-    content_types = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-        f"{settings_override}"
-        "</Types>"
-    )
-    rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-        "</Relationships>"
-    )
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types)
-        zf.writestr("_rels/.rels", rels)
-        zf.writestr("word/document.xml", document_xml.encode("utf-8"))
-        if protect:
-            settings_xml = (
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                '<w:documentProtection w:edit="readOnly" w:enforcement="1"/>'
-                "</w:settings>"
-            )
-            doc_rels = (
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>'
-                "</Relationships>"
-            )
-            zf.writestr("word/settings.xml", settings_xml.encode("utf-8"))
-            zf.writestr("word/_rels/document.xml.rels", doc_rels.encode("utf-8"))
-    return buf.getvalue()
+
 
 
 def build_pdf(group: dict[str, Any], sections: list[tuple[str, list[dict[str, Any]]]], subtitle: str, entity: str) -> bytes:
-    css = (
-        "body{font-family:sans-serif;font-size:9pt;color:#0f172a;}"
-        "h1{font-size:18pt;color:#1e3a8a;margin:0;}h2{font-size:13pt;color:#0f172a;margin:14pt 0 4pt 0;}"
-        "p.sub{color:#475569;margin:0 0 6pt 0;}"
-        ".room-sec.break{page-break-before:always;}"
-        "table{width:100%;border-collapse:collapse;}th{background-color:#1e3a8a;color:#ffffff;text-align:left;padding:3pt;}"
-        "td{border-bottom:0.5pt solid #cbd5e1;padding:3pt;vertical-align:top;}"
+    import calendar_export_layout
+    return calendar_export_layout.render_pdf_document(
+        _build_space_report_doc_spec(group, sections, subtitle, entity, protect=False)
     )
-    parts = [f"<p class='sub'>{html_escape(entity)}</p><h1>Calendario {html_escape(group['label'])}</h1>"
-             f"<p class='sub'>{html_escape(subtitle)}</p>"]
-    split = len(sections) > 1
-    for idx, (name, evs) in enumerate(sections):
-        sec_cls = "room-sec break" if (split and idx > 0) else "room-sec"
-        sec_parts = [f"<div class='{sec_cls}'><h2>{html_escape(name)}</h2>"]
-        if not evs:
-            sec_parts.append("<p><i>Nessun evento nel periodo.</i></p></div>")
-            parts.extend(sec_parts)
-            continue
-        head = "".join(f"<th>{html_escape(c)}</th>" for c in COLUMNS)
-        rows = []
-        for ev in evs:
-            v = _row(ev)
-            rows.append("<tr>" + "".join(
-                f"<td>{'<b>' if i == 2 else ''}{html_escape(x)}{'</b>' if i == 2 else ''}</td>" for i, x in enumerate(v)) + "</tr>")
-        sec_parts.append(f"<table><tr>{head}</tr>{''.join(rows)}</table></div>")
-        parts.extend(sec_parts)
-    story = fitz.Story(html="<body>" + "".join(parts) + "</body>", user_css=css)
-    buf = io.BytesIO()
-    writer = fitz.DocumentWriter(buf)
-    media = fitz.paper_rect("a4-l")
-    where = media + (30, 30, -30, -30)
-    more = 1
-    guard = 0
-    while more and guard < 400:
-        dev = writer.begin_page(media)
-        more, _ = story.place(where)
-        story.draw(dev)
-        writer.end_page()
-        guard += 1
-    writer.close()
-    return buf.getvalue()
 
 
 def build_report_payloads(

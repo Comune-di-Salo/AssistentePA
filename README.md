@@ -1,16 +1,16 @@
 # Assistente PA
 
-Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (import/export multi-formato, report sale, modale *Scarica calendario* e backup automatico), assistente **Trasparenza PA** integrato (con ruoli **Affidamenti diretti < 5k**, **Gestione spazi**, **Gestione palestre** e **Manifestazioni** predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
+Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (layout A4 verticale, import/export multi-formato, filtri personalizzati, report sale, modale *Scarica calendario* e backup automatico), funzioni **Trasparenza PA** e **Manifestazioni** (con avvisi condivisi, Calendario e Statistiche in `keep-alive`, mentre **Affidamenti diretti < 5k**, **Gestione spazi** e **Gestione palestre** restano predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.7`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.7.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.8`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.8.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.7-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.7-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.7`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.8-beta.3`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.8-beta.3) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; allineata alla stabile `v0.15.8`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,38 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.8 (Stabile) — Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale, filtri personalizzati e stabilità Electron
+
+La versione **Stabile (`main`, `v0.15.8`)** è ora completamente allineata alla **Beta (`dev`, `v0.15.8-beta.3`)**:
+
+- **Funzione Manifestazioni attiva e persistenza `keep-alive` delle Funzioni**: sbloccata la Funzione **Manifestazioni** con avvisi condivisi, **Calendario** e **Statistiche** in `keep-alive` interno (`ManifestazioniWorkspace`); introdotto `RoleKeepAliveHost` per mantenere montate le Funzioni al cambio scheda senza interrompere i task asincroni e con slot documento isolati lato backend per gli strumenti PDF standalone.
+- **Statistiche Calendario in sola lettura e report personalizzati**: nuovo modulo **Statistiche** in **Manifestazioni** (strettamente in sola lettura sul DB SharePoint) con KPI, grafici e generazione report personalizzati in **PDF A4 verticale**, **DOCX** e **XLSX**.
+- **Calendario condiviso SharePoint (layout A4 verticale, filtri personalizzati e UX export)**: motore grafico unificato A4 verticale per export DOCX/PDF e report sale, filtri rapidi personalizzati con export mirato e modale uniformata a *Scarica calendario*, aggiunta della 23ª sala ufficiale **Biblioteca Aula Corsi** e banner post-export con apertura diretta di file e cartella.
+- **Stabilità finestra Electron e governance (`desktop/main.cjs`, `AGENTS.md`, `.antigravityrules`)**: guardie anti-crash `Object has been destroyed` in chiusura/aggiornamento, protocollo rilasci interattivo a 4 opzioni e `REGOLA 8` per coerenza grafica e design system redesign-ready.
+
+## Novità v0.15.8-beta.3 (Beta) — Coerenza grafica modali e design system redesign-ready
+
+La **Beta (`dev`, `v0.15.8-beta.3`)** consolida la `v0.15.8-beta.2` con miglioramenti di interfaccia e governance grafica:
+
+- **Modale "Nuovo filtro rapido personalizzato" uniformata a "Scarica calendario"**: finestra a sfondo bianco pieno sopra overlay scuro, header fisso (etichetta `FILTRI LOCALI`, titolo, sottotitolo e pulsante `✕`), corpo scorrevole con sezioni ben separate e footer fisso con `Annulla` a sinistra e `Salva filtro` a destra; nessun testo trasparente o sovrapposto alla pagina sottostante. Il salvataggio locale dei filtri resta invariato.
+- **Regola permanente di coerenza grafica e predisposizione al redesign (`REGOLA 8`)**: riuso obbligatorio di token, classi e componenti condivisi, modali e banner uniformi, export A4 verticale centralizzati e divieto di valori grafici hardcoded nei componenti, allineata tra `AGENTS.md` e `.antigravityrules`.
+
+## Novità v0.15.8-beta.2 (Beta) — Stabilità finestra Electron e protocollo rilasci interattivo
+
+La **Beta (`dev`, `v0.15.8-beta.2`)** consolida la `v0.15.8-beta.1` con miglioramenti di stabilità desktop e governance:
+
+- **Stabilità ciclo di vita finestra Electron (`desktop/main.cjs`)**: gestione sicura della finestra attiva e del timer di controllo aggiornamenti (`getActiveWindow`, `clearUpdateCheckTimer`) con guardie anti-crash `Object has been destroyed` in chiusura, riavvio, aggiornamento silenzioso e finestre di dialogo di sistema.
+- **Governance rilasci aggiornata**: menu interattivo a 4 opzioni su `"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"` allineato tra `AGENTS.md`, `.antigravityrules` e skill `release-protocol`.
+
+## Novità v0.15.8-beta.1 (Beta) — Funzione Manifestazioni, Statistiche calendario, persistenza keep-alive Funzioni, layout A4 verticale e filtri personalizzati
+
+La nuova **Beta (`dev`, `v0.15.8-beta.1`)** introduce importanti novità operative rispetto alla stabile `v0.15.7`:
+
+- **Funzione Manifestazioni attiva e persistenza `keep-alive` delle Funzioni**: sbloccata la Funzione **Manifestazioni** con avvisi condivisi, **Calendario** e **Statistiche** in `keep-alive` interno (`ManifestazioniWorkspace`); introdotto `RoleKeepAliveHost` per mantenere montate le Funzioni al cambio scheda con indicatore discreto di attività in sidebar e slot documento isolati lato backend così da usare gli strumenti PDF standalone senza sovrascrivere il documento aperto in **Trasparenza**.
+- **Statistiche Calendario in sola lettura e report personalizzati**: nuovo modulo **Statistiche** in **Manifestazioni** (strettamente in sola lettura sul DB SharePoint) con KPI, grafici e generazione report personalizzati in **PDF A4 verticale**, **DOCX** e **XLSX**.
+- **Calendario condiviso SharePoint (layout A4 verticale, filtri personalizzati e UX export)**: motore grafico unificato A4 verticale per tutti gli export DOCX/PDF e i report sale (con importatore PDF retrocompatibile), filtri rapidi personalizzati con export mirato, aggiunta della 23ª sala ufficiale **Biblioteca Aula Corsi** e banner post-export con apertura diretta di file e cartella.
+- **Architettura e test**: aggiunta `REGOLA 7` (persistenza `keep-alive` Funzioni) con manuale `docs/skills/architecture.md` ed estese le suite di test Python e Vitest.
 
 ## Novità v0.15.7 (Stabile) e v0.15.7-beta.1 (Beta) — Regole operative native e skill di workspace
 

@@ -336,6 +336,17 @@
 .calBanner.ok{background:#e9f8f1;border:1px solid #b5e3ce;color:#115e4b}
 .calBanner.warn{background:#fff8eb;border:1px solid #f5d08a;color:#92400e}
 .calBanner.error{background:#fff1ef;border:1px solid #f0c4be;color:#9b2c24}
+.calBannerUnified{flex-direction:column;align-items:stretch;gap:8px}
+.calBannerHeader{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.calBannerSummary{min-width:0}
+.calBannerFiles{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid #c5e6d4;font-weight:500}
+.calBannerFileRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.calBannerFileMeta{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.calBannerFileName{font-size:12px;font-weight:700;color:#0e4f3f}
+.calBannerFilePath{font-size:11px;color:#276351;background:#daf3e5;padding:1px 6px;border-radius:6px;word-break:break-all}
+.calBannerRevealBtn{flex-shrink:0}
+.calBannerToggleRow{display:flex;justify-content:flex-start;padding-top:2px}
+.calBannerToggleBtn{padding:2px 6px;font-size:11.5px;font-weight:700;color:#0f5c49}
 .calSetupCard{background:#fff;border:1px solid #d7e5de;border-radius:20px;padding:26px 28px;box-shadow:0 6px 24px #163d3308;display:flex;flex-direction:column;gap:18px}
 .calSetupHead{display:flex;flex-direction:column;gap:8px}
 .calSetupPill{align-self:flex-start;font-size:10px;font-weight:900;letter-spacing:1.1px;padding:4px 10px;border-radius:99px;background:#eef1ff;color:#4338ca;border:1px solid #c7d2fe}
@@ -376,6 +387,47 @@
 .calQuickSpaceBtn:hover{background:#edf7f3;border-color:#9bcab7}
 .calQuickSpaceBtn.active{background:#147b73;border-color:#147b73;color:#fff;box-shadow:0 2px 8px #147b7329}
 .calQuickSpaceDot{width:9px;height:9px;border-radius:50%;border:1px solid #00000033;flex-shrink:0}
+.calCustomQuickBar{width:100%;display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-top:8px;border-top:1px dashed #dfebe5}
+.calCustomFilterChip{display:inline-flex;align-items:center;border:1px solid #c6dcd1;background:#f7fbf9;border-radius:99px;padding:2px 6px 2px 2px;gap:3px;transition:background .12s,border-color .12s}
+.calCustomFilterChip.active{background:#e7f6f2;border-color:#147b73;box-shadow:0 2px 8px #147b731f}
+.calCustomFilterMainBtn{border:none;background:transparent;color:#1e3a32;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:800;cursor:pointer}
+.calCustomFilterMainBtn:hover{background:#e6f4ee}
+.calCustomFilterMainBtn.active{background:#147b73;color:#fff}
+.calCustomFilterIconBtn{border:none;background:transparent;color:#46655b;border-radius:99px;width:24px;height:24px;display:inline-grid;place-items:center;font-size:12px;cursor:pointer;padding:0;line-height:1}
+.calCustomFilterIconBtn:hover{background:#dfeee7;color:#15362c}
+.calCustomFilterIconBtn.danger:hover{background:#fde8e6;color:#9b2c24}
+.calCustomFilterConfirm{display:inline-flex;align-items:center;gap:4px;padding:0 4px;font-size:11px;font-weight:800;color:#9b2c24}
+.calCustomFilterConfirmBtn{border:1px solid #cdded5;background:#fff;color:#1e3a32;border-radius:99px;padding:2px 7px;font-size:10.5px;font-weight:800;cursor:pointer}
+.calCustomFilterConfirmBtn.danger{border-color:#e6aba5;background:#dc2626;color:#fff}
+.calCustomAddBtn{border-style:dashed;color:#146858}
+.calCustomAddBtn:disabled{opacity:.52;cursor:not-allowed}
+.calCustomFilterLimitMsg{font-size:11.5px;font-weight:700;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:99px;padding:3px 10px}
+.calCustomExportBar{width:100%;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:12px;background:linear-gradient(180deg,#f1faf6 0%,#f8fcfa 100%);border:1px solid #bfe3d3}
+.calCustomExportMeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#183b31}
+.calCustomExportRange{font-size:11px;font-weight:700;color:#146858;background:#dff3ea;border:1px solid #b8e1cf;padding:2px 8px;border-radius:99px}
+.calCustomExportCount{font-size:11px;font-weight:800;color:#27443a;background:#fff;border:1px solid #cfe2d9;padding:2px 8px;border-radius:99px}
+.calCustomExportButtons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.calCustomExportBtn{font-size:11.5px !important;padding:5px 10px !important}
+.calCustomExportEmptyHint{font-size:11.5px;font-weight:700;color:#9a3412}
+.calCustomForm{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin-top:12px}
+.calCustomSection{flex:0 0 auto;border:1px solid #dce8e2;background:#fbfdfc;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.calCustomSection .calField input{background:var(--paper)}
+.calCustomSectionHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#1d3b31}
+.calCustomSubHead{margin-top:6px;padding-top:8px;border-top:1px dashed #d5e4dc}
+.calCustomSectionTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.calCustomSpaceSearch{height:28px;border-radius:8px;border:1px solid #cdded5;padding:0 9px;font-size:11.5px;background:#fff;color:#1a332b;min-width:160px}
+.calCustomActiveHint{font-size:11px;font-weight:800;color:#126856;background:#e4f5ed;padding:2px 8px;border-radius:99px}
+.calCustomPresetRow{display:flex;flex-wrap:wrap;gap:6px}
+.calCustomDateRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calCustomCheckGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:6px;max-height:190px;overflow-y:auto;padding:2px}
+.calCustomCheckStack{display:flex;flex-direction:column;gap:5px}
+.calCustomTwoCols{flex:0 0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.calCustomCheckItem{display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;border:1px solid #dce8e2;background:#fff;font-size:12px;font-weight:600;color:#213d34;cursor:pointer}
+.calCustomCheckItem:hover{border-color:#9bcab7;background:#f4fbf8}
+.calCustomCheckItem.checked{border-color:#147b73;background:#eaf7f2;color:#0f5c4e;font-weight:700}
+.calCustomCheckItem input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#147b73;flex-shrink:0}
+.calCustomFlagRow{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px;border-top:1px dashed #d8e6df}
+.calCustomPreviewBar{flex:0 0 auto;margin-top:12px;padding:8px 12px;border-radius:10px;background:#eef8f4;border:1px solid #c6e5d7;font-size:12px;color:#145848}
 .calAncCheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#27443a;cursor:pointer}
 .calGridWrap{background:#fff;border:1px solid #dce8e2;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #153d3408}
 .calGridHead{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#f4f8f6;border-bottom:1px solid #dce8e2}
@@ -671,12 +723,13 @@
 .calSettingsActionCard{border:1px solid #e1ece6;background:#fff;border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .calSettingsActionCard small{font-size:11px;color:#5a746a;line-height:1.4}
 .calBackupSummaryRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid #e1ece6;border-radius:10px}
-.calDownloadModal{display:flex;flex-direction:column;max-height:85vh;overflow:hidden}
-.calDownloadHeader{flex:0 0 auto}
+/* Modali Calendario allineate a "Scarica calendario": header fisso, corpo scorrevole, footer fisso (REGOLA 8). */
+.calDownloadModal,.calModal.calCustomModal{display:flex;flex-direction:column;max-height:85vh;overflow:hidden;background:var(--paper)}
+.calDownloadHeader,.calCustomHeader{flex:0 0 auto}
 .calDownloadDesc{color:#7f9385;font-size:12px;line-height:1.6;margin-top:10px}
 .calDownloadTopBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;margin:10px 0;background:#f4f8f6;border:1px solid #d7e6df;border-radius:11px}
 .calDownloadTopBar .btn{margin-left:auto}
-.calDownloadBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px}
+.calDownloadBody,.calCustomBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px}
 .calDownloadGroupBox{flex:0 0 auto;border:1px solid #dce8e2;border-radius:12px;background:#fbfdfc;overflow:visible}
 .calDownloadGroupTitle{display:flex;align-items:center;gap:8px;padding:6px 11px;background:#eef5f2;border-bottom:1px solid #dce8e2;border-radius:11px 11px 0 0;font-size:12px;font-weight:800;color:#1b3a30}
 .calDownloadGroupTitle.collapsed{border-bottom:none;border-radius:11px}
@@ -702,13 +755,178 @@
 .calDownloadFileInfo small{font-size:11px;color:#526d63;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 .calDownloadMeta{flex:0 0 auto;font-size:11px;color:#476158;white-space:nowrap;text-align:right}
 .calDownloadFooter{flex:0 0 auto;margin-top:14px;padding-top:12px;border-top:1px solid #e6efea}
-@media(max-width:960px){.calHeaderActions{flex-wrap:wrap}.calSettingsActionGrid{grid-template-columns:1fr}.calSetupHints{grid-template-columns:1fr}.calFormGrid{grid-template-columns:1fr}.calScheduleRow{grid-template-columns:110px minmax(0,1fr) 14px minmax(0,1fr)}.opSettingsRow{grid-template-columns:1fr}}
+@media(max-width:960px){.calHeaderActions{flex-wrap:wrap}.calSettingsActionGrid{grid-template-columns:1fr}.calSetupHints{grid-template-columns:1fr}.calFormGrid,.calCustomTwoCols{grid-template-columns:1fr}.calScheduleRow{grid-template-columns:110px minmax(0,1fr) 14px minmax(0,1fr)}.opSettingsRow{grid-template-columns:1fr}}
 .qrPreviewEmpty span{font-size:12px;line-height:1.55}
 .qrEncodedUrl{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#5c756c;background:#f4f8f6;border:1px solid #e1ebe6;border-radius:10px;padding:8px 11px;overflow:hidden}
 .qrEncodedUrl span{flex-shrink:0;font-weight:800}
 .qrEncodedUrl code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#146d5f}
 .qrDownloadBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #e7efea;padding-top:14px}
 .qrDownloadBar small{font-size:11px;color:#748b83}
+
+/* Persistenza selettiva (keep-alive) delle Funzioni e indicatore attivita sidebar */
+.roleKeepAliveHost,.roleKeepAlivePane,.roleKeepAliveSubHost,.roleSubToolPane{width:100%}
+.roleKeepAlivePane.hidden,.roleSubToolPane[hidden]{display:none !important}
+.rail button.roleBusyBg{position:relative;color:#116f61;background:#eff8f4}
+.railActivityIndicator{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;flex-shrink:0}
+.railActivitySpinner{display:block;width:11px;height:11px;border-radius:50%;border:2px solid #b5ded3;border-top-color:#147b73;animation:railSpin .85s linear infinite}
+@keyframes railSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+/* Workspace Funzione Manifestazioni */
+.manifWorkspace{display:flex;flex-direction:column;gap:20px}
+.manifAlertsSection,.manifToolsSection{background:#fff;border:1px solid #d8e6df;border-radius:20px;padding:20px 22px;box-shadow:0 6px 20px #153f3408}
+.manifAlertsHead{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.manifAlertsTitle h2,.manifToolsHead h2{font-size:20px;color:#1d3931;margin-top:4px;letter-spacing:-.4px}
+.manifAlertsActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.manifAlertsStack{display:flex;flex-direction:column;gap:12px}
+.manifToolsHead{margin-bottom:14px}
+.manifToolsGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.manifToolCard{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:10px;padding:20px;border-radius:18px;border:1px solid #d5e6de;background:linear-gradient(160deg,#ffffff 0%,#f7fbf9 100%);transition:transform .15s,border-color .15s,box-shadow .15s}
+.manifToolCard.active{cursor:pointer;box-shadow:0 6px 18px #153f340a}
+.manifToolCard.active:hover{transform:translateY(-2px);border-color:#147b73;box-shadow:0 12px 26px #154d3e18}
+.manifToolCard.locked{background:#fafbfa;border-color:#e2e8e5;border-style:dashed;opacity:.84;cursor:not-allowed}
+.manifToolTop{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-bottom:4px;flex-wrap:wrap}
+.manifToolIcon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex-shrink:0}
+.manifToolIcon.active{background:#e4f4ee;color:#127164;border:1px solid #bfe3d5}
+.manifToolIcon.locked{background:#f1f5f4;color:#73847e;border:1px solid #dce4e0}
+.manifToolBadge{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;padding:4px 10px;border-radius:99px}
+.manifToolBadge.active{background:#e3f5ee;color:#107063}
+.manifToolBadge.locked{background:#fef3c7;color:#92400e;border:1px solid #f5d88f}
+.manifToolCard strong{font-size:18px;font-weight:800;color:#1b362f;letter-spacing:-.3px}
+.manifToolCard.locked strong{color:#4b5d57}
+.manifToolCard p{font-size:12.5px;line-height:1.55;color:#5c746c;flex:1;margin:0}
+.manifToolCta{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:900;color:#117a6d;margin-top:4px}
+.manifToolCta.locked{color:#7c8d87;font-weight:700;font-size:11.5px}
+
+/* Dashboard Statistiche (Sola lettura dentro Manifestazioni) */
+.calStatsWorkspace{display:flex;flex-direction:column;gap:16px}
+.calStatsTitleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calStatsReadOnlyPill{font-size:10.5px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;padding:4px 10px;border-radius:99px;background:#e4f5ee;color:#117265;border:1px solid #bfe3d5}
+.calStatsCard{background:#fff;border:1px solid #d8e6df;border-radius:18px;padding:18px 20px;box-shadow:0 6px 20px #153f3408}
+.calStatsEmptySetup{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:#355248}
+.calStatsEmptySetup p{font-size:13px;color:#5f7970;margin:0}
+.calStatsFilterBar{display:flex;flex-direction:column;gap:12px}
+.calStatsFilterTop{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.calStatsPresetRow{display:flex;flex-wrap:wrap;gap:6px}
+.calStatsPresetBtn{border:1px solid #cfe0d7;background:#f7fbf9;color:#275347;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;transition:all .14s}
+.calStatsPresetBtn:hover{border-color:#147b73;background:#ecf7f2}
+.calStatsPresetBtn.active{background:#147b73;border-color:#147b73;color:#fff}
+.calStatsDateInputs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calStatsDateField{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:800;color:#4f6b61}
+.calStatsDateField input{height:34px;border-radius:9px;border:1px solid #c9dcd3;padding:0 10px;font-size:12.5px;color:#18352c;background:#fff}
+.calStatsMultiRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.calStatsDropdownWrap{position:relative}
+.calStatsDropdownBtn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:10px;border:1px solid #cbe0d6;background:#fff;color:#1e3f35;font-size:12.5px;font-weight:700;cursor:pointer}
+.calStatsDropdownBtn:hover{border-color:#147b73;background:#f4faf7}
+.calStatsDropdownBtn.hasSelection{border-color:#147b73;background:#eaf7f2;color:#0e5f55}
+.calStatsCountBadge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#147b73;color:#fff;font-size:10.5px;font-weight:900}
+.calStatsPopover{position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:270px;background:#fff;border:1px solid #cbe0d6;border-radius:14px;box-shadow:0 16px 36px #0f2f2722;padding:10px;display:flex;flex-direction:column;gap:8px}
+.calStatsPopoverWide{width:330px}
+.calStatsPopoverHead{display:flex;flex-direction:column;gap:7px}
+.calStatsPopoverHead input{height:32px;border-radius:8px;border:1px solid #cde0d7;padding:0 9px;font-size:12.5px}
+.calStatsGroupQuickRow{display:flex;flex-wrap:wrap;gap:5px}
+.calStatsPopoverList{max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px}
+.calStatsCheckRow{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:8px;font-size:12.5px;color:#1c3b31;cursor:pointer}
+.calStatsCheckRow:hover{background:#f3faf7}
+.calStatsCheckRow input{width:15px;height:15px;accent-color:#147b73;flex-shrink:0}
+.calStatsFilterActionsRight{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.calStatsMatchCounter{font-size:12.5px;color:#4a665c}
+.calStatsChipsRow{display:flex;flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid #eaf2ee}
+.calStatsChip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:99px;background:#ecf7f2;border:1px solid #c5e3d7;color:#125d52;font-size:11.5px;font-weight:700}
+.calStatsChip button{border:0;background:transparent;color:#125d52;font-size:14px;line-height:1;cursor:pointer;padding:0 2px}
+.calStatsKpiGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.calStatsKpiCard{background:#fff;border:1px solid #d8e6df;border-left:4px solid #147b73;border-radius:16px;padding:15px 17px;display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px #153f3407}
+.calStatsKpiLabel{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.6px;color:#577369}
+.calStatsKpiValueRow{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.calStatsKpiValue{font-size:28px;font-weight:800;line-height:1.1;color:#18372e;font-family:'Bricolage Grotesque','Segoe UI',Arial,sans-serif}
+.calStatsKpiTextVal{font-size:18px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calStatsKpiBadge{font-size:11.5px;font-weight:900;padding:2px 8px;border-radius:99px;background:#e4f4ee;color:#116f61}
+.calStatsKpiSub{font-size:11.5px;color:#5c766d;line-height:1.4}
+.calStatsZeroBanner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#f8fbfa;border-style:dashed}
+.calStatsZeroBanner p{margin:4px 0 0;font-size:12.5px;color:#5c756c}
+.calStatsZeroActions{display:flex;gap:8px;flex-wrap:wrap}
+.calStatsCardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.calStatsCardHead h3{font-size:17px;color:#19382f;margin:0}
+.calStatsCardHead p{font-size:12px;color:#5d786f;margin:3px 0 0}
+.calStatsSegGroup{display:inline-flex;padding:3px;border-radius:10px;background:#eef5f2;border:1px solid #d5e5dd;gap:3px}
+.calStatsSegBtn{border:0;background:transparent;color:#3d5c52;font-size:12px;font-weight:700;padding:5px 11px;border-radius:7px;cursor:pointer}
+.calStatsSegBtn.active{background:#fff;color:#116f61;box-shadow:0 2px 6px #153f3414}
+.calStatsChartEmpty{padding:28px 16px;text-align:center;border-radius:12px;background:#f6faf8;border:1px dashed #d3e4dc;color:#5c756c;font-size:13px}
+.calStatsSvgWrap{display:flex;flex-direction:column;gap:10px}
+.calStatsSvg{width:100%;height:auto;max-height:270px;display:block}
+.calStatsInteractiveGroup{cursor:pointer;outline:none}
+.calStatsChartFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:8px;border-top:1px solid #ebf2ef;font-size:12px}
+.calStatsLegendInline{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:#4a665c;font-size:12px}
+.calStatsLegendInline span{display:inline-flex;align-items:center;gap:6px}
+.calStatsSwatch{display:inline-block;width:10px;height:10px;border-radius:3px;flex-shrink:0;border:1px solid #0000001a}
+.calStatsHoverReadout{color:#14493f;background:#edf8f4;padding:4px 10px;border-radius:8px;border:1px solid #cce7dc}
+.calStatsHintSmall{color:#6a837a;font-size:11.5px}
+.calStatsTwoCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.calStatsHorizList{display:flex;flex-direction:column;gap:9px}
+.calStatsHorizRow{display:grid;grid-template-columns:minmax(130px,1.2fr) minmax(90px,1.5fr) 86px;align-items:center;gap:10px;padding:4px 6px;border-radius:8px;cursor:pointer}
+.calStatsHorizRow.hovered,.calStatsHorizRow:hover{background:#f2faf6}
+.calStatsHorizLabel{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;font-weight:700;color:#1d3b31}
+.calStatsHorizName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calStatsHorizTrack{height:12px;border-radius:99px;background:#eef5f2;overflow:hidden}
+.calStatsHorizFill{height:100%;border-radius:99px;transition:width .2s ease}
+.calStatsHorizVal{display:flex;justify-content:flex-end;gap:6px;font-size:12px;color:#476359}
+.calStatsHorizVal strong{color:#17362c}
+.calStatsDonutLayout{display:flex;flex-direction:column;gap:14px}
+.calStatsDonutRow{display:grid;grid-template-columns:170px minmax(0,1fr);gap:14px;align-items:center}
+.calStatsDonutBox{display:flex;flex-direction:column;align-items:center;gap:4px}
+.calStatsDonutSvg{width:160px;height:160px}
+.calStatsDonutSlice{cursor:pointer;transition:stroke-width .15s ease;outline:none}
+.calStatsDonutCenterNote{font-size:11.5px;font-weight:700;color:#274a3f;text-align:center;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calStatsDonutLegend{display:flex;flex-direction:column;gap:5px;max-height:195px;overflow-y:auto}
+.calStatsLegendRow{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:4px 7px;border-radius:7px;font-size:12px;color:#254339;cursor:pointer}
+.calStatsLegendRow.hovered,.calStatsLegendRow:hover{background:#f2faf6}
+.calStatsLegendName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calStatsLegendCount{color:#17362c}
+.calStatsLegendPct{color:#5a756c;min-width:44px;text-align:right}
+.calStatsVisStrip{padding-top:10px;border-top:1px solid #ebf2ef;display:flex;flex-direction:column;gap:7px}
+.calStatsVisHeader{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;color:#355349}
+.calStatsAncPill{margin-left:auto;padding:2px 9px;border-radius:99px;background:#e6eefc;color:#1e3a8a;font-size:11.5px}
+.calStatsStackedBar{display:flex;height:11px;border-radius:99px;overflow:hidden;background:#eef5f2;gap:2px}
+.calStatsStackedSeg.public{background:#147b73}
+.calStatsStackedSeg.internal{background:#475569}
+.calStatsPeakBadge{padding:5px 11px;border-radius:99px;background:#e4f4ee;color:#116f61;font-size:12px}
+.calStatsWeekGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.calStatsWeekCell{border:1px solid #d5e5dd;border-radius:13px;padding:11px 10px;display:flex;flex-direction:column;gap:4px;cursor:pointer;transition:transform .12s,box-shadow .12s;outline:none}
+.calStatsWeekCell:hover,.calStatsWeekCell:focus{transform:translateY(-2px);box-shadow:0 8px 18px #144d401c}
+.calStatsWeekCell.peak{border-color:#0e5d56;box-shadow:0 0 0 1px #0e5d56}
+.calStatsWeekTop{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.calStatsWeekShort{font-size:12px;font-weight:800}
+.calStatsWeekPeakTag{font-size:9.5px;font-weight:900;text-transform:uppercase;padding:2px 6px;border-radius:99px;background:#ffffff;color:#0e5d56}
+.calStatsWeekCount{font-size:22px;font-weight:800;line-height:1.15}
+.calStatsWeekPct{font-size:11px;opacity:.9}
+.calStatsWeekMiniTrack{height:5px;border-radius:99px;background:rgba(255,255,255,.35);overflow:hidden;margin-top:2px}
+.calStatsWeekMiniFill{height:100%;border-radius:99px;background:currentColor;opacity:.75}
+.calStatsWeekAnc{font-size:10.5px;opacity:.88}
+.calStatsTableWrap{overflow-x:auto;border:1px solid #e1ece6;border-radius:12px}
+.calStatsTable{width:100%;border-collapse:collapse;font-size:13px}
+.calStatsTable th{background:#f3f8f5;color:#1b3b31;text-align:left;padding:10px 12px;border-bottom:1px solid #dce8e2;white-space:nowrap}
+.calStatsTable th.num,.calStatsTable td.num{text-align:right}
+.calStatsSortBtn{border:0;background:transparent;font:inherit;font-weight:800;color:inherit;cursor:pointer;padding:0}
+.calStatsTable td{padding:9px 12px;border-bottom:1px solid #eef4f1;color:#223e35}
+.calStatsTable tbody tr:hover{background:#f7fbf9}
+.calStatsTable tfoot td{background:#eff6ff;color:#1e3a8a;border-top:2px solid #cbd5e1;border-bottom:none}
+.calStatsTableLabel{display:flex;align-items:center;gap:8px}
+.calStatsPctCell{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px}
+.calStatsMiniBar{width:60px;height:7px;border-radius:99px;background:#e6f0ec;overflow:hidden}
+.calStatsMiniBar div{height:100%;background:#147b73;border-radius:99px}
+.calStatsReportGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.calStatsReportCol{display:flex;flex-direction:column;gap:12px}
+.calStatsField{display:flex;flex-direction:column;gap:6px}
+.calStatsField>span{font-size:12px;font-weight:800;color:#284a3f}
+.calStatsField input[type=text]{height:38px;border-radius:10px;border:1px solid #cbe0d6;padding:0 12px;font-size:13px;color:#17352c}
+.calStatsFormatRow{display:flex;flex-wrap:wrap;gap:8px}
+.calStatsFormatOpt{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border-radius:10px;border:1px solid #cbe0d6;background:#f8fbfa;font-size:12.5px;font-weight:700;color:#1e3f35;cursor:pointer}
+.calStatsFormatOpt.active{border-color:#147b73;background:#e7f6f0;color:#0e5d56}
+.calStatsSectionsChecks{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid #e1ece6;border-radius:12px;background:#fafcfb}
+.calStatsReportFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #e6efea}
+.calStatsReportFooter small{font-size:12px;color:#526d63}
+
+@media(max-width:1050px){.calStatsKpiGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.calStatsTwoCols,.calStatsReportGrid{grid-template-columns:1fr}.calStatsWeekGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:720px){.calStatsKpiGrid{grid-template-columns:1fr}.calStatsDonutRow{grid-template-columns:1fr}.calStatsWeekGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-height:700px){
   .rail{padding:6px 8px !important;gap:5px !important}
@@ -722,7 +940,9 @@
   .rail button{min-height:36px !important;padding:3px !important}
   .railLockIcon{display:none}
   .railRoleHeader{display:none}
+  .railActivityIndicator{position:absolute;top:4px;right:4px;margin-left:0;width:11px;height:11px}
+  .railActivitySpinner{width:9px;height:9px}
   .roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
 }
-@media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid,.qrWorkspace{grid-template-columns:1fr}.roleGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
-@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.qrSlidersGrid{grid-template-columns:1fr}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid{grid-template-columns:1fr !important}}
+@media(max-width:1050px){.traspGrid,.diagGrid,.checklistGrid,.qrWorkspace{grid-template-columns:1fr}.roleGrid,.manifToolsGrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
+@media(max-width:720px){.roleWorkspace{padding:16px 12px}.roleLockedBanner{flex-direction:column;padding:20px 18px}.qrSlidersGrid{grid-template-columns:1fr}.homeTopRow{align-items:stretch}.homeSearchCompact{width:100% !important}.roleGrid,.manifToolsGrid{grid-template-columns:1fr !important}}

@@ -4,8 +4,23 @@ import {
   computeUpcomingCalendarAlerts,
   getTodayIso,
 } from "./calendarAlerts";
-import {SavedPathBanner, saveBlobWithFeedback} from "./fileSave";
-import {CalendarDownloadModal} from "./CalendarDownloadModal";
+import {parentDirOf, saveBlobWithFeedback} from "./fileSave";
+import {CalendarInteractiveAlerts} from "./CalendarAlertsPanel";
+import {CalendarExportBanner, type CalendarExportedFile} from "./CalendarExportBanner";
+import {CalendarDownloadModal, type CalendarDownloadCompletePayload} from "./CalendarDownloadModal";
+import {CalendarCustomFilterModal} from "./CalendarCustomFilterModal";
+import {
+  describeCustomFilterDateRange,
+  loadCustomQuickFilters,
+  MAX_CUSTOM_QUICK_FILTERS,
+  matchesCustomQuickFilter,
+  resolveCustomFilterDateRange,
+  sanitizeCustomFilterFilenameSlug,
+  saveCustomQuickFilters,
+  summarizeCustomFilterCriteria,
+  type CalendarCustomQuickFilter,
+  type CalendarCustomQuickFilterDraft,
+} from "./calendarCustomFilters";
 import {OperatorProfileModal} from "./OperatorProfileModal";
 import type {
   CalendarCategory,
@@ -341,6 +356,18 @@ const LIST_EXPORT_FORMATS: Array<{value: ListExportFormat; label: string}> = [
   {value: "csv", label: "CSV (.csv)"},
 ];
 
+const DIRECT_EXPORT_BUTTONS: Array<{value: ListExportFormat; label: string}> = [
+  {value: "pdf", label: "PDF"},
+  {value: "docx", label: "DOCX"},
+  {value: "xlsx", label: "Excel (.xlsx)"},
+  {value: "xml", label: "XML"},
+  {value: "csv", label: "CSV"},
+  {value: "json", label: "JSON"},
+  {value: "ics", label: "ICS"},
+  {value: "ical", label: "iCal"},
+  {value: "vcs", label: "vCal"},
+];
+
 function SpaceCombobox({
   spaces,
   value,
@@ -672,22 +699,63 @@ export function CalendarTool({
   onBack,
   backLabel = "← Home",
   isBeta: _isBeta = false,
+  isActive = true,
   operatorProfile = null,
   onOperatorProfileSaved,
+  onStateChange,
+  onBusyChange,
+  focusEventRequest = null,
 }: {
   onBack: () => void;
   backLabel?: string;
   isBeta?: boolean;
+  isActive?: boolean;
   operatorProfile?: OperatorProfile | null;
   onOperatorProfileSaved?: (profile: OperatorProfile) => void;
+  onStateChange?: (state: CalendarStateResponse) => void;
+  onBusyChange?: (busy: boolean, label: string) => void;
+  focusEventRequest?: {eventId: string; seq: number} | null;
 }) {
   const now = React.useMemo(() => new Date(), []);
   const [calState, setCalState] = React.useState<CalendarStateResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [notice, setNotice] = React.useState("");
-  const [savedPath, setSavedPath] = React.useState("");
+  const [notice, setNoticeRaw] = React.useState("");
+  const [showExportsInBanner, setShowExportsInBanner] = React.useState(false);
+  const [exportedFiles, setExportedFiles] = React.useState<CalendarExportedFile[]>([]);
+
+  const setNotice = React.useCallback((msg: string) => {
+    setNoticeRaw(msg);
+    setShowExportsInBanner(false);
+  }, []);
+
+  const recordExportedFiles = React.useCallback(
+    (summary: string, items: Array<{filename: string; path: string; folderPath?: string}>) => {
+      const nowTs = Date.now();
+      const incoming: CalendarExportedFile[] = items
+        .filter(it => Boolean(it.filename || it.path))
+        .map((it, idx) => ({
+          id: `${nowTs}-${idx}-${it.path || it.filename}`,
+          filename: it.filename || (it.path ? it.path.split(/[\\/]/).pop() || it.path : "file"),
+          path: it.path || "",
+          folderPath: it.folderPath || (it.path ? parentDirOf(it.path) : ""),
+          savedAt: nowTs + idx,
+        }))
+        .reverse();
+      if (incoming.length > 0) {
+        setExportedFiles(prev => {
+          const normKey = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+          const incomingKeys = new Set(incoming.map(f => (f.path ? normKey(f.path) : "")).filter(Boolean));
+          const kept = prev.filter(f => !f.path || !incomingKeys.has(normKey(f.path)));
+          return [...incoming, ...kept].slice(0, 50);
+        });
+      }
+      setNoticeRaw(summary);
+      setShowExportsInBanner(incoming.length > 0);
+    },
+    []
+  );
   const [syncWarning, setSyncWarning] = React.useState("");
 
   // Navigazione mese & vista
@@ -710,8 +778,17 @@ export function CalendarTool({
   const [listDateTo, setListDateTo] = React.useState("");
   const [onlyAnc, setOnlyAnc] = React.useState(false);
   const [onlyIncomplete, setOnlyIncomplete] = React.useState(false);
-  const [conflictsOpen, setConflictsOpen] = React.useState(false);
-  const [alertPanel, setAlertPanel] = React.useState<"" | "drafts" | "anc" | "incomplete">("");
+  const [customFilters, setCustomFilters] = React.useState<CalendarCustomQuickFilter[]>(() =>
+    loadCustomQuickFilters()
+  );
+  const [activeCustomFilterId, setActiveCustomFilterId] = React.useState<string | null>(null);
+  const [customFilterModalOpen, setCustomFilterModalOpen] = React.useState(false);
+  const [editingCustomFilter, setEditingCustomFilter] =
+    React.useState<CalendarCustomQuickFilter | null>(null);
+  const [confirmDeleteCustomFilterId, setConfirmDeleteCustomFilterId] = React.useState<string | null>(
+    null
+  );
+  const prevListDateRangeRef = React.useRef<{from: string; to: string} | null>(null);
   const [tagInput, setTagInput] = React.useState("");
 
   // Setup / Impostazioni
@@ -830,7 +907,7 @@ export function CalendarTool({
 
   const isCalReady = Boolean(calState?.configured && calState?.exists);
   React.useEffect(() => {
-    if (!isCalReady) return;
+    if (!isCalReady || !isActive) return;
     const canAutoRefresh = () => !busy && !operatorBlocked && !settingsOpen && !eventModalOpen && !importModalOpen && !backupModalOpen && !downloadModalOpen;
     const onFocusOrVisible = () => {
       if (document.visibilityState === "hidden") return;
@@ -851,7 +928,21 @@ export function CalendarTool({
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.clearInterval(timer);
     };
-  }, [backupModalOpen, busy, downloadModalOpen, eventModalOpen, importModalOpen, isCalReady, loadState, operatorBlocked, settingsOpen]);
+  }, [backupModalOpen, busy, downloadModalOpen, eventModalOpen, importModalOpen, isActive, isCalReady, loadState, operatorBlocked, settingsOpen]);
+
+  React.useEffect(() => {
+    if (calState) onStateChange?.(calState);
+  }, [calState, onStateChange]);
+
+  React.useEffect(() => {
+    onBusyChange?.(busy, busy ? "Elaborazione Calendario in corso…" : "");
+  }, [busy, onBusyChange]);
+
+  React.useEffect(() => {
+    return () => {
+      onBusyChange?.(false, "");
+    };
+  }, [onBusyChange]);
 
   React.useEffect(() => {
     const valid = new Set((calState?.events || []).map(e => e.id));
@@ -1137,6 +1228,17 @@ export function CalendarTool({
     setFormValidationError("");
     setEventModalOpen(true);
   };
+
+  const openEditEventRef = React.useRef(openEditEvent);
+  openEditEventRef.current = openEditEvent;
+  const lastHandledFocusSeqRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!focusEventRequest || focusEventRequest.seq <= lastHandledFocusSeqRef.current) return;
+    const target = (calState?.events || []).find(ev => ev.id === focusEventRequest.eventId);
+    if (!target) return;
+    lastHandledFocusSeqRef.current = focusEventRequest.seq;
+    openEditEventRef.current(target);
+  }, [calState?.events, focusEventRequest]);
 
   const handleSpaceSelectInForm = (spaceName: string) => {
     const match = (calState?.spaces || []).find(s => s.name === spaceName);
@@ -1467,16 +1569,129 @@ export function CalendarTool({
     }
   };
 
-  const handleExportSelected = async (ids: string[]) => {
+  const activeCustomFilter = React.useMemo(
+    () => customFilters.find(f => f.id === activeCustomFilterId) || null,
+    [customFilters, activeCustomFilterId]
+  );
+
+  const deactivateCustomFilter = React.useCallback(() => {
+    setActiveCustomFilterId(null);
+    if (prevListDateRangeRef.current) {
+      setListDateFrom(prevListDateRangeRef.current.from);
+      setListDateTo(prevListDateRangeRef.current.to);
+      prevListDateRangeRef.current = null;
+    }
+  }, []);
+
+  const activateCustomFilter = React.useCallback(
+    (filter: CalendarCustomQuickFilter) => {
+      if (activeCustomFilterId === filter.id) {
+        deactivateCustomFilter();
+        return;
+      }
+      if (!activeCustomFilterId) {
+        prevListDateRangeRef.current = {from: listDateFrom, to: listDateTo};
+      }
+      setFilterSpace("");
+      setFilterSpaceGroup("");
+      setFilterCategory("");
+      setFilterNature("");
+      setFilterVisibility("");
+      setFilterStatus("");
+      setFilterAuthor("");
+      setOnlyAnc(false);
+      setOnlyIncomplete(false);
+      const range = resolveCustomFilterDateRange(filter, todayIso());
+      setListDateFrom(range.from);
+      setListDateTo(range.to);
+      setActiveCustomFilterId(filter.id);
+      setConfirmDeleteCustomFilterId(null);
+    },
+    [activeCustomFilterId, deactivateCustomFilter, listDateFrom, listDateTo]
+  );
+
+  const handleSaveCustomFilter = React.useCallback(
+    (draft: CalendarCustomQuickFilterDraft) => {
+      const nowIso = new Date().toISOString();
+      const targetId = draft.id || `cf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const isEditing = Boolean(draft.id && customFilters.some(f => f.id === draft.id));
+      if (!isEditing && customFilters.length >= MAX_CUSTOM_QUICK_FILTERS) {
+        setError(`Limite massimo di ${MAX_CUSTOM_QUICK_FILTERS} filtri personalizzati raggiunto.`);
+        setCustomFilterModalOpen(false);
+        return;
+      }
+      const nextFilter: CalendarCustomQuickFilter = {
+        id: targetId,
+        name: draft.name.trim(),
+        spaces: [...draft.spaces],
+        categories: [...draft.categories],
+        natures: [...draft.natures],
+        visibilities: [...draft.visibilities],
+        statuses: [...draft.statuses],
+        authors: [...draft.authors],
+        tags: [...draft.tags],
+        onlyAnc: Boolean(draft.onlyAnc),
+        onlyIncomplete: Boolean(draft.onlyIncomplete),
+        datePreset: draft.datePreset,
+        dateFrom: draft.dateFrom || "",
+        dateTo: draft.dateTo || "",
+        createdAt: isEditing
+          ? customFilters.find(f => f.id === targetId)?.createdAt || nowIso
+          : nowIso,
+        updatedAt: nowIso,
+      };
+      const updated = isEditing
+        ? customFilters.map(f => (f.id === targetId ? nextFilter : f))
+        : [...customFilters, nextFilter].slice(0, MAX_CUSTOM_QUICK_FILTERS);
+      setCustomFilters(updated);
+      saveCustomQuickFilters(updated);
+      if (activeCustomFilterId === targetId) {
+        const range = resolveCustomFilterDateRange(nextFilter, todayIso());
+        setListDateFrom(range.from);
+        setListDateTo(range.to);
+      }
+      setCustomFilterModalOpen(false);
+      setEditingCustomFilter(null);
+      setNotice(
+        isEditing
+          ? `Filtro rapido «${nextFilter.name}» aggiornato (solo in locale).`
+          : `Filtro rapido «${nextFilter.name}» salvato (solo in locale).`
+      );
+    },
+    [activeCustomFilterId, customFilters, setNotice]
+  );
+
+  const handleDeleteCustomFilter = React.useCallback(
+    (id: string) => {
+      const target = customFilters.find(f => f.id === id);
+      const next = customFilters.filter(f => f.id !== id);
+      setCustomFilters(next);
+      saveCustomQuickFilters(next);
+      setConfirmDeleteCustomFilterId(null);
+      if (activeCustomFilterId === id) {
+        deactivateCustomFilter();
+      }
+      if (target) {
+        setNotice(`Filtro rapido «${target.name}» eliminato.`);
+      }
+    },
+    [activeCustomFilterId, customFilters, deactivateCustomFilter, setNotice]
+  );
+
+  const handleExportSelected = async (
+    ids: string[],
+    formatOverride?: ListExportFormat,
+    customFilterName?: string
+  ) => {
     if (ids.length === 0) return;
+    const fmt = formatOverride || selectedExportFormat;
     setBusy(true);
     setError("");
-    setSavedPath("");
     try {
       const res = await fetch("/api/calendar/events/export-selected", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ids, format: selectedExportFormat}),
+        body: JSON.stringify({ids, format: fmt, filterName: customFilterName || ""}),
       });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({error: "Esportazione non riuscita"}));
@@ -1484,7 +1699,9 @@ export function CalendarTool({
       }
       const blob = await res.blob();
       const prefix = calState?.config.filePrefix || "Calendario_Eventi";
-      const filename = `${prefix}_selezione.${selectedExportFormat}`;
+      const filename = customFilterName
+        ? `${prefix}_${sanitizeCustomFilterFilenameSlug(customFilterName)}.${fmt}`
+        : `${prefix}_selezione.${fmt}`;
       const saveRes = await saveBlobWithFeedback(blob, filename, {
         title: "Salva esportazione calendario",
       });
@@ -1492,12 +1709,16 @@ export function CalendarTool({
         setNotice(saveRes.notice);
         return;
       }
-      setSavedPath(saveRes.path);
-      setNotice(
-        saveRes.path
-          ? `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} · ${saveRes.notice}`
-          : `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} in ${filename}.`
-      );
+      const summary = customFilterName
+        ? `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"} (${customFilterName} · ${fmt.toUpperCase()})`
+        : `Esportati ${ids.length} ${ids.length === 1 ? "evento" : "eventi"}`;
+      recordExportedFiles(summary, [
+        {
+          filename,
+          path: saveRes.path,
+          folderPath: saveRes.path ? parentDirOf(saveRes.path) : "",
+        },
+      ]);
     } catch (err: any) {
       setError(err?.message || String(err));
     } finally {
@@ -1846,6 +2067,9 @@ export function CalendarTool({
     const all = calState?.events || [];
     const q = search.trim().toLocaleLowerCase("it");
     return all.filter(ev => {
+      if (activeCustomFilter && !matchesCustomQuickFilter(ev, activeCustomFilter, currentTodayIso)) {
+        return false;
+      }
       if (filterSpaceGroup && !matchesSpaceGroup(ev, filterSpaceGroup)) return false;
       if (filterSpace && ev.space !== filterSpace && ev.backupSpace !== filterSpace) return false;
       if (filterCategory && ev.category !== filterCategory) return false;
@@ -1870,7 +2094,7 @@ export function CalendarTool({
       }
       return true;
     });
-  }, [calState?.events, filterAuthor, filterCategory, filterNature, filterSpace, filterSpaceGroup, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
+  }, [activeCustomFilter, calState?.events, currentTodayIso, filterAuthor, filterCategory, filterNature, filterSpace, filterSpaceGroup, filterStatus, filterVisibility, onlyAnc, onlyIncomplete, search]);
 
   const conflictEventIds = React.useMemo(() => {
     const s = new Set<string>();
@@ -1919,6 +2143,16 @@ export function CalendarTool({
       return true;
     });
   }, [filteredEvents, listDateFrom, listDateTo]);
+
+  const customFilterExportEvents = React.useMemo(() => {
+    if (!activeCustomFilter) return [];
+    return viewMode === "list" ? listEvents : filteredEvents;
+  }, [activeCustomFilter, filteredEvents, listEvents, viewMode]);
+
+  const customFilterExportIds = React.useMemo(
+    () => customFilterExportEvents.map(ev => ev.id),
+    [customFilterExportEvents]
+  );
 
   const todayStr = todayIso();
 
@@ -2312,13 +2546,14 @@ export function CalendarTool({
           <button type="button" className="btn plain small" onClick={() => setError("")}>Chiudi</button>
         </div>
       )}
-      {notice && (
-        <div className="calBanner ok" role="status">
-          <span>{notice}</span>
-          <button type="button" className="btn plain small" onClick={() => {setNotice(""); setSavedPath("");}}>Chiudi</button>
-        </div>
-      )}
-      <SavedPathBanner savedPath={savedPath} />
+      <CalendarExportBanner
+        summary={notice}
+        files={showExportsInBanner ? exportedFiles : []}
+        onClose={() => {
+          setNoticeRaw("");
+          setShowExportsInBanner(false);
+        }}
+      />
       {syncWarning && (
         <div className="calBanner warn" role="status">
           <span>⚠ {syncWarning}</span>
@@ -2380,187 +2615,16 @@ export function CalendarTool({
       ) : (
         <>
 
-          {(draftEvents.length > 0 || pendingAncEvents.length > 0 || incompleteEvents.length > 0) && (
-            <section className="calAlertsWrap" aria-label="Avvertimenti e promemoria calendario">
-              <div className="calAlertsRow">
-                {draftEvents.length > 0 && (
-                  <button
-                    type="button"
-                    className={`calAlertPill draft ${alertPanel === "drafts" ? "open" : ""}`}
-                    onClick={() => setAlertPanel(p => p === "drafts" ? "" : "drafts")}
-                  >
-                    <span>⏳ <strong>{draftEvents.length}</strong> {draftEvents.length === 1 ? "evento da confermare" : "eventi da confermare"}</span>
-                    <small>{alertPanel === "drafts" ? "▲" : "▼"}</small>
-                  </button>
-                )}
-                {pendingAncEvents.length > 0 && (
-                  <button
-                    type="button"
-                    className={`calAlertPill anc ${alertPanel === "anc" ? "open" : ""}`}
-                    onClick={() => setAlertPanel(p => p === "anc" ? "" : "anc")}
-                  >
-                    <span>📣 <strong>{pendingAncEvents.length}</strong> {pendingAncEvents.length === 1 ? "evento ANC da notificare" : "eventi ANC da notificare"}</span>
-                    <small>{alertPanel === "anc" ? "▲" : "▼"}</small>
-                  </button>
-                )}
-                {incompleteEvents.length > 0 && (
-                  <button
-                    type="button"
-                    className={`calAlertPill incomplete ${alertPanel === "incomplete" ? "open" : ""}`}
-                    onClick={() => setAlertPanel(p => p === "incomplete" ? "" : "incomplete")}
-                  >
-                    <span>⚠ <strong>{incompleteEvents.length}</strong> {incompleteEvents.length === 1 ? "evento con dati mancanti" : "eventi con dati mancanti"}</span>
-                    <small>{alertPanel === "incomplete" ? "▲" : "▼"}</small>
-                  </button>
-                )}
-              </div>
-
-              {alertPanel === "drafts" && draftEvents.length > 0 && (
-                <div className="calAlertDrawer">
-                  <div className="calAlertDrawerTitle">Eventi ancora da confermare ({draftEvents.length})</div>
-                  <ul className="calAlertList">
-                    {draftEvents.map(ev => (
-                      <li key={ev.id}>
-                        <div className="calAlertItemMain">
-                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
-                          <strong>{ev.title}</strong>
-                          {ev.space && <span className="calAlertSub">· {ev.space}</span>}
-                          {ev.internalNotes && <span className="calAlertNote">({ev.internalNotes})</span>}
-                        </div>
-                        <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
-                          Apri / Conferma
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {alertPanel === "anc" && pendingAncEvents.length > 0 && (
-                <div className="calAlertDrawer">
-                  <div className="calAlertDrawerTitle">Richieste ANC ancora da notificare ({pendingAncEvents.length})</div>
-                  <ul className="calAlertList">
-                    {pendingAncEvents.map(ev => (
-                      <li key={ev.id}>
-                        <div className="calAlertItemMain">
-                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
-                          <strong>{ev.title}</strong>
-                          {ev.space && <span className="calAlertSub">· {ev.space}</span>}
-                          {ev.ancNotes && <span className="calAlertAncNote">ANC: {ev.ancNotes}</span>}
-                        </div>
-                        <div className="calConflictRowBtns">
-                          {writable && (
-                            <button
-                              type="button"
-                              className="btn primary small"
-                              disabled={busy}
-                              onClick={() => handleMarkAncNotified(ev.id, ev.title, true)}
-                            >
-                              ✓ Notificato ad ANC
-                            </button>
-                          )}
-                          <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
-                            Apri
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {alertPanel === "incomplete" && incompleteEvents.length > 0 && (
-                <div className="calAlertDrawer">
-                  <div className="calAlertDrawerTitle">Eventi con campi obbligatori mancanti ({incompleteEvents.length})</div>
-                  <ul className="calAlertList">
-                    {incompleteEvents.map(({event: ev, missing}) => (
-                      <li key={ev.id}>
-                        <div className="calAlertItemMain">
-                          <span className="calAlertDate">{formatDateIt(ev.startDate)}</span>
-                          <strong>{ev.title}</strong>
-                          <span className="calAlertMissing">Manca: {missing.join(", ")}</span>
-                        </div>
-                        <button type="button" className="btn light small" onClick={() => openEditEvent(ev)}>
-                          Completa
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-
-          {(upcomingConflicts.length > 0 || upcomingDuplicateCount > 0) && (
-            <section className="calConflictBar" role="status">
-              <div className="calConflictHead">
-                <strong>
-                  ⚠ {upcomingConflicts.length} {upcomingConflicts.length === 1 ? "sovrapposizione sala rilevata" : "sovrapposizioni sale rilevate"}
-                  {upcomingDuplicateCount > 0 ? ` · ${upcomingDuplicateCount} ${upcomingDuplicateCount === 1 ? "doppione" : "doppioni"}` : ""}
-                </strong>
-                <div className="calConflictHeadActions">
-                  {writable && upcomingDuplicateCount > 0 && (
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      disabled={busy}
-                      onClick={handleCleanupDuplicates}
-                    >
-                      ✨ Pulisci doppioni ({upcomingDuplicateCount})
-                    </button>
-                  )}
-                  {upcomingConflicts.length > 0 && (
-                    <button type="button" className="btn plain small" onClick={() => setConflictsOpen(v => !v)}>
-                      {conflictsOpen ? "Nascondi dettagli" : "Mostra dettagli"}
-                    </button>
-                  )}
-                </div>
-              </div>
-              {conflictsOpen && upcomingConflicts.length > 0 && (
-                <ul className="calConflictList">
-                  {upcomingConflicts.map((c, idx) => (
-                    <li key={`${c.date}-${idx}`} className={c.severity}>
-                      <span>{c.message}</span>
-                      <div className="calConflictRowBtns">
-                        <button
-                          type="button"
-                          className="btn plain small"
-                          onClick={() => {
-                            const target = calState.events.find(e => e.id === c.eventIds[0]);
-                            if (target) openEditEvent(target);
-                          }}
-                        >
-                          Apri 1°
-                        </button>
-                        {c.eventIds[1] && (
-                          <button
-                            type="button"
-                            className="btn plain small"
-                            onClick={() => {
-                              const target = calState.events.find(e => e.id === c.eventIds[1]);
-                              if (target) openEditEvent(target);
-                            }}
-                          >
-                            Apri 2°
-                          </button>
-                        )}
-                        {writable && c.isDuplicate && c.eventIds[1] && (
-                          <button
-                            type="button"
-                            className="btn danger small"
-                            disabled={busy}
-                            onClick={() => handleDeleteEventById(c.eventIds[1], c.titles[1] || c.titles[0])}
-                          >
-                            Elimina doppione
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
+          <CalendarInteractiveAlerts
+            alerts={upcomingAlerts}
+            events={calState.events}
+            writable={writable}
+            busy={busy}
+            onOpenEvent={openEditEvent}
+            onMarkAncNotified={handleMarkAncNotified}
+            onCleanupDuplicates={handleCleanupDuplicates}
+            onDeleteEventById={handleDeleteEventById}
+          />
 
           <section className="calToolbar">
             <div className="calViewTabs" role="tablist" aria-label="Modalità di visualizzazione calendario">
@@ -2657,8 +2721,8 @@ export function CalendarTool({
               <span className="calQuickSpaceLabel">Filtri rapidi:</span>
               {QUICK_SPACE_FILTERS.map(preset => {
                 const isActive = preset.id === ""
-                  ? !filterSpaceGroup && !filterSpace
-                  : filterSpaceGroup === preset.id;
+                  ? !activeCustomFilter && !filterSpaceGroup && !filterSpace
+                  : !activeCustomFilter && filterSpaceGroup === preset.id;
                 return (
                   <button
                     key={preset.id || "all"}
@@ -2667,6 +2731,7 @@ export function CalendarTool({
                     className={`calQuickSpaceBtn ${isActive ? "active" : ""}`}
                     title={preset.title}
                     onClick={() => {
+                      deactivateCustomFilter();
                       setFilterSpace("");
                       setFilterSpaceGroup(prev => (preset.id === "" ? "" : prev === preset.id ? "" : preset.id));
                     }}
@@ -2677,6 +2742,147 @@ export function CalendarTool({
                 );
               })}
             </div>
+
+            <div className="calCustomQuickBar" role="group" aria-label="Filtri rapidi personalizzati">
+              <span className="calQuickSpaceLabel">
+                Filtri personalizzati ({customFilters.length}/{MAX_CUSTOM_QUICK_FILTERS}):
+              </span>
+              {customFilters.map(cf => {
+                const isActive = activeCustomFilter?.id === cf.id;
+                const isConfirmingDelete = confirmDeleteCustomFilterId === cf.id;
+                return (
+                  <div key={cf.id} className={`calCustomFilterChip ${isActive ? "active" : ""}`}>
+                    <button
+                      type="button"
+                      aria-pressed={isActive}
+                      className={`calCustomFilterMainBtn ${isActive ? "active" : ""}`}
+                      title={summarizeCustomFilterCriteria(cf)}
+                      onClick={() => activateCustomFilter(cf)}
+                    >
+                      <span>{cf.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="calCustomFilterIconBtn"
+                      aria-label={`Modifica filtro ${cf.name}`}
+                      title={`Modifica filtro ${cf.name}`}
+                      onClick={() => {
+                        setEditingCustomFilter(cf);
+                        setCustomFilterModalOpen(true);
+                      }}
+                    >
+                      ✎
+                    </button>
+                    {isConfirmingDelete ? (
+                      <span className="calCustomFilterConfirm" role="group" aria-label={`Conferma eliminazione ${cf.name}`}>
+                        <span>Eliminare?</span>
+                        <button
+                          type="button"
+                          className="calCustomFilterConfirmBtn danger"
+                          onClick={() => handleDeleteCustomFilter(cf.id)}
+                        >
+                          Conferma
+                        </button>
+                        <button
+                          type="button"
+                          className="calCustomFilterConfirmBtn"
+                          onClick={() => setConfirmDeleteCustomFilterId(null)}
+                        >
+                          Annulla
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="calCustomFilterIconBtn danger"
+                        aria-label={`Elimina filtro ${cf.name}`}
+                        title={`Elimina filtro ${cf.name}`}
+                        onClick={() => setConfirmDeleteCustomFilterId(cf.id)}
+                      >
+                        🗑
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                className="calQuickSpaceBtn calCustomAddBtn"
+                disabled={customFilters.length >= MAX_CUSTOM_QUICK_FILTERS}
+                title={
+                  customFilters.length >= MAX_CUSTOM_QUICK_FILTERS
+                    ? `Limite massimo di ${MAX_CUSTOM_QUICK_FILTERS} filtri personalizzati raggiunto`
+                    : "Crea un nuovo filtro rapido personalizzato (salvato solo in locale)"
+                }
+                onClick={() => {
+                  setEditingCustomFilter(null);
+                  setCustomFilterModalOpen(true);
+                }}
+              >
+                + Nuovo filtro rapido
+              </button>
+              {customFilters.length >= MAX_CUSTOM_QUICK_FILTERS && (
+                <span className="calCustomFilterLimitMsg" role="status">
+                  Limite massimo di {MAX_CUSTOM_QUICK_FILTERS} filtri personalizzati raggiunto
+                </span>
+              )}
+            </div>
+
+            {activeCustomFilter && (
+              <div
+                className="calCustomExportBar"
+                role="region"
+                aria-label={`Esportazione diretta filtro ${activeCustomFilter.name}`}
+              >
+                <div className="calCustomExportMeta">
+                  <strong>{activeCustomFilter.name}</strong>
+                  <span className="calCustomExportRange">
+                    {describeCustomFilterDateRange(activeCustomFilter)}
+                  </span>
+                  <span className="calCustomExportCount">
+                    {customFilterExportIds.length}{" "}
+                    {customFilterExportIds.length === 1 ? "evento" : "eventi"}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn plain small"
+                    onClick={deactivateCustomFilter}
+                  >
+                    Disattiva filtro
+                  </button>
+                </div>
+                <div className="calCustomExportButtons">
+                  <span className="calQuickSpaceLabel">Scarica direttamente:</span>
+                  {DIRECT_EXPORT_BUTTONS.map(fmt => (
+                    <button
+                      key={fmt.value}
+                      type="button"
+                      className="btn light small calCustomExportBtn"
+                      disabled={busy || customFilterExportIds.length === 0}
+                      title={
+                        customFilterExportIds.length === 0
+                          ? "Nessun evento corrisponde al filtro attivo"
+                          : `Scarica in formato ${fmt.label} tutti gli eventi filtrati`
+                      }
+                      onClick={() =>
+                        void handleExportSelected(
+                          customFilterExportIds,
+                          fmt.value,
+                          activeCustomFilter.name
+                        )
+                      }
+                    >
+                      ↓ {fmt.label}
+                    </button>
+                  ))}
+                </div>
+                {customFilterExportIds.length === 0 && (
+                  <div className="calCustomExportEmptyHint">
+                    Nessun evento corrisponde al filtro attivo: download disabilitato.
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           {activeExtendedEvents.length > 0 && (
@@ -4381,7 +4587,28 @@ export function CalendarTool({
       <CalendarDownloadModal
         open={downloadModalOpen}
         onClose={() => setDownloadModalOpen(false)}
-        onDownloadComplete={summary => setNotice(summary)}
+        onDownloadComplete={(payload: CalendarDownloadCompletePayload) => {
+          recordExportedFiles(payload.summary, payload.files);
+        }}
+      />
+
+      <CalendarCustomFilterModal
+        open={customFilterModalOpen}
+        editingFilter={editingCustomFilter}
+        spaces={calState.spaces}
+        events={calState.events}
+        categoryLabels={CATEGORY_LABELS}
+        natureLabels={NATURE_LABELS}
+        visibilityLabels={VISIBILITY_LABELS}
+        statusLabels={STATUS_LABELS}
+        presetTags={PRESET_TAGS}
+        authorOptions={authorOptions}
+        unknownAuthorLabel={UNKNOWN_AUTHOR_LABEL}
+        onSave={handleSaveCustomFilter}
+        onClose={() => {
+          setCustomFilterModalOpen(false);
+          setEditingCustomFilter(null);
+        }}
       />
 
       {operatorBlocked && (

@@ -137,7 +137,7 @@ def build_ics(events: list[dict[str, Any]], *, vcs: bool = False) -> bytes:
     return ("\r\n".join(_fold(l) for l in lines) + "\r\n").encode("utf-8")
 
 
-def export_events(root, ids: list[str], fmt: str) -> tuple[bytes, str, str]:
+def export_events(root, ids: list[str], fmt: str, *, filter_name: str = "") -> tuple[bytes, str, str]:
     """Restituisce (contenuto, nome file, mime) per gli eventi con gli id indicati."""
     fmt = str(fmt or "").strip().lower().lstrip(".")
     if fmt not in ALL_FORMATS:
@@ -154,7 +154,12 @@ def export_events(root, ids: list[str], fmt: str) -> tuple[bytes, str, str]:
     events.sort(key=lambda e: (e["startDate"], e.get("startTime") or ""))
     cfg = calendar_tools.get_calendar_config()
     meta = dict(calendar_tools.load_meta(root, cfg))
-    meta["subtitle"] = f"Eventi selezionati ({len(events)})"
+    clean_filter = str(filter_name or "").strip()
+    if clean_filter:
+        count_lbl = "evento" if len(events) == 1 else "eventi"
+        meta["subtitle"] = f"{clean_filter} ({len(events)} {count_lbl})"
+    else:
+        meta["subtitle"] = f"Eventi selezionati ({len(events)})"
     if fmt == "docx":
         data = calendar_tools.build_docx_bytes(events, spaces, meta, public_mode=False)
     elif fmt == "pdf":

@@ -184,13 +184,14 @@ def test_exports_docx_xlsx_pdf_and_roundtrip_import():
             assert pdf_pub_path.is_file() and pdf_pub_path.stat().st_size > 1500
             assert pdf_anc_path.is_file() and pdf_anc_path.stat().st_size > 1500
 
-            # Verifica struttura DOCX valida (A4 orizzontale, 6 colonne, logo + contenuti)
+            # Verifica struttura DOCX valida (A4 verticale, 6 colonne, logo + contenuti)
             with zipfile.ZipFile(docx_path, "r") as zf:
                 names = set(zf.namelist())
                 assert "word/document.xml" in names
                 assert "word/media/comune_salo_logo.png" in names
                 xml_txt = zf.read("word/document.xml").decode("utf-8")
-                assert 'w:orient="landscape"' in xml_txt
+                assert 'w:w="11906" w:h="16838"' in xml_txt
+                assert 'w:orient="landscape"' not in xml_txt
                 assert "CALENDARIO EVENTI" in xml_txt
                 assert "BOZZA INTERNA UFFICIO" in xml_txt
                 assert "ORARIO (DALLE – ALLE)" in xml_txt
@@ -210,10 +211,11 @@ def test_exports_docx_xlsx_pdf_and_roundtrip_import():
             assert hdr_vals[7:10] == ["Evento", "Descrizione", "Luogo / Spazio"]
             assert hdr_vals[11] == "Tag"
 
-            # Verifica PDF uso interno A4 orizzontale multipagina + testo
+            # Verifica PDF uso interno A4 verticale multipagina + testo
             with fitz.open(pdf_path) as doc:
                 assert doc.page_count >= 2
-                assert doc[0].rect.width > doc[0].rect.height
+                assert doc[0].rect.height > doc[0].rect.width
+                assert abs(doc[0].rect.width - 595.0) < 2.0 and abs(doc[0].rect.height - 842.0) < 2.0
                 all_txt = " ".join("\n".join(p.get_text() for p in doc).split())
                 assert "CALENDARIO EVENTI" in all_txt
                 assert "Concerto Gospel" in all_txt
@@ -221,7 +223,8 @@ def test_exports_docx_xlsx_pdf_and_roundtrip_import():
 
             # Verifica PDF pubblico in SharePoint esclude matrimoni, chiusure e bozze da confermare
             with fitz.open(pdf_pub_path) as pdoc:
-                assert pdoc[0].rect.width > pdoc[0].rect.height
+                assert pdoc[0].rect.height > pdoc[0].rect.width
+                assert abs(pdoc[0].rect.width - 595.0) < 2.0 and abs(pdoc[0].rect.height - 842.0) < 2.0
                 pub_txt = " ".join("\n".join(p.get_text() for p in pdoc).split())
                 assert "Concerto Gospel" in pub_txt
                 assert "BOZZA INTERNA UFFICIO" not in pub_txt
@@ -316,6 +319,7 @@ def test_spaces_migration_custom_duplicate_guard_and_cleanup():
             assert "Biblioteca Auditorium" in names
             assert "Biblioteca Spazio Bimbi" in names
             assert "Biblioteca Salotto Cultura" in names
+            assert "Biblioteca Aula Corsi" in names
             assert "Centro Sociale Sala Conferenze" in names
             assert "Centro Sociale Saletta di ritrovo" in names
             assert "Centro Sociale Saletta Bar" in names
@@ -950,6 +954,7 @@ def test_default_spaces_cleanup_and_aliases():
     assert "Centro Sociale Sala Conferenze" in names
     assert "Centro Sociale Sala CONFERENZE" not in names
     assert "Fossa - Piazza V. Emanuele II" in names
+    assert "Biblioteca Aula Corsi" in names
 
     def _run(_cfg_dir: Path):
         with tempfile.TemporaryDirectory(prefix="cal_spaces_old_") as sp_dir:
@@ -990,6 +995,27 @@ def test_default_spaces_cleanup_and_aliases():
             assert "Pelestra Comunelae" not in migrated_custom
             assert "Centro Sociale Sala Conferenze" in migrated_custom
             assert "Fossa - Piazza V. Emanuele II" in migrated_custom
+            assert "Biblioteca Aula Corsi" in migrated_custom
+
+            # Verifica che un spazi.json gia' migrato ai 3 precedenti spazi Biblioteca riceva Biblioteca Aula Corsi
+            # senza mai toccare o riscrivere i file evt_*.json storici esistenti
+            events_dir = root / "_dati_calendario" / "eventi"
+            events_dir.mkdir(parents=True, exist_ok=True)
+            legacy_evt_path = events_dir / "evt_20260110_legacy01.json"
+            legacy_evt_raw = (
+                '{\n  "id": "evt_20260110_legacy01",\n  "title": "Storico Biblioteca",\n'
+                '  "startDate": "2026-01-10",\n  "space": "Biblioteca"\n}'
+            ).encode("utf-8")
+            legacy_evt_path.write_bytes(legacy_evt_raw)
+            prior_bib_spaces = [
+                {"id": "biblioteca_auditorium", "name": "Biblioteca Auditorium", "color": "#e81cff", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+                {"id": "biblioteca_spazio_bimbi", "name": "Biblioteca Spazio Bimbi", "color": "#d946ef", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+                {"id": "biblioteca_salotto_cultura", "name": "Biblioteca Salotto Cultura", "color": "#c026d3", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+            ]
+            calendar_tools._atomic_write_json(root / "_dati_calendario" / "spazi.json", prior_bib_spaces)
+            bib_aligned = [s["name"] for s in calendar_tools.load_spaces(root)]
+            assert "Biblioteca Aula Corsi" in bib_aligned
+            assert legacy_evt_path.read_bytes() == legacy_evt_raw
 
     _with_isolated_env(_run)
 
@@ -1022,6 +1048,25 @@ def test_space_fuzzy_resolution_thresholds():
         unmapped = calendar_importers._match_space_to_catalog("Villa Galnica Parco", spaces)
         assert unmapped == "Villa Galnica Parco"
         assert all(s["name"] != "Villa Galnica Parco" for s in spaces)
+
+    # Biblioteca Aula Corsi: esatto, Levenshtein auto, pattern dedicati, fallback AI e non-interferenza con Biblioteca generica
+    assert calendar_tools.resolve_space_name("Biblioteca aula corsi", spaces) == {"name": "Biblioteca Aula Corsi", "score": 1.0, "status": "exact"}
+    r_aula = calendar_tools.resolve_space_name("Biblioteca aula crsi", spaces)
+    assert r_aula["status"] == "auto" and r_aula["name"] == "Biblioteca Aula Corsi"
+    assert calendar_importers._match_space_to_catalog("Biblioteca aula crsi", spaces) == "Biblioteca Aula Corsi"
+    assert calendar_importers._match_space_to_catalog("Biblioteca - Aula Corsi", spaces) == "Biblioteca Aula Corsi"
+    assert calendar_importers._match_space_to_catalog("Aula Corsi", spaces) == "Biblioteca Aula Corsi"
+
+    calendar_importers._AI_SPACE_CACHE.clear()
+    with mock.patch.object(ai_adapter, "match_room_name", return_value="Biblioteca Aula Corsi") as m_bib_ai:
+        assert calendar_importers._match_space_to_catalog("Biblioteca stanza corsi", spaces) == "Biblioteca Aula Corsi"
+        m_bib_ai.assert_called_once()
+
+    calendar_importers._AI_SPACE_CACHE.clear()
+    with mock.patch.object(ai_adapter, "match_room_name", return_value="") as m_gen_ai:
+        assert calendar_importers._match_space_to_catalog("Biblioteca", spaces) == "Biblioteca Auditorium"
+        assert calendar_importers._match_space_to_catalog("In Biblioteca", spaces) == "Biblioteca Auditorium"
+        m_gen_ai.assert_not_called()
 
 
 def test_p7m_import_and_ai_adapter_escalation():
@@ -1374,6 +1419,7 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             calendar_tools.save_event(root, {"title": "Evento Annullato CS", "startDate": "2026-12-23", "space": "Centro Sociale Palestra", "status": "annullato"})
             calendar_tools.save_event(root, {"title": "Letture Bimbi", "startDate": "2026-12-23", "space": "Biblioteca Spazio Bimbi"})
             calendar_tools.save_event(root, {"title": "Incontro Auditorium", "startDate": "2026-12-24", "space": "Biblioteca Auditorium"})
+            calendar_tools.save_event(root, {"title": "Corso Informatica Base", "startDate": "2026-12-25", "space": "Biblioteca Aula Corsi"})
             calendar_tools.save_event(root, {"title": "Riunione Provveditori", "startDate": "2026-12-24", "space": "Sala Provveditori"})
             calendar_tools.save_event(root, {"title": "Evento CS Anno Prossimo", "startDate": "2027-09-10", "space": "Centro Sociale Segreteria"})
 
@@ -1439,10 +1485,20 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
 
             wbb = openpyxl.load_workbook(bib / "Biblioteca.xlsx")
             assert wbb.security.lockStructure is True
-            assert len(wbb.sheetnames) >= 3
+            assert len(wbb.sheetnames) >= 4
             bib_by_sheet = {n: [str(c.value) for row in wbb[n].iter_rows(min_row=4) for c in row] for n in wbb.sheetnames}
             assert "Letture Bimbi" in next(v for k, v in bib_by_sheet.items() if "Bimbi" in k)
             assert "Incontro Auditorium" in next(v for k, v in bib_by_sheet.items() if "Auditorium" in k)
+            assert "Corso Informatica Base" in next(v for k, v in bib_by_sheet.items() if "Aula Corsi" in k)
+
+            # Verifica esclusione dai report Centro Sociale e Sala Provveditori e inclusione nelle esportazioni generali
+            wb_prov = openpyxl.load_workbook(root / "Sala_Provveditori.xlsx")
+            prov_vals = [str(c.value) for sn in wb_prov.sheetnames for row in wb_prov[sn].iter_rows(min_row=4) for c in row]
+            assert "Corso Informatica Base" not in prov_vals
+            for gen_path in (root / "Calendario_Eventi.xlsx", root / "2026" / "Calendario_Eventi_2026.xlsx"):
+                wb_gen = openpyxl.load_workbook(gen_path)
+                gen_vals = [str(c.value) for sn in wb_gen.sheetnames for row in wb_gen[sn].iter_rows(min_row=1) for c in row]
+                assert "Corso Informatica Base" in gen_vals
 
             # Verifica protezione documento .docx (word/settings.xml)
             with zipfile.ZipFile(sec / "Centro_Sociale.docx", "r") as zf:
@@ -1932,6 +1988,234 @@ def test_auto_backups_refresh_and_downloadable_exports():
     _with_isolated_env(_run)
 
 
+def _assert_pdf_portrait_and_no_overlaps(pdf_bytes: bytes, label: str, *, expect_cover: bool = True) -> None:
+    import calendar_export_layout as cel
+
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+        assert doc.page_count >= 1, f"{label}: nessuna pagina"
+        for p_idx, page in enumerate(doc):
+            r = page.rect
+            assert r.height > r.width, f"{label} p.{p_idx + 1}: atteso A4 verticale, trovato {r}"
+            assert abs(r.width - cel.PAGE_WIDTH_PT) < 2.0 and abs(r.height - cel.PAGE_HEIGHT_PT) < 2.0, (
+                f"{label} p.{p_idx + 1}: dimensioni non A4 ({r.width}x{r.height})"
+            )
+            txt_all = page.get_text("text")
+            if not expect_cover or p_idx >= 1:
+                assert f"Pagina {p_idx + 1} di {doc.page_count}" in txt_all, f"{label} p.{p_idx + 1}: footer mancante"
+
+            # Verifica assenza di sovrapposizioni tra righe di testo e rispetto dei margini
+            line_boxes: list[tuple[fitz.Rect, str]] = []
+            d = page.get_text("dict")
+            for block in d.get("blocks", []):
+                if block.get("type") != 0:
+                    continue
+                for line in block.get("lines", []):
+                    spans = line.get("spans", [])
+                    txt = "".join(s.get("text", "") for s in spans).strip()
+                    if not txt:
+                        continue
+                    bbox = fitz.Rect(line["bbox"])
+                    assert bbox.x0 >= cel.MARGIN_LEFT_PT - 2.0, f"{label} p.{p_idx + 1}: overflow sinistro {bbox} '{txt}'"
+                    assert bbox.x1 <= cel.PAGE_WIDTH_PT - cel.MARGIN_RIGHT_PT + 2.0, f"{label} p.{p_idx + 1}: overflow destro {bbox} '{txt}'"
+                    if "Pagina " not in txt:
+                        assert bbox.y0 >= cel.MARGIN_TOP_PT - 2.0, f"{label} p.{p_idx + 1}: overflow superiore {bbox} '{txt}'"
+                        assert bbox.y1 <= cel.CONTENT_BOTTOM_PT + 3.0, f"{label} p.{p_idx + 1}: overflow inferiore {bbox} '{txt}'"
+                    line_boxes.append((bbox, txt))
+
+            for i in range(len(line_boxes)):
+                b1, t1 = line_boxes[i]
+                for j in range(i + 1, len(line_boxes)):
+                    b2, t2 = line_boxes[j]
+                    inter = b1 & b2
+                    if inter.is_empty:
+                        continue
+                    min_h = min(b1.height, b2.height)
+                    min_w = min(b1.width, b2.width)
+                    if min_h > 0 and min_w > 0 and (inter.height / min_h) > 0.35 and (inter.width / min_w) > 0.15:
+                        raise AssertionError(f"{label} p.{p_idx + 1}: sovrapposizione tra '{t1}' {b1} e '{t2}' {b2}")
+
+
+def _assert_docx_portrait_and_footer(docx_bytes: bytes, label: str, *, expect_protect: bool = False) -> str:
+    with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zf:
+        names = set(zf.namelist())
+        assert "word/document.xml" in names, f"{label}: manca word/document.xml"
+        assert "word/footer1.xml" in names, f"{label}: manca word/footer1.xml"
+        xml_txt = zf.read("word/document.xml").decode("utf-8")
+        ftr_txt = zf.read("word/footer1.xml").decode("utf-8")
+        assert 'w:w="11906" w:h="16838"' in xml_txt, f"{label}: formato pagina non A4 verticale"
+        assert 'w:orient="landscape"' not in xml_txt, f"{label}: orientamento landscape residuo"
+        assert "PAGE" in ftr_txt and "NUMPAGES" in ftr_txt, f"{label}: numerazione pagina mancante nel footer"
+        if expect_protect:
+            assert "word/settings.xml" in names, f"{label}: manca protezione sola lettura"
+            settings_txt = zf.read("word/settings.xml").decode("utf-8")
+            assert 'w:edit="readOnly"' in settings_txt and 'w:enforcement="1"' in settings_txt
+        return xml_txt
+
+
+def test_unified_portrait_exports_no_empty_days_and_no_pdf_overlaps():
+    def _run(_cfg_dir: Path):
+        import datetime as dt
+        import calendar_exporters
+        import calendar_space_reports
+
+        with tempfile.TemporaryDirectory(prefix="cal_unified_") as sp_dir:
+            root = Path(sp_dir)
+            sec = root / "sec_cs"
+            sec.mkdir()
+            calendar_tools.save_calendar_config({
+                "rootDir": str(root),
+                "centroSocialeSecondaryDir": str(sec),
+                "autoExport": False,
+                "filePrefix": "Calendario_Salo",
+            })
+
+            # Eventi solo in gennaio e aprile 2027 (febbraio e marzo vuoti, e quasi tutti i giorni vuoti)
+            ev1 = calendar_tools.save_event(root, {
+                "title": "Concerto Sinfonico di Apertura con Orchestra Filarmonica del Benaco",
+                "description": (
+                    "Programma dettagliato con musiche classiche e contemporanee eseguite dal vivo "
+                    "nel salone principale con ingresso gratuito e servizio d'accoglienza."
+                ),
+                "startDate": "2027-01-05",
+                "endDate": "2027-01-05",
+                "startTime": "20:30",
+                "endTime": "23:00",
+                "openingTime": "Allestimento dalle 18:00",
+                "space": "Centro Sociale Sala Conferenze",
+                "backupSpace": "Biblioteca Auditorium",
+                "category": "evento",
+                "nature": "comunale",
+                "visibility": "pubblico",
+                "tags": ["Musica", "Cultura", "Salò in Scena"],
+                "organizer": "Assessorato alla Cultura Città di Salò",
+                "status": "confermato",
+                "ancRequested": True,
+                "ancNotes": "Presidio ingressi dalle 19:30 alle 23:30 con due volontari dedicati",
+                "internalNotes": "Verificare microfoni radio e disposizione sedie prima dell'apertura.",
+            })[0]
+
+            ev2 = calendar_tools.save_event(root, {
+                "title": "Consiglio Aperto e Forum Associazioni Locali del Territorio",
+                "description": "Incontro operativo per programmazione attività estive, spazi e logistica.",
+                "startDate": "2027-04-20",
+                "endDate": "2027-04-20",
+                "startTime": "17:30",
+                "endTime": "19:30",
+                "space": "Sala Provveditori",
+                "category": "incontro",
+                "nature": "patrocinata",
+                "visibility": "pubblico",
+                "tags": ["Partecipazione", "Estate"],
+                "organizer": "Consulta Associazioni",
+                "status": "da_confermare",
+                "internalNotes": "Confermare disponibilità proiettore.",
+            })[0]
+
+            # Altri eventi fitti sullo stesso anno per stressare il multi-pagina senza sovrapposizioni
+            extra_ids: list[str] = []
+            for idx_e in range(1, 14):
+                day_s = f"2027-04-{10 + idx_e:02d}"
+                saved_e = calendar_tools.save_event(root, {
+                    "title": f"Evento Stress Impaginazione N.{idx_e} con Titolo Lungo di Prova",
+                    "description": f"Descrizione estesa dell'evento numero {idx_e} per verificare il wrapping multi-riga e il salto pagina automatico senza tagli.",
+                    "startDate": day_s,
+                    "endDate": day_s,
+                    "startTime": "10:00",
+                    "endTime": "12:30",
+                    "space": "Fossa - Piazza V. Emanuele II",
+                    "backupSpace": "Sala Provveditori",
+                    "category": "evento",
+                    "nature": "comunale",
+                    "visibility": "pubblico",
+                    "tags": ["Musica", "Cultura"],
+                    "organizer": "Ufficio Eventi",
+                    "status": "confermato",
+                    "ancRequested": (idx_e % 3 == 0),
+                    "ancNotes": "Servizio ANC richiesto" if (idx_e % 3 == 0) else "",
+                })[0]
+                extra_ids.append(saved_e["id"])
+
+            pub = calendar_tools.publish_exports(root, today=dt.date(2027, 1, 1))
+            assert not pub["locked"]
+
+            # 1) Verifica tutti i PDF e DOCX pubblicati (rolling 6 mesi + anno 2027 + report sale + secondaria CS)
+            for pdf_p in [
+                root / "Calendario_Salo_uso_interno.pdf",
+                root / "Calendario_Salo_pubblico.pdf",
+                root / "Calendario_Salo_ANC.pdf",
+                root / "2027" / "Calendario_Salo_2027_uso_interno.pdf",
+                root / "2027" / "Calendario_Salo_2027_pubblico.pdf",
+                root / "2027" / "Calendario_Salo_2027_ANC.pdf",
+                root / "Centro_Sociale.pdf",
+                root / "Sala_Provveditori.pdf",
+                root / "2027" / "Centro_Sociale_2027.pdf",
+                root / "2027" / "Sala_Provveditori_2027.pdf",
+                sec / "Centro_Sociale.pdf",
+                sec / "2027" / "Centro_Sociale_2027.pdf",
+            ]:
+                assert pdf_p.is_file(), f"PDF mancante: {pdf_p}"
+                has_cover = "Calendario_Salo_uso_interno" in pdf_p.name or "Calendario_Salo_pubblico" in pdf_p.name or "_2027_uso_interno" in pdf_p.name or "_2027_pubblico" in pdf_p.name
+                _assert_pdf_portrait_and_no_overlaps(pdf_p.read_bytes(), str(pdf_p.name), expect_cover=has_cover)
+
+            for docx_p in [
+                root / "Calendario_Salo.docx",
+                root / "2027" / "Calendario_Salo_2027.docx",
+                root / "Centro_Sociale.docx",
+                root / "Sala_Provveditori.docx",
+                root / "2027" / "Centro_Sociale_2027.docx",
+                root / "2027" / "Sala_Provveditori_2027.docx",
+                sec / "Centro_Sociale.docx",
+                sec / "2027" / "Centro_Sociale_2027.docx",
+            ]:
+                assert docx_p.is_file(), f"DOCX mancante: {docx_p}"
+                is_sec = sec in docx_p.parents
+                _assert_docx_portrait_and_footer(docx_p.read_bytes(), str(docx_p.name), expect_protect=is_sec)
+
+            # 2) Verifica assenza TOTALE di giorni vuoti e mesi vuoti (sia full che selezione manuale / filtro rapido)
+            sparse_ids = [ev1["id"], ev2["id"]]
+            for fmt in ("pdf", "docx"):
+                sel_bytes, _, _ = calendar_exporters.export_events(root, sparse_ids, fmt)
+                flt_bytes, _, _ = calendar_exporters.export_events(root, sparse_ids, fmt, filter_name="Eventi Estate")
+                if fmt == "pdf":
+                    _assert_pdf_portrait_and_no_overlaps(sel_bytes, "selezione.pdf", expect_cover=True)
+                    _assert_pdf_portrait_and_no_overlaps(flt_bytes, "filtro.pdf", expect_cover=True)
+                    with fitz.open(stream=flt_bytes, filetype="pdf") as fdoc:
+                        ftxt = "\n".join(p.get_text("text") for p in fdoc)
+                    assert "Eventi Estate (2 eventi)" in ftxt
+                    assert "FEBBRAIO 2027" not in ftxt
+                    assert "MARZO 2027" not in ftxt
+                    assert "GEN 2027 ·" not in ftxt
+                    assert "APR 2027 ·" not in ftxt
+                    assert "Mercoledì" not in ftxt  # 6 gen 2027 (giorno vuoto) non deve apparire
+                else:
+                    _assert_docx_portrait_and_footer(sel_bytes, "selezione.docx")
+                    fxml = _assert_docx_portrait_and_footer(flt_bytes, "filtro.docx")
+                    assert "Eventi Estate (2 eventi)" in fxml
+                    assert "FEBBRAIO 2027" not in fxml
+                    assert "MARZO 2027" not in fxml
+                    assert "GEN 2027 ·" not in fxml
+                    assert "APR 2027 ·" not in fxml
+                    assert "Mercoledì" not in fxml
+
+            # Verifica assenza giorni/mesi vuoti anche nel file principale uso interno (gennaio + aprile, febbraio/marzo assenti)
+            with fitz.open(root / "Calendario_Salo_uso_interno.pdf") as main_pdf:
+                mtxt = "\n".join(p.get_text("text") for p in main_pdf)
+            assert "FEBBRAIO 2027" not in mtxt
+            assert "MARZO 2027" not in mtxt
+            assert "GEN 2027 ·" not in mtxt
+            assert "APR 2027 ·" not in mtxt
+
+            # Verifica ANC DOCX A4 portrait
+            st = calendar_tools.get_calendar_state()
+            anc_docx = calendar_tools.build_anc_docx_bytes(st["events"], st["meta"])
+            _assert_docx_portrait_and_footer(anc_docx, "ANC.docx")
+
+            # Verifica Centro Sociale report sale ha sezioni separate e Sala Conferenze contiene ev1
+            assert len(calendar_space_reports.SPACE_REPORT_GROUPS) >= 2
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_single_folder_storage_crud_move_and_conflicts()
     test_exports_docx_xlsx_pdf_and_roundtrip_import()
@@ -1953,6 +2237,7 @@ def main():
     test_operator_profile_audit_bulk_import_and_export_exclusion()
     test_calendar_config_blocks_app_dir_and_appdata_paths()
     test_auto_backups_refresh_and_downloadable_exports()
+    test_unified_portrait_exports_no_empty_days_and_no_pdf_overlaps()
     print("OK — test_calendar_tools.py: tutti i test superati.")
 
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {saveBlobWithFeedback} from "../src/fileSave";
 import {PDFTools} from "../src/PDFTools";
 import {EditPdfTool} from "../src/EditPdfTool";
@@ -279,7 +279,7 @@ describe("notifica percorso download globale", () => {
       throw new Error(`Richiesta inattesa: ${url}`);
     }));
 
-    render(<CalendarTool onBack={() => {}}/>);
+    const view = render(<CalendarTool onBack={() => {}}/>);
     const listTab = await waitFor(() => screen.getByRole("tab", {name: /Elenco \(1\)/i}));
     fireEvent.click(listTab);
     fireEvent.click(screen.getByLabelText("Seleziona tutto"));
@@ -287,11 +287,29 @@ describe("notifica percorso download globale", () => {
 
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
     expect(saveFile.mock.calls[0][0].defaultPath).toBe("Calendario_Eventi_selezione.docx");
-    expect(screen.getByText("C:\\CalendarioExport\\Calendario_Eventi_selezione.docx")).not.toBeNull();
-    expect(screen.getByText(/File salvato in: C:\\CalendarioExport\\Calendario_Eventi_selezione\.docx/)).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", {name: "Apri cartella"}));
+    // Un solo banner verde unificato, nessun SavedPathBanner duplicato
+    const greenBanners = view.container.querySelectorAll(".calBanner.ok");
+    expect(greenBanners).toHaveLength(1);
+    expect(view.container.querySelector(".ocr-saved-path")).toBeNull();
+    const banner = greenBanners[0] as HTMLElement;
+    expect(within(banner).getByText("Esportati 1 evento")).not.toBeNull();
+    expect(within(banner).getByText("Calendario_Eventi_selezione.docx")).not.toBeNull();
+    expect(within(banner).getByText("C:\\CalendarioExport")).not.toBeNull();
+
+    // Fallback a openFolder se showItemInFolder non è disponibile
+    fireEvent.click(within(banner).getByRole("button", {name: "Mostra nella cartella"}));
     expect(openFolder).toHaveBeenCalledWith("C:\\CalendarioExport");
+
+    // Con showItemInFolder disponibile, evidenzia esattamente il file
+    const showItemInFolder = vi.fn(async () => true);
+    (window as any).pdfSuiteDesktop.showItemInFolder = showItemInFolder;
+    fireEvent.click(within(banner).getByRole("button", {name: "Mostra nella cartella"}));
+    expect(showItemInFolder).toHaveBeenCalledWith("C:\\CalendarioExport\\Calendario_Eventi_selezione.docx");
+
+    // Chiudi rimuove l'intero banner unificato
+    fireEvent.click(within(banner).getByRole("button", {name: "Chiudi"}));
+    expect(view.container.querySelector(".calBanner.ok")).toBeNull();
   });
 
   it("mostra il percorso esatto di salvataggio in Trasparenza PA (conversione PDF/A)", async () => {

@@ -15,6 +15,7 @@ const SAMPLE_SPACES = [
   {id: "biblioteca_auditorium", name: "Biblioteca Auditorium", color: "#e81cff", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
   {id: "biblioteca_spazio_bimbi", name: "Biblioteca Spazio Bimbi", color: "#d946ef", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
   {id: "biblioteca_salotto_cultura", name: "Biblioteca Salotto Cultura", color: "#c026d3", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  {id: "biblioteca_aula_corsi", name: "Biblioteca Aula Corsi", color: "#a21caf", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
   {id: "centro_sociale_sala_conferenze", name: "Centro Sociale Sala CONFERENZE", color: "#00d4ff", textColor: "#083344", domain: "spazi", checkConflicts: true},
   {id: "centro_sociale_palestra", name: "Centro Sociale Palestra", color: "#06b6d4", textColor: "#ffffff", domain: "palestre", checkConflicts: true},
 ];
@@ -232,6 +233,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(screen.getByRole("option", {name: /Biblioteca Auditorium/i})).not.toBeNull();
     expect(screen.getByRole("option", {name: /Biblioteca Spazio Bimbi/i})).not.toBeNull();
     expect(screen.getByRole("option", {name: /Biblioteca Salotto Cultura/i})).not.toBeNull();
+    expect(screen.getByRole("option", {name: /Biblioteca Aula Corsi/i})).not.toBeNull();
     expect(screen.queryByRole("option", {name: /Centro Sociale Palestra/i})).toBeNull();
 
     // Scegli "Altro", inserisci un doppione -> deve avvisare che esiste già; nessuna opzione di salvataggio nel catalogo predefinito
@@ -677,6 +679,28 @@ describe("strumento Calendario condiviso SharePoint", () => {
         updatedAt: "2026-12-09T17:00:00",
       },
       {
+        id: "e_bib_2",
+        title: "Corso digitale",
+        description: "",
+        startDate: dIso,
+        endDate: dIso,
+        startTime: "17:30",
+        endTime: "18:30",
+        openingTime: "",
+        space: "Biblioteca Aula Corsi",
+        spaceColor: "#a21caf",
+        backupSpace: "",
+        category: "corso",
+        nature: "comunale",
+        visibility: "pubblico",
+        domain: "spazi",
+        status: "confermato",
+        organizer: "Comune",
+        serviceNote: "",
+        internalNotes: "",
+        updatedAt: "2026-12-09T17:00:00",
+      },
+      {
         id: "e_prov_1",
         title: "Cerimonia civica",
         description: "",
@@ -725,6 +749,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     render(<CalendarTool onBack={() => {}}/>);
     await waitFor(() => expect(screen.getByText("Corso ginnastica")).not.toBeNull());
     expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.getByText("Corso digitale")).not.toBeNull();
     expect(screen.getByText("Cerimonia civica")).not.toBeNull();
 
     // Filtro rapido Centro Sociale -> mostra entrambe le sale del Centro Sociale, nasconde Biblioteca e Provveditori
@@ -732,11 +757,13 @@ describe("strumento Calendario condiviso SharePoint", () => {
     expect(screen.getByText("Corso ginnastica")).not.toBeNull();
     expect(screen.getByText("Riunione comitato")).not.toBeNull();
     expect(screen.queryByText("Letture animate")).toBeNull();
+    expect(screen.queryByText("Corso digitale")).toBeNull();
     expect(screen.queryByText("Cerimonia civica")).toBeNull();
 
-    // Filtro rapido Biblioteca -> mostra solo Biblioteca
+    // Filtro rapido Biblioteca -> mostra tutti gli spazi Biblioteca inclusa Biblioteca Aula Corsi
     fireEvent.click(screen.getByRole("button", {name: "Biblioteca"}));
     expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.getByText("Corso digitale")).not.toBeNull();
     expect(screen.queryByText("Corso ginnastica")).toBeNull();
     expect(screen.queryByText("Cerimonia civica")).toBeNull();
 
@@ -744,11 +771,13 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByRole("button", {name: "Sala Provveditori"}));
     expect(screen.getByText("Cerimonia civica")).not.toBeNull();
     expect(screen.queryByText("Letture animate")).toBeNull();
+    expect(screen.queryByText("Corso digitale")).toBeNull();
 
     // Ripristina tutti gli spazi
     fireEvent.click(screen.getByRole("button", {name: "Tutti gli spazi"}));
     expect(screen.getByText("Corso ginnastica")).not.toBeNull();
     expect(screen.getByText("Letture animate")).not.toBeNull();
+    expect(screen.getByText("Corso digitale")).not.toBeNull();
     expect(screen.getByText("Cerimonia civica")).not.toBeNull();
   });
 
@@ -1078,7 +1107,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.change(screen.getByLabelText("Formato esportazione"), {target: {value: "ics"}});
     fireEvent.click(exportBtn);
     await waitFor(() => expect(exportedReq).not.toBeNull());
-    expect(exportedReq).toEqual({ids: ["evt_a", "evt_b"], format: "ics"});
+    expect(exportedReq).toEqual({ids: ["evt_a", "evt_b"], format: "ics", filterName: ""});
 
     // Deseleziona evt_b ed elimina solo evt_a
     fireEvent.click(screen.getByLabelText("Seleziona Mostra B"));
@@ -1501,7 +1530,10 @@ describe("strumento Calendario condiviso SharePoint", () => {
           json: async () => ({
             savedCount: savedPayload.fileIds.length,
             destinationDir: savedPayload.destinationDir,
-            savedFiles: savedPayload.fileIds.map((id: string) => ({id, filename: id.split("::").pop(), path: `${savedPayload.destinationDir}\\file`, size: 100})),
+            savedFiles: savedPayload.fileIds.map((id: string) => {
+              const filename = id.split("::").pop() || "file";
+              return {id, filename, path: `${savedPayload.destinationDir}\\${filename}`, size: 100};
+            }),
             errors: [],
           }),
         };
@@ -1567,6 +1599,13 @@ describe("strumento Calendario condiviso SharePoint", () => {
 
     fireEvent.click(within(downloadDialog).getByRole("button", {name: "Chiudi"}));
 
+    // Verifica banner verde unico nella schermata Calendario dopo il download dal modale
+    const postDownloadBanners = container.querySelectorAll(".calBanner.ok");
+    expect(postDownloadBanners).toHaveLength(1);
+    expect(container.querySelector(".ocr-saved-path")).toBeNull();
+    expect(within(postDownloadBanners[0] as HTMLElement).getByText("Download completato · 3 file")).not.toBeNull();
+    expect(within(postDownloadBanners[0] as HTMLElement).getAllByRole("button", {name: "Mostra nella cartella"})).toHaveLength(3);
+
     // 3. Apri Impostazioni -> verifica stato cartella collegata, 2 pulsanti sync e backup
     fireEvent.click(screen.getByRole("button", {name: /⚙ Impostazioni/i}));
     const settingsDialog = await waitFor(() => screen.getByRole("dialog", {name: /Cartella SharePoint, Export e Spazi/i}));
@@ -1588,5 +1627,152 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(closeButtons[closeButtons.length - 1]);
     fireEvent.click(screen.getByRole("tab", {name: /Elenco \(1\)/i}));
     await waitFor(() => expect(screen.getByText("Evento Inserito Da Collega")).not.toBeNull());
+  });
+
+  it("unifica i banner di download/esportazione mostrando gli ultimi 3 file, il toggle Mostra tutti/Mostra meno e Mostra nella cartella", async () => {
+    const showItemInFolderSpy = vi.fn(async () => true);
+    const selectFolderSpy = vi.fn(async () => ({cancelled: false, path: "C:\\DownloadLocali"}));
+    (window as any).pdfSuiteDesktop = {
+      selectFolder: selectFolderSpy,
+      openFolder: vi.fn(async () => true),
+      showItemInFolder: showItemInFolderSpy,
+    };
+
+    const fourFiles = [
+      {
+        id: "main::Calendario_Eventi.xlsx",
+        filename: "Calendario_Eventi.xlsx",
+        relativePath: "Calendario_Eventi.xlsx",
+        ext: "xlsx",
+        size: 12000,
+        updatedAt: "2026-12-14T10:00:00",
+        groupLabel: "Calendario generale (finestra 6 mesi)",
+        sourceLabel: "Cartella SharePoint",
+      },
+      {
+        id: "main::Calendario_Eventi.docx",
+        filename: "Calendario_Eventi.docx",
+        relativePath: "Calendario_Eventi.docx",
+        ext: "docx",
+        size: 14000,
+        updatedAt: "2026-12-14T10:00:00",
+        groupLabel: "Calendario generale (finestra 6 mesi)",
+        sourceLabel: "Cartella SharePoint",
+      },
+      {
+        id: "main::Calendario_Eventi_pubblico.pdf",
+        filename: "Calendario_Eventi_pubblico.pdf",
+        relativePath: "Calendario_Eventi_pubblico.pdf",
+        ext: "pdf",
+        size: 18000,
+        updatedAt: "2026-12-14T10:00:00",
+        groupLabel: "Calendario generale (finestra 6 mesi)",
+        sourceLabel: "Cartella SharePoint",
+      },
+      {
+        id: "main::Calendario_Eventi_ANC.pdf",
+        filename: "Calendario_Eventi_ANC.pdf",
+        relativePath: "Calendario_Eventi_ANC.pdf",
+        ext: "pdf",
+        size: 19000,
+        updatedAt: "2026-12-14T10:00:00",
+        groupLabel: "Calendario generale (finestra 6 mesi)",
+        sourceLabel: "Cartella SharePoint",
+      },
+    ];
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: any) => {
+      if (url === "/api/calendar/state") {
+        return {
+          ok: true,
+          json: async () => ({
+            configured: true,
+            exists: true,
+            writable: true,
+            versionBlocked: false,
+            operatorProfile: {first_name: "Mario", last_name: "Rossi", full_name: "Mario Rossi", email: "mario.rossi@comune.salo.bs.it"},
+            config: {rootDir: "C:\\SP\\Cal", filePrefix: "Calendario_Eventi", autoExport: true},
+            dataDir: "C:\\SP\\Cal\\_dati_calendario",
+            events: [],
+            spaces: [{id: "s1", name: "Sala Consiglio", color: "#147b73", textColor: "#fff", domain: "istituzionale", checkConflicts: true}],
+            meta: {entityName: "Città di Salò", title: "CALENDARIO", subtitle: "", banner: "", lastUpdated: "", lastExported: ""},
+            conflicts: [],
+            duplicateCount: 0,
+            exportFiles: [],
+            trash: [],
+          }),
+        };
+      }
+      if (url === "/api/calendar/exports/list") {
+        return {ok: true, json: async () => ({files: fourFiles, total: fourFiles.length, scannedAt: "2026-12-14T10:00:00"})};
+      }
+      if (url === "/api/calendar/exports/save-to-folder" && opts?.method === "POST") {
+        const body = JSON.parse(String(opts.body || "{}"));
+        return {
+          ok: true,
+          json: async () => ({
+            savedCount: body.fileIds.length,
+            destinationDir: body.destinationDir,
+            savedFiles: body.fileIds.map((id: string) => {
+              const filename = id.split("::").pop() || "file";
+              return {id, filename, path: `${body.destinationDir}\\${filename}`, size: 100};
+            }),
+            errors: [],
+          }),
+        };
+      }
+      throw new Error(`Richiesta inattesa: ${url}`);
+    }));
+
+    const {container} = render(<CalendarTool onBack={() => {}}/>);
+    await waitFor(() => expect(screen.getByRole("button", {name: /↓ Scarica calendario/i})).not.toBeNull());
+
+    fireEvent.click(screen.getByRole("button", {name: /↓ Scarica calendario/i}));
+    const downloadDialog = await waitFor(() => screen.getByRole("dialog", {name: /Scarica calendario/i}));
+    await waitFor(() => expect(within(downloadDialog).getByText("Calendario_Eventi.xlsx")).not.toBeNull());
+
+    fireEvent.click(within(downloadDialog).getByLabelText("Seleziona tutto"));
+    fireEvent.click(within(downloadDialog).getByRole("button", {name: /↓ Scarica selezionati \(4\)/i}));
+    await waitFor(() => expect(within(downloadDialog).getByText(/4 file salvati in C:\\DownloadLocali/i)).not.toBeNull());
+    fireEvent.click(within(downloadDialog).getByRole("button", {name: "Chiudi"}));
+
+    const banners = container.querySelectorAll(".calBanner.ok");
+    expect(banners).toHaveLength(1);
+    expect(container.querySelector(".ocr-saved-path")).toBeNull();
+    const banner = banners[0] as HTMLElement;
+
+    expect(within(banner).getByText("Download completato · 4 file")).not.toBeNull();
+    // Di default mostra gli ultimi 3 in ordine dal più recente al meno recente (ANC.pdf, pubblico.pdf, docx)
+    const initialNames = Array.from(banner.querySelectorAll(".calBannerFileName")).map(el => el.textContent);
+    expect(initialNames).toEqual([
+      "Calendario_Eventi_ANC.pdf",
+      "Calendario_Eventi_pubblico.pdf",
+      "Calendario_Eventi.docx",
+    ]);
+    expect(within(banner).queryByText("Calendario_Eventi.xlsx")).toBeNull();
+
+    // Toggle Mostra tutti (4) -> espande tutti e 4 dentro lo stesso banner
+    fireEvent.click(within(banner).getByRole("button", {name: "Mostra tutti (4)"}));
+    expect(Array.from(banner.querySelectorAll(".calBannerFileName")).map(el => el.textContent)).toEqual([
+      "Calendario_Eventi_ANC.pdf",
+      "Calendario_Eventi_pubblico.pdf",
+      "Calendario_Eventi.docx",
+      "Calendario_Eventi.xlsx",
+    ]);
+
+    // Mostra nella cartella sul 4° file (Calendario_Eventi.xlsx) evidenzia il file esatto
+    const revealButtons = within(banner).getAllByRole("button", {name: "Mostra nella cartella"});
+    expect(revealButtons).toHaveLength(4);
+    fireEvent.click(revealButtons[3]);
+    expect(showItemInFolderSpy).toHaveBeenCalledWith("C:\\DownloadLocali\\Calendario_Eventi.xlsx");
+
+    // Toggle Mostra meno -> richiude a 3 righe
+    fireEvent.click(within(banner).getByRole("button", {name: "Mostra meno"}));
+    expect(banner.querySelectorAll(".calBannerFileName")).toHaveLength(3);
+    expect(within(banner).getByRole("button", {name: "Mostra tutti (4)"})).not.toBeNull();
+
+    // Chiudi -> rimuove l'intero banner
+    fireEvent.click(within(banner).getByRole("button", {name: "Chiudi"}));
+    expect(container.querySelector(".calBanner.ok")).toBeNull();
   });
 });
