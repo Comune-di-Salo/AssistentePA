@@ -227,7 +227,7 @@ export function CalendarCustomFilterModal({
 
         <form onSubmit={handleSubmit} className="calCustomForm">
           <div className="calCustomBody">
-            <section className="calCustomSection" aria-label="Nome filtro">
+            <section className="calCustomSection" aria-label="Identificazione filtro">
               <label className="calField full">
                 <span>Nome filtro *</span>
                 <input
