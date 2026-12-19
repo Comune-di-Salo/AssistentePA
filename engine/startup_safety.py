@@ -459,7 +459,11 @@ def migrate_events_if_needed(
     app_version: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Esegue la migrazione idempotente dei file `.json` eventi al primo avvio post-aggiornamento."""
+    """Registra la versione corrente senza mai modificare o riscrivere i file `evt_*.json` esistenti.
+
+    La normalizzazione di sale legacy e fallback audit viene eseguita esclusivamente in memoria
+    a tempo di lettura (`normalize_event`), preservando contenuto e `mtime` su OneDrive/SharePoint.
+    """
     import calendar_tools
     current_ver = (app_version or get_app_version()).strip().lstrip("vV")
     cfg = config_store.load_config()
@@ -499,78 +503,7 @@ def migrate_events_if_needed(
             "errors": [],
         }
 
-    spaces = calendar_tools.load_spaces(root)
-    space_color_by_name = {
-        str(sp["name"]): str(sp.get("color") or "#e2e8f0")
-        for sp in spaces
-        if sp.get("name")
-    }
-
-    scanned = 0
-    migrated_count = 0
-    spaces_normalized = 0
-    audit_added = 0
-    errors: list[dict[str, str]] = []
-
-    for json_path in sorted(events_dir.glob("*.json")):
-        if json_path.name.startswith("."):
-            continue
-        scanned += 1
-        try:
-            raw = json.loads(json_path.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict):
-                raise ValueError("Il file JSON non contiene un oggetto evento valido.")
-        except Exception as exc:
-            errors.append({"file": json_path.name, "error": str(exc)})
-            continue
-
-        updated = dict(raw)
-        file_changed = False
-
-        raw_space = str(updated.get("space") or "").strip()
-        norm_space = normalize_legacy_event_space(raw_space, spaces)
-        if norm_space != raw_space:
-            updated["space"] = norm_space
-            spaces_normalized += 1
-            file_changed = True
-        if norm_space in space_color_by_name and updated.get("spaceColor") != space_color_by_name[norm_space]:
-            updated["spaceColor"] = space_color_by_name[norm_space]
-            file_changed = True
-
-        raw_backup = str(updated.get("backupSpace") or "").strip()
-        if raw_backup:
-            norm_backup = normalize_legacy_event_space(raw_backup, spaces)
-            if norm_backup != raw_backup:
-                updated["backupSpace"] = norm_backup
-                spaces_normalized += 1
-                file_changed = True
-
-        created_norm = calendar_tools._normalize_audit_entry(
-            updated.get("created_by") if updated.get("created_by") is not None else updated.get("createdBy")
-        )
-        if created_norm is None or not _has_valid_audit_entry(created_norm):
-            created_norm = _safe_audit_fallback(updated)
-            updated["created_by"] = created_norm
-            audit_added += 1
-            file_changed = True
-        elif updated.get("created_by") != created_norm:
-            updated["created_by"] = created_norm
-            file_changed = True
-
-        updated_norm = calendar_tools._normalize_audit_entry(
-            updated.get("updated_by") if updated.get("updated_by") is not None else updated.get("updatedBy")
-        )
-        if updated_norm is None or not _has_valid_audit_entry(updated_norm):
-            updated["updated_by"] = dict(created_norm)
-            audit_added += 1
-            file_changed = True
-        elif updated.get("updated_by") != updated_norm:
-            updated["updated_by"] = updated_norm
-            file_changed = True
-
-        if file_changed:
-            calendar_tools._atomic_write_json(json_path, updated)
-            migrated_count += 1
+    scanned = sum(1 for p in events_dir.glob("*.json") if not p.name.startswith("."))
 
     stamp_sharepoint_min_version(root)
     migrated_roots[norm_root] = current_ver
@@ -583,10 +516,10 @@ def migrate_events_if_needed(
         "ranNow": True,
         "migratedToVersion": current_ver,
         "scannedCount": scanned,
-        "migratedCount": migrated_count,
-        "spacesNormalized": spaces_normalized,
-        "auditFallbacksAdded": audit_added,
-        "errors": errors,
+        "migratedCount": 0,
+        "spacesNormalized": 0,
+        "auditFallbacksAdded": 0,
+        "errors": [],
     }
 
 
@@ -879,7 +812,7 @@ def ignore_legacy_residues(target_paths: list[str] | None = None, cfg: dict[str,
 def run_startup_safety_checks(
     cfg: dict[str, Any] | None = None,
     *,
-    run_migration: bool = True,
+    run_migration: bool = False,
 ) -> dict[str, Any]:
     """Esegue in sequenza validazione percorsi, controllo versione, migrazione sicura e scansione residui."""
     import calendar_tools

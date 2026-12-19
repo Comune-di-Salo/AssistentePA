@@ -316,7 +316,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/api/startup/safety":
             try:
-                self.respond(200, as_json(startup_safety.run_startup_safety_checks()))
+                self.respond(200, as_json(startup_safety.run_startup_safety_checks(run_migration=False)))
             except Exception as exc:
                 self.fail(exc)
             return

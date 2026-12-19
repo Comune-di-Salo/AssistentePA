@@ -221,33 +221,32 @@ def test_idempotent_json_migration_preserves_past_and_future_events():
             for ev in legacy_events:
                 (e_dir / f"{ev['id']}.json").write_text(json.dumps(ev, indent=2), encoding="utf-8")
 
+            mtimes_initial = {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")}
+            raw_initial = {p.name: p.read_bytes() for p in e_dir.glob("*.json")}
+
             calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
 
-            cfg_saved = config_store.load_config()
-            assert cfg_saved["migrated_to_version"] == "0.15.0-beta.8"
+            # I file evt_*.json esistenti non devono mai essere riscritti o migrati su disco
+            assert {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")} == mtimes_initial
+            assert {p.name: p.read_bytes() for p in e_dir.glob("*.json")} == raw_initial
 
-            ev_past = json.loads((e_dir / "evt_20240510_past0001.json").read_text(encoding="utf-8"))
-            ev_past2 = json.loads((e_dir / "evt_20250915_past0002.json").read_text(encoding="utf-8"))
-            ev_fut = json.loads((e_dir / "evt_20270320_fut00003.json").read_text(encoding="utf-8"))
+            # La normalizzazione di sale legacy avviene in memoria in sola lettura
+            loaded = {ev["id"]: ev for ev in calendar_tools.load_events(root)}
+            assert loaded["evt_20240510_past0001"]["space"] == "Centro Sociale Palestra"
+            assert loaded["evt_20240510_past0001"]["backupSpace"] == "Centro Sociale Palestra"
+            assert loaded["evt_20250915_past0002"]["space"] == "Centro Sociale Palestra"
+            assert loaded["evt_20270320_fut00003"]["space"] == "Centro Sociale Sala Conferenze"
+            assert loaded["evt_20270320_fut00003"]["backupSpace"] == "Fossa - Piazza V. Emanuele II"
 
-            assert ev_past["space"] == "Centro Sociale Palestra"
-            assert ev_past["backupSpace"] == "Centro Sociale Palestra"
-            assert ev_past["created_by"]["full_name"] == "Autore non registrato"
-            assert ev_past["updated_by"]["full_name"] == "Autore non registrato"
-
-            assert ev_past2["space"] == "Centro Sociale Palestra"
-            assert ev_fut["space"] == "Centro Sociale Sala Conferenze"
-            assert ev_fut["backupSpace"] == "Fossa - Piazza V. Emanuele II"
-            assert ev_fut["created_by"]["full_name"] == "Autore non registrato"
-
-            # Verifica idempotenza stretta anche con force=True
-            mtimes_before = {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")}
+            # Verifica che get_calendar_state, sync_calendar_on_startup e migrate_events_if_needed non alterino mtime/contenuto
             time.sleep(0.02)
             res2 = startup_safety.migrate_events_if_needed(root, force=True)
             assert res2["ranNow"] is True
             assert res2["migratedCount"] == 0
-            mtimes_after = {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")}
-            assert mtimes_before == mtimes_after
+            calendar_tools.get_calendar_state()
+            calendar_tools.sync_calendar_on_startup()
+            assert {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")} == mtimes_initial
+            assert {p.name: p.read_bytes() for p in e_dir.glob("*.json")} == raw_initial
 
     _with_isolated_env(_run)
 
