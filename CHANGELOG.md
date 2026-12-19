@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.11-beta.1] - 2026-12-19
+### Protocollo rilasci snellito (menu a 3 opzioni e stop polling CI)
+- **Skill e regole di rilascio (`docs/skills/release_protocol.md`, `.agents/skills/release-protocol/SKILL.md`, `.antigravityrules`, `AGENTS.md`)**: rimossa la 4ª voce manuale *"Altro"* dal selettore interattivo di `committa` (già integrata come *Other* da `ask_question`) ed eliminato il polling automatico post-push su GitHub Actions a favore dell'invio immediato del link diretto al workflow.
+
+---
+
 ## [0.15.10-beta.1] - 2026-12-19
 ### Calendario SharePoint in sola lettura all'avvio e zero riscritture `evt_*.json`
 - **Avvio e caricamento Dashboard in stretta sola lettura (`engine/startup_safety.py`, `engine/calendar_tools.py`, `server.py`)**: rimossa la riscrittura automatica su disco dei file `evt_*.json` in `migrate_events_if_needed()` (la normalizzazione delle sale legacy e del fallback `"Autore non registrato"` resta esclusivamente in memoria in `normalize_event()`), disattivato il backup automatico su SharePoint all'avvio in `sync_calendar_on_startup()` (che copiava tutti gli `evt_*.json` in `_backup_eventi/<timestamp>/eventi/` provocando continui upload su OneDrive) e impostato `run_migration=False` in `get_calendar_state()` e `/api/startup/safety`.
