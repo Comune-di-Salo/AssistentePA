@@ -5,6 +5,12 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.11] - 2026-12-19
+### Protocollo rilasci snellito (menu a 3 opzioni e stop polling CI)
+- **Skill e regole di rilascio (`docs/skills/release_protocol.md`, `.agents/skills/release-protocol/SKILL.md`, `.antigravityrules`, `AGENTS.md`)**: rimossa la 4ª voce manuale *"Altro"* dal selettore interattivo di `committa` (già integrata come *Other* da `ask_question`) ed eliminato il polling automatico post-push su GitHub Actions a favore dell'invio immediato del link diretto al workflow.
+
+---
+
 ## [0.15.11-beta.1] - 2026-12-19
 ### Protocollo rilasci snellito (menu a 3 opzioni e stop polling CI)
 - **Skill e regole di rilascio (`docs/skills/release_protocol.md`, `.agents/skills/release-protocol/SKILL.md`, `.antigravityrules`, `AGENTS.md`)**: rimossa la 4ª voce manuale *"Altro"* dal selettore interattivo di `committa` (già integrata come *Other* da `ask_question`) ed eliminato il polling automatico post-push su GitHub Actions a favore dell'invio immediato del link diretto al workflow.
