@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.10-beta.1] - 2026-12-19
+### Calendario SharePoint in sola lettura all'avvio e zero riscritture `evt_*.json`
+- **Avvio e caricamento Dashboard in stretta sola lettura (`engine/startup_safety.py`, `engine/calendar_tools.py`, `server.py`)**: rimossa la riscrittura automatica su disco dei file `evt_*.json` in `migrate_events_if_needed()` (la normalizzazione delle sale legacy e del fallback `"Autore non registrato"` resta esclusivamente in memoria in `normalize_event()`), disattivato il backup automatico su SharePoint all'avvio in `sync_calendar_on_startup()` (che copiava tutti gli `evt_*.json` in `_backup_eventi/<timestamp>/eventi/` provocando continui upload su OneDrive) e impostato `run_migration=False` in `get_calendar_state()` e `/api/startup/safety`.
+- **Scrittura `evt_*.json` solo su reale modifica utente (`engine/calendar_tools.py`)**: `save_event()`, `mark_anc_notified()` e `move_event()` saltano la scrittura su disco se i campi dell'evento non sono cambiati; `_atomic_write_json()` evita la riscrittura e preserva `mtime` quando i byte coincidono.
+- **Test (`tests/test_startup_safety.py`, `tests/test_calendar_tools.py`)**: aggiornate le verifiche di sola lettura e preservazione `mtime_ns` / contenuto dei file `evt_*.json` all'avvio e al caricamento.
+
+---
+
 ## [0.15.8-beta.4] - 2026-12-17
 ### Reset scroll, header unificato "Termina e esci" e de-duplicazione alert Manifestazioni
 - **Reset scroll automatico al cambio vista (`RoleKeepAliveHost.tsx`, `App.tsx`, `TrasparenzaWorkspace.tsx`, `ManifestazioniWorkspace.tsx`)**: introdotto `scrollToTop()` invocato automaticamente a ogni apertura o cambio di Funzione, Strumento standalone o sotto-schermata interna.

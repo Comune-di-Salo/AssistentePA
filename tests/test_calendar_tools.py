@@ -1922,9 +1922,7 @@ def test_auto_backups_refresh_and_downloadable_exports():
             }), encoding="utf-8")
 
             startup_res = calendar_tools.sync_calendar_on_startup()
-            assert startup_res.get("startupBackup") is not None
-            assert startup_res["startupBackup"]["origin"] == "startup"
-            assert startup_res["startupBackup"]["eventCount"] == 1
+            assert startup_res.get("startupBackup") is None
             assert not expired_dir.exists()
 
             # 2. Backup automatico alla chiusura (idempotente se chiamato 2 volte)
@@ -1937,7 +1935,7 @@ def test_auto_backups_refresh_and_downloadable_exports():
 
             state = calendar_tools.get_calendar_state()
             assert state["lastBackupAt"]
-            assert len(state["trash"]) == 2
+            assert len(state["trash"]) == 1
 
             # 3. Refresh manuale da SharePoint rilegge nuovi evt_*.json dei colleghi
             colleague_ev = calendar_tools.normalize_event({

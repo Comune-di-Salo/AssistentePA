@@ -259,6 +259,12 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
     raw = json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+    if path.is_file():
+        try:
+            if path.read_bytes() == raw:
+                return
+        except OSError:
+            pass
     _atomic_write_bytes(path, raw)
 
 
@@ -444,7 +450,6 @@ def save_calendar_config(patch: dict[str, Any]) -> dict[str, Any]:
             _save_local_sync_state(root, st)
         if check_folder_writable(root) and not startup_safety.evaluate_version_policy(root)["blocked"]:
             ensure_data_structure(root, cfg)
-            startup_safety.migrate_events_if_needed(root)
             startup_safety.stamp_sharepoint_min_version(root)
     return cfg
 
@@ -1324,6 +1329,7 @@ def save_event(
     existing_path = _events_dir(root) / f"{base['id']}.json"
     is_existing_update = bool(raw_id) and existing_path.is_file()
     existing_created_by: dict[str, str] | None = None
+    existing_raw: dict[str, Any] | None = None
     if is_existing_update:
         try:
             existing_raw = json.loads(existing_path.read_text(encoding="utf-8"))
@@ -1331,9 +1337,19 @@ def save_event(
                 existing_raw.get("created_by") if existing_raw.get("created_by") is not None else existing_raw.get("createdBy")
             )
         except Exception:
+            existing_raw = None
             existing_created_by = None
 
     count = max(1, min(52, int(repeat_weeks or 1)))
+    if count == 1 and is_existing_update and isinstance(existing_raw, dict):
+        existing_norm = normalize_event(existing_raw, spaces)
+        _volatile_keys = {"updatedAt", "created_by", "updated_by", "createdBy", "updatedBy", "missingFields"}
+        cmp_existing = {k: v for k, v in existing_norm.items() if k not in _volatile_keys}
+        cmp_base = {k: v for k, v in base.items() if k not in _volatile_keys}
+        if cmp_existing == cmp_base:
+            ev_out = dict(existing_norm)
+            ev_out["missingFields"] = get_missing_event_fields(ev_out)
+            return [ev_out]
     saved: list[dict[str, Any]] = []
     start_d = _parse_iso_date(base["startDate"])
     span_days = (_parse_iso_date(base["endDate"]) - start_d).days
@@ -1389,6 +1405,9 @@ def mark_anc_notified(
     ev = normalize_event(json.loads(target.read_text(encoding="utf-8")), spaces)
     if not ev.get("ancRequested"):
         raise ValueError("Questo evento non ha una richiesta ANC attiva.")
+    if bool(ev.get("ancNotified")) == bool(notified):
+        ev["missingFields"] = get_missing_event_fields(ev)
+        return ev
     now_iso = _now_iso()
     ev["ancNotified"] = bool(notified)
     ev["ancNotifiedAt"] = now_iso if notified else ""
@@ -1423,6 +1442,8 @@ def move_event(
     old_start = _parse_iso_date(ev["startDate"])
     old_end = _parse_iso_date(ev["endDate"])
     new_start = _parse_iso_date(new_start_date)
+    if new_start == old_start:
+        return ev
     span = (old_end - old_start).days
     now_iso = _now_iso()
     ev["startDate"] = new_start.isoformat()
@@ -1990,7 +2011,7 @@ def get_calendar_state() -> dict[str, Any]:
     root = Path(root_str)
     exists = root.is_dir()
     writable = check_folder_writable(root) if exists else False
-    safety = startup_safety.run_startup_safety_checks(cfg, run_migration=True)
+    safety = startup_safety.run_startup_safety_checks(cfg, run_migration=False)
     version_blocked = bool(safety["versionPolicy"]["blocked"])
     suspended_paths = list(safety["paths"]["suspendedSyncTargets"])
     db_ready = bool(exists and "root" not in suspended_paths and "database" not in suspended_paths)
@@ -3252,10 +3273,10 @@ def reset_shutdown_backup_guard() -> None:
 
 def sync_calendar_on_startup() -> dict[str, Any]:
     """Sincronizza all'avvio del backend locale se configurato (cambio data o modifiche SharePoint)
-    ed esegue il backup automatico iniziale con retention a 30 giorni."""
+    ed esegue la pulizia dei backup scaduti senza riscrivere o copiare i file `evt_*.json`."""
     try:
         cfg = get_calendar_config()
-        safety = startup_safety.run_startup_safety_checks(cfg, run_migration=True)
+        safety = startup_safety.run_startup_safety_checks(cfg, run_migration=False)
         if safety["versionPolicy"]["blocked"]:
             return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "versionBlocked": True}
         suspended = list(safety["paths"]["suspendedSyncTargets"])
@@ -3268,13 +3289,12 @@ def sync_calendar_on_startup() -> dict[str, Any]:
         if not root.is_dir() or not check_folder_writable(root):
             return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
         ensure_data_structure(root, cfg)
-        startup_backup = None
         try:
-            startup_backup = create_calendar_backup(root, cfg, origin="startup", skip_if_empty=True, purge_expired=True)
+            purge_expired_trash(root)
         except Exception:
-            startup_backup = None
+            pass
         res = sync_if_needed(root, cfg)
-        res["startupBackup"] = startup_backup
+        res["startupBackup"] = None
         return res
     except Exception:
         return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
