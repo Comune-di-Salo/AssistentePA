@@ -3,14 +3,14 @@
 Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (layout A4 verticale, import/export multi-formato, filtri personalizzati, report sale, modale *Scarica calendario* e backup automatico), funzioni **Trasparenza PA** e **Manifestazioni** (con avvisi condivisi, Calendario e Statistiche in `keep-alive`, mentre **Affidamenti diretti < 5k**, **Gestione spazi** e **Gestione palestre** restano predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.10`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.10.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.11`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.11.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.10-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.10-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.10`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.11-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.11-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.11`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici

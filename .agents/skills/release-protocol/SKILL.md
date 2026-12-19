@@ -17,11 +17,10 @@ Prima di eseguire qualsiasi operazione Git o di rilascio, leggi il riferimento c
 
 1. **Menu interattivo obbligatorio su `"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"`**:
    - **Fermati PRIMA di eseguire qualsiasi comando Git** (`git add`, `git commit`, `git merge`, `git push`, `git checkout`).
-   - **Non limitarti mai a stampare un elenco testuale**: poni obbligatoriamente la domanda *"Cosa vuoi fare?"* usando il **selettore interattivo / opzioni cliccabili a scelta singola** (`ask_question`, `is_multi_select: false`) con queste **4 opzioni**:
-     1. **Solo Beta** (`README.md` + `CHANGELOG.md` + bump `-beta.(N+1)` su `dev` + push `origin/dev` + monitor CI)
-     2. **Allinea Main + Rilascia solo Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump stabile su `main` + push `origin/main` + monitor CI + ritorno su `dev`)
-     3. **Allinea Main + Rilascia sia Beta che Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump `-beta.(N+1)` su `dev` e stabile su `main` + push `origin/dev` e `origin/main` + monitor CI)
-     4. **Altro** (permette all'utente di specificare un'istruzione personalizzata di commit/rilascio)
+   - **Non limitarti mai a stampare un elenco testuale**: poni obbligatoriamente la domanda *"Cosa vuoi fare?"* usando il **selettore interattivo / opzioni cliccabili a scelta singola** (`ask_question`, `is_multi_select: false`) con queste **3 opzioni** (senza aggiungere "Altro", già integrato automaticamente da `ask_question` come *Other*):
+     1. **Solo Beta** (`README.md` + `CHANGELOG.md` + bump `-beta.(N+1)` su `dev` + commit + push `origin/dev`)
+     2. **Allinea Main + Rilascia solo Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump stabile su `main` + commit + push `origin/main` + ritorno su `dev`)
+     3. **Allinea Main + Rilascia sia Beta che Stabile** (`README.md` + `CHANGELOG.md` + allineamento `main` da `dev` + bump `-beta.(N+1)` su `dev` e stabile su `main` + commit + push `origin/dev` e `origin/main`)
    - Attendi la risposta esplicita dell'utente prima di toccare Git o `main`.
 
 2. **Anti-Skip CI e Mappa Versioni**:
@@ -36,4 +35,4 @@ Prima di eseguire qualsiasi operazione Git o di rilascio, leggi il riferimento c
 
 4. **Controlli Pre e Post Rilascio**:
    - **Pre-rilascio**: `README.md` e `CHANGELOG.md` aggiornati, `python scripts/health_check.py` con esito `0`, `git status` privo di dati utente/config locali/modelli `.onnx`/cache, e **mai `--force`** in Git.
-   - **Post-rilascio**: monitora i workflow su GitHub Actions (`gh` CLI o GitHub REST API) fino al completamento (`success`) e verifica la pubblicazione di release e installer `.exe` (+ `version.json`).
+   - **Post-rilascio**: dopo il `push`, non restare in polling su GitHub Actions; fornisci subito il link diretto al workflow (`https://github.com/Comune-di-Salo/AssistentePA/actions/workflows/release.yml`) e resta in attesa di eventuali segnalazioni dell'utente.

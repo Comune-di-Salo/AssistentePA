@@ -25,7 +25,7 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
   - `engine/startup_safety.py` (`DEFAULT_MIN_REQUIRED_VERSION`, fallback da allineare quando cambia `version.json`)
 - **Documentazione e note di rilascio**:
   - `CHANGELOG.md` (estratto automaticamente da `.github/workflows/release.yml` tramite intestazione `## [<versione>]`)
-  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.7` (stabile) / `v0.15.8-beta.3` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
+  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.10` (stabile) / `v0.15.10-beta.1` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale in sola lettura all'avvio, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
 - **Fallback statici non primari**:
   - `installer.iss` (`#define MyAppVersion` / `#define AppChannel`, sovrascritti dalla CI con `/DMyAppVersion` e `/DAppChannel`)
   - `modern-react/src/App.tsx` (`FALLBACK_VERSION`, usato solo se `pkg.version` mancasse)
@@ -40,23 +40,22 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
 - **Anti-Skip Build**: prima di qualsiasi commit/push, verificare sempre l'ultima release pubblicata su GitHub (`gh release list` o tag Git `git tag --sort=-v:refname`) e incrementare automaticamente il numero di versione nei file primari (`desktop/package.json` e `modern-react/package.json`): `X.Y.Z-beta.(N+1)` su `dev` e `X.Y.(Z+1)` senza suffisso `-beta` su `main`. Altrimenti GitHub Actions salterà la compilazione degli installer (e su `main` bloccherà qualsiasi versione con suffisso `-beta`).
 
 ## 7. Menu Interattivo Obbligatorio (`"committa"` / `"commit"` / `"aggiorna"` / `"aggiorna github"`)
-Quando l'utente scrive `"committa"`, `"commit"`, `"aggiorna"` o `"aggiorna github"`, **fermarsi prima di eseguire qualsiasi comando Git** e **non limitarsi mai a stampare un elenco testuale in chat**. Porre obbligatoriamente la domanda *"Cosa vuoi fare?"* tramite il **selettore interattivo / opzioni cliccabili a scelta singola** (strumento `ask_question`, `is_multi_select: false`) presentando esattamente queste **4 opzioni**:
-1. **Solo Beta**: aggiorna `README.md` (e `CHANGELOG.md`), committa su `dev` (canale `beta`), incrementa la versione beta (`desktop/package.json` e `modern-react/package.json`), pusha su `origin/dev` e verifica la build su GitHub Actions (diagnosticando/risolvendo eventuali errori).
-2. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa e pusha `origin/main` (`stable`), monitora la build e riporta il working tree locale su `dev`.
-3. **Allinea Main + Rilascia sia Beta che Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata, risolvendo eventuali divergenze a favore di `dev`), incrementa le rispettive versioni (`-beta.N` su `dev`, stabile su `main`), committa e pusha sia `origin/dev` (`beta`) sia `origin/main` (`stable`) e verifica le build su GitHub Actions.
-4. **Altro**: permette all'utente di specificare un'istruzione personalizzata di commit/rilascio.
+Quando l'utente scrive `"committa"`, `"commit"`, `"aggiorna"` o `"aggiorna github"`, **fermarsi prima di eseguire qualsiasi comando Git** e **non limitarsi mai a stampare un elenco testuale in chat**. Porre obbligatoriamente la domanda *"Cosa vuoi fare?"* tramite il **selettore interattivo / opzioni cliccabili a scelta singola** (strumento `ask_question`, `is_multi_select: false`) presentando **esattamente queste 3 opzioni** (senza aggiungere una 4ª voce "Altro", perché il selettore di Antigravity integra già automaticamente l'opzione libera *Other*):
+1. **Solo Beta**: aggiorna `README.md` (e `CHANGELOG.md`), incrementa la versione beta (`desktop/package.json` e `modern-react/package.json`), committa su `dev` e pusha su `origin/dev`.
+2. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa su `main`, pusha su `origin/main` e riporta il working tree locale su `dev`.
+3. **Allinea Main + Rilascia sia Beta che Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata, risolvendo eventuali divergenze a favore di `dev`), incrementa le rispettive versioni (`-beta.N` su `dev`, stabile su `main`), committa e pusha sia `origin/dev` sia `origin/main` (e riporta il working tree locale su `dev`).
 
-> **Nota operativa**: anche se lo strumento UI `ask_question` integra automaticamente una voce libera (*Other* / *Altro*), assicurarsi che tutte e 4 le scelte risultino selezionabili in modo interattivo senza ridursi mai a un semplice elenco testuale. In caso di scelta **4. Altro**, raccogliere ed eseguire le istruzioni personalizzate dell'utente rispettando sempre i vincoli di sicurezza (mai `--force`, nessuna modifica a `main` senza conferma esplicita).
+> **Nota operativa**: lo strumento `ask_question` aggiunge già automaticamente una voce libera (*Other*) per eventuali istruzioni personalizzate: non duplicarla nell'elenco. In caso di risposta libera, rispettare sempre i vincoli di sicurezza (mai `--force`, nessuna modifica a `main` senza conferma esplicita).
 
 Attendere sempre la scelta esplicita dell'utente prima di eseguire operazioni Git (e non toccare `main` senza conferma).
 
-## 8. Controlli Pre e Post Rilascio Obbligatori (in tutti gli scenari applicabili, inclusi quelli personalizzati da "Altro")
+## 8. Controlli Pre e Post Rilascio Obbligatori (in tutti gli scenari applicabili)
 - **Controlli Pre-Rilascio**:
   1. Verificare che `README.md` (e `CHANGELOG.md`) sia aggiornato alla nuova versione e alle ultime modifiche.
   2. Eseguire `python scripts/health_check.py` (o check statico equivalente) con esito `0`.
   3. Verificare con `git status` l'assenza di dati utente, configurazioni locali, modelli `.onnx` o cache tracciati.
   4. Non usare mai `--force` in nessun comando Git.
-- **Controlli Post-Rilascio**:
-  1. Dopo il push, monitorare l'esecuzione del workflow GitHub Actions fino al completamento (`gh run list` / `gh run watch`).
-  2. Verificare che la nuova release con gli installer risulti pubblicata su GitHub (`gh release view`) e che i rami locali e remoti siano allineati.
-  3. In caso di fallimento della build, leggere i log (`gh run view --log-failed`) e correggere subito.
+- **Post-Rilascio (stop al monitoraggio automatico)**:
+  1. Dopo il `push` su GitHub, **non** restare in polling o monitoraggio automatico sulle build GitHub Actions.
+  2. Fornire subito all'utente il link diretto alla pagina/workflow GitHub Actions (`https://github.com/Comune-di-Salo/AssistentePA/actions/workflows/release.yml`) così che possa aprirlo nel browser ed eventualmente fare *Cancel* o *Re-run*.
+  3. Restare in attesa nel caso l'utente segnali un errore per intervenire con un fix.
