@@ -1350,8 +1350,20 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
                 time.sleep(0.02)
                 calendar_tools._atomic_write_json(root / "_dati_calendario" / "eventi" / f"{colleague_id}.json", colleague_ev)
 
-                # Refresh (get_calendar_state) rileva la variazione mtime senza alcuna modifica locale
-                st_refresh = calendar_tools.get_calendar_state()
+                # Lettura passiva (Dashboard / get_calendar_state) legge il nuovo evento SENZA riscrivere i PDF/export
+                pdf_paths = [
+                    root / "Calendario_Eventi_uso_interno.pdf",
+                    root / "Calendario_Eventi_pubblico.pdf",
+                    root / "Calendario_Eventi_ANC.pdf",
+                ]
+                pdf_mtimes_before = {p.name: p.stat().st_mtime_ns for p in pdf_paths}
+                st_passive = calendar_tools.get_calendar_state()
+                assert st_passive["syncStatus"]["autoSynced"] is False
+                assert any(e["title"] == "Incontro Collega SharePoint" for e in st_passive["events"])
+                assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_before
+
+                # Refresh esplicito da SharePoint (Aggiorna / Rileggi da SharePoint) rileva la variazione mtime e riallinea
+                st_refresh = calendar_tools.refresh_calendar_from_sharepoint()["state"]
                 assert st_refresh["syncStatus"]["autoSynced"] is True
                 assert "external_changes" in st_refresh["syncStatus"]["reasons"]
                 wb = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
@@ -1361,14 +1373,19 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
                 # Il report annuale 2027 direttamente in root include Evento Estate 2027
                 assert (root / "2027" / "Sala_Provveditori_2027.xlsx").is_file()
 
-                # Nessuna modifica ulteriore -> secondo get_calendar_state() non risincronizza
-                st_idle = calendar_tools.get_calendar_state()
+                # Nessuna modifica ulteriore -> secondo refresh non risincronizza
+                st_idle = calendar_tools.refresh_calendar_from_sharepoint()["state"]
                 assert st_idle["syncStatus"]["autoSynced"] is False
 
             # Giorno 2: cambio data e cambio d'anno (2027-01-01) senza modifiche agli eventi
             # 2027-07-01 ora rientra nella finestra mobile 2027-01-01 -> 2027-07-01!
             with mock.patch.object(calendar_tools, "rolling_export_window", side_effect=lambda today=None: real_window(today or dt_date(2027, 1, 1))):
-                st_new_day = calendar_tools.get_calendar_state()
+                pdf_mtimes_day2 = {p.name: p.stat().st_mtime_ns for p in pdf_paths}
+                st_day2_passive = calendar_tools.get_calendar_state()
+                assert st_day2_passive["syncStatus"]["autoSynced"] is False
+                assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_day2
+
+                st_new_day = calendar_tools.refresh_calendar_from_sharepoint()["state"]
                 assert st_new_day["syncStatus"]["autoSynced"] is True
                 assert "daily_rollover" in st_new_day["syncStatus"]["reasons"]
                 assert st_new_day["syncStatus"]["lastSyncDate"] == "2027-01-01"
@@ -1513,11 +1530,13 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             assert "Biblioteca.xlsx" in sync_state["bibliotecaSecondaryFiles"]
             assert "Sala_Provveditori.xlsx" in sync_state["salaProvveditoriSecondaryFiles"]
 
-            # Test anti-manomissione 1: contenuto alterato su .xlsx -> ripristino forzato + riapplicazione read-only
+            # Test anti-manomissione 1: contenuto alterato su .xlsx -> lettura passiva non riscrive, refresh esplicito ripristina + read-only
             target_xlsx = sec / "Centro_Sociale.xlsx"
             calendar_space_reports._clear_readonly(target_xlsx)
             target_xlsx.write_bytes(b"corrotto manualmente")
-            st1 = calendar_tools.get_calendar_state()
+            st_passive = calendar_tools.get_calendar_state()
+            assert st_passive["syncStatus"]["autoSynced"] is False
+            st1 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
             assert st1["syncStatus"]["autoSynced"] is True
             assert "secondary_tampered" in st1["syncStatus"]["reasons"]
             assert "Centro_Sociale.xlsx" in st1["syncStatus"]["restoredSecondaryFiles"]
@@ -1525,20 +1544,20 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             wb_restored = openpyxl.load_workbook(target_xlsx)
             assert wb_restored.security.lockStructure is True
 
-            # Test anti-manomissione 2: rimozione solo attributo sola lettura su Biblioteca .pdf -> ripristino automatico
+            # Test anti-manomissione 2: rimozione solo attributo sola lettura su Biblioteca .pdf -> ripristino su refresh esplicito
             target_bib_pdf = bib / "Biblioteca.pdf"
             calendar_space_reports._clear_readonly(target_bib_pdf)
             assert calendar_space_reports.is_file_readonly(target_bib_pdf) is False
-            st2 = calendar_tools.get_calendar_state()
+            st2 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
             assert "secondary_tampered" in st2["syncStatus"]["reasons"]
             assert "Biblioteca.pdf" in st2["syncStatus"]["restoredSecondaryFiles"]
             assert calendar_space_reports.is_file_readonly(target_bib_pdf) is True
 
-            # Test anti-manomissione 3: alterazione Sala Provveditori .docx -> ripristino automatico
+            # Test anti-manomissione 3: alterazione Sala Provveditori .docx -> ripristino su refresh esplicito
             target_prov_docx = prov / "Sala_Provveditori.docx"
             calendar_space_reports._clear_readonly(target_prov_docx)
             target_prov_docx.write_bytes(b"alterato")
-            st3 = calendar_tools.get_calendar_state()
+            st3 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
             assert "secondary_tampered" in st3["syncStatus"]["reasons"]
             assert "Sala_Provveditori.docx" in st3["syncStatus"]["restoredSecondaryFiles"]
             assert calendar_space_reports.is_file_readonly(target_prov_docx) is True

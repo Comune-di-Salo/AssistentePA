@@ -25,7 +25,7 @@ Standard obbligatorio per ogni commit, modifica a schemi dati/cartelle condivise
   - `engine/startup_safety.py` (`DEFAULT_MIN_REQUIRED_VERSION`, fallback da allineare quando cambia `version.json`)
 - **Documentazione e note di rilascio**:
   - `CHANGELOG.md` (estratto automaticamente da `.github/workflows/release.yml` tramite intestazione `## [<versione>]`)
-  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.10` (stabile) / `v0.15.10-beta.1` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale in sola lettura all'avvio, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
+  - `README.md` (**stato attuale rilevato**: allineato a `v0.15.12` (stabile) / `v0.15.12-beta.1` (beta) con Funzione Manifestazioni, Statistiche calendario, persistenza `keep-alive` Funzioni, Dashboard Home, Calendario condiviso SharePoint A4 verticale in sola lettura all'avvio e sulla Dashboard senza upload automatici dei PDF, Edit PDF/AcroForm/PagoPA, OCR ibrido, disinstallazione sicura solo binari e backup automatico. Nota: `.github/workflows/release.yml` include `README.md` e `CHANGELOG.md` in `paths-ignore`, quindi la build parte solo quando cambia `version` nei `package.json`).
 - **Fallback statici non primari**:
   - `installer.iss` (`#define MyAppVersion` / `#define AppChannel`, sovrascritti dalla CI con `/DMyAppVersion` e `/DAppChannel`)
   - `modern-react/src/App.tsx` (`FALLBACK_VERSION`, usato solo se `pkg.version` mancasse)
