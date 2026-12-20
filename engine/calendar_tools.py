@@ -1972,7 +1972,7 @@ def _config_sync_signature(cfg: dict[str, Any]) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
-def get_calendar_state() -> dict[str, Any]:
+def get_calendar_state(*, allow_auto_sync: bool = False) -> dict[str, Any]:
     cfg = get_calendar_config()
     root_str = cfg["rootDir"]
     if not root_str:
@@ -2015,7 +2015,7 @@ def get_calendar_state() -> dict[str, Any]:
     version_blocked = bool(safety["versionPolicy"]["blocked"])
     suspended_paths = list(safety["paths"]["suspendedSyncTargets"])
     db_ready = bool(exists and "root" not in suspended_paths and "database" not in suspended_paths)
-    if db_ready and writable and not version_blocked:
+    if allow_auto_sync and db_ready and writable and not version_blocked:
         ensure_data_structure(root, cfg)
     spaces = load_spaces(root) if db_ready else [dict(s) for s in DEFAULT_SPACES]
     events = load_events(root, spaces) if db_ready else []
@@ -2028,14 +2028,20 @@ def get_calendar_state() -> dict[str, Any]:
         "lastExported": "",
     }
     trash: list[dict[str, Any]] = []
+    local_last_sync = ""
+    if db_ready:
+        try:
+            local_last_sync = str(_load_local_sync_state(root).get("lastSyncDate") or "")
+        except Exception:
+            local_last_sync = ""
     sync_status: dict[str, Any] = {
         "autoSynced": False,
         "reasons": [],
         "locked": [],
         "restoredSecondaryFiles": [],
-        "lastSyncDate": "",
+        "lastSyncDate": local_last_sync,
     }
-    if db_ready and writable and not version_blocked:
+    if allow_auto_sync and db_ready and writable and not version_blocked:
         try:
             purge_expired_trash(root)
         except Exception:
@@ -3272,8 +3278,8 @@ def reset_shutdown_backup_guard() -> None:
 
 
 def sync_calendar_on_startup() -> dict[str, Any]:
-    """Sincronizza all'avvio del backend locale se configurato (cambio data o modifiche SharePoint)
-    ed esegue la pulizia dei backup scaduti senza riscrivere o copiare i file `evt_*.json`."""
+    """Esegue all'avvio i controlli di sicurezza in sola lettura e la sola pulizia dei backup scaduti,
+    senza rigenerare PDF/export né riscrivere o copiare i file `evt_*.json` su SharePoint/OneDrive."""
     try:
         cfg = get_calendar_config()
         safety = startup_safety.run_startup_safety_checks(cfg, run_migration=False)
@@ -3288,14 +3294,23 @@ def sync_calendar_on_startup() -> dict[str, Any]:
         root = Path(root_str)
         if not root.is_dir() or not check_folder_writable(root):
             return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
-        ensure_data_structure(root, cfg)
         try:
             purge_expired_trash(root)
         except Exception:
             pass
-        res = sync_if_needed(root, cfg)
-        res["startupBackup"] = None
-        return res
+        last_sync_date = ""
+        try:
+            last_sync_date = str(_load_local_sync_state(root).get("lastSyncDate") or "")
+        except Exception:
+            last_sync_date = ""
+        return {
+            "autoSynced": False,
+            "reasons": [],
+            "locked": [],
+            "restoredSecondaryFiles": [],
+            "lastSyncDate": last_sync_date,
+            "startupBackup": None,
+        }
     except Exception:
         return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
 
@@ -3340,7 +3355,7 @@ def refresh_calendar_from_sharepoint() -> dict[str, Any]:
     prev_fp = str(local_state.get("eventsFingerprint") or "")
     cur_fp = compute_events_fingerprint(root)
     external_changes = bool(prev_fp and prev_fp != cur_fp)
-    state = get_calendar_state()
+    state = get_calendar_state(allow_auto_sync=True)
     sync_reasons = list((state.get("syncStatus") or {}).get("reasons") or [])
     return {
         "state": state,

@@ -29,12 +29,12 @@
   - Gli hash SHA-256 sono salvati localmente in `calendar_sync_state.json` (`config_store.get_data_dir()`). Ad ogni sync o refresh (`detect_secondary_tampering()`), file alterati, mancanti o sbloccati vengono temporaneamente sbloccati, sovrascritti forzatamente dal DB `.json` e reimpostati in sola lettura.
 - **Resilienza anti-lock**: scrittura atomica su file temporaneo + `os.replace()`; eventuali `PermissionError` (file aperto in Word/Excel) saltano il singolo file con avviso non bloccante senza interrompere la sincronizzazione.
 
-## 5. Trigger automatici multi-utente (`sync_if_needed()`, `sync_calendar_on_startup()`)
+## 5. Trigger di sincronizzazione ed export multi-utente (`publish_exports()`, `refresh_calendar_from_sharepoint()`)
 - Stato locale per-PC salvato in `calendar_sync_state.json` (`lastSyncDate`, `eventsFingerprint` da `mtime_ns` + `size`, `configSignature`, `secondaryFiles` SHA-256).
-- Scatto automatico della sincronizzazione e dello scorrimento finestra `oggi -> oggi + 6 mesi`:
-  1. Ad ogni aggiunta, modifica, spostamento, importazione o cancellazione eventi / spazi.
-  2. All'avvio del backend (`sync_calendar_on_startup()`), all'apertura del Calendario e al cambio della data giornaliera/anno (`lastSyncDate < oggi`).
-  3. Su focus finestra (`focus` / `visibilitychange`), controllo periodico o pulsante Aggiorna quando `compute_events_fingerprint()` rileva modifiche `.json` di colleghi su SharePoint.
+- **Sola lettura all'avvio e sulla Dashboard**: `sync_calendar_on_startup()` e `get_calendar_state()` (avvio app, mount/focus Dashboard Home `"Caricamento avvisi dal calendario…"`, apertura Calendario/Manifestazioni e letture stato `GET /api/calendar/state`) **non rigenerano né scrivono mai** i PDF/DOCX/XLSX export né i file `evt_*.json` su SharePoint/OneDrive (evitando upload automatici superflui).
+- **Rigenerazione export su azione esplicita**:
+  1. Ad ogni aggiunta, modifica, spostamento, importazione, ripristino o cancellazione effettiva di eventi / spazi (`publish_exports()`).
+  2. Su click esplicito di rigenerazione/export (`POST /api/calendar/export`) o del pulsante manuale **Aggiorna / Rileggi da SharePoint** (`POST /api/calendar/refresh` → `refresh_calendar_from_sharepoint()` → `get_calendar_state(allow_auto_sync=True)` → `sync_if_needed()`).
 
 ## 6. Retention backup e pulizia anagrafica sale
 - **Cestino / Backup SharePoint**: gli eventi eliminati con "Elimina tutti" vengono salvati in `_dati_calendario/_backup_eventi/<timestamp>/` nella cartella SharePoint condivisa (retrocompatibile in lettura con eventuali snapshot già in `<root>/_backup_eventi/`) con ispezione Time-Machine e rimozione automatica dopo **30 giorni** (`TRASH_RETENTION_DAYS = 30`, `purge_expired_trash()`).

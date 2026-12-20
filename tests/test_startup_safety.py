@@ -338,12 +338,102 @@ def test_legacy_residues_detection_archive_and_ignore():
     _with_isolated_env(_run)
 
 
+def test_startup_and_dashboard_state_never_rewrite_export_pdfs():
+    """Avvio server e mount Dashboard (GET /api/calendar/state) non devono mai rigenerare o
+    riscrivere i PDF principali (`uso_interno`, `pubblico`, `ANC`), gli altri export o `evt_*.json`."""
+    import datetime as dt_mod
+    from unittest import mock
+
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="safety_no_pdf_upload_") as r_dir:
+            root = Path(r_dir)
+            real_window = calendar_tools.rolling_export_window
+
+            with mock.patch.object(
+                calendar_tools,
+                "rolling_export_window",
+                side_effect=lambda today=None: real_window(today or dt_mod.date(2026, 12, 20)),
+            ):
+                calendar_tools.save_calendar_config({
+                    "rootDir": str(root),
+                    "autoExport": True,
+                })
+                calendar_tools.save_event(root, {
+                    "title": "Evento Natale",
+                    "startDate": "2026-12-22",
+                    "space": "Sala Provveditori",
+                    "visibility": "pubblico",
+                    "ancRequested": True,
+                    "ancNotes": "Presidio ingresso",
+                })
+                calendar_tools.publish_exports(root)
+
+            export_targets = [
+                root / "Calendario_Eventi_uso_interno.pdf",
+                root / "Calendario_Eventi_pubblico.pdf",
+                root / "Calendario_Eventi_ANC.pdf",
+                root / "Calendario_Eventi.docx",
+                root / "Calendario_Eventi.xlsx",
+            ]
+            for p in export_targets:
+                assert p.is_file(), f"Export atteso mancante: {p.name}"
+
+            e_dir = root / "_dati_calendario" / "eventi"
+            # Simula: 1) nuovo PC (stato sync locale cancellato), 2) giorno successivo, 3) nuovo evt_*.json da collega
+            sync_state_file = config_store.get_data_dir() / "calendar_sync_state.json"
+            if sync_state_file.is_file():
+                sync_state_file.unlink()
+
+            colleague_ev = calendar_tools.normalize_event({
+                "id": "evt_20261224_collega",
+                "title": "Incontro Collega",
+                "startDate": "2026-12-24",
+                "space": "Biblioteca Auditorium",
+            })
+            (e_dir / f"{colleague_ev['id']}.json").write_text(
+                json.dumps(colleague_ev, indent=2), encoding="utf-8"
+            )
+
+            export_mtimes_before = {p.name: p.stat().st_mtime_ns for p in export_targets}
+            export_bytes_before = {p.name: p.read_bytes() for p in export_targets}
+            evt_mtimes_before = {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")}
+            evt_bytes_before = {p.name: p.read_bytes() for p in e_dir.glob("*.json")}
+
+            time.sleep(0.03)
+            with mock.patch.object(
+                calendar_tools,
+                "rolling_export_window",
+                side_effect=lambda today=None: real_window(today or dt_mod.date(2026, 12, 21)),
+            ):
+                startup_res = calendar_tools.sync_calendar_on_startup()
+                assert startup_res["autoSynced"] is False
+
+                dash_state = calendar_tools.get_calendar_state()
+                assert dash_state["syncStatus"]["autoSynced"] is False
+                # Gli avvisi Dashboard leggono comunque il nuovo evento del collega in memoria
+                assert any(ev["title"] == "Incontro Collega" for ev in dash_state["events"])
+
+                # Zero riscritture / upload di PDF, DOCX, XLSX e evt_*.json
+                assert {p.name: p.stat().st_mtime_ns for p in export_targets} == export_mtimes_before
+                assert {p.name: p.read_bytes() for p in export_targets} == export_bytes_before
+                assert {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")} == evt_mtimes_before
+                assert {p.name: p.read_bytes() for p in e_dir.glob("*.json")} == evt_bytes_before
+
+                # Il click esplicito su "Aggiorna / Rileggi da SharePoint" continua invece a riallineare
+                ref_res = calendar_tools.refresh_calendar_from_sharepoint()
+                assert ref_res["state"]["syncStatus"]["autoSynced"] is True
+                assert {p.name: p.stat().st_mtime_ns for p in e_dir.glob("*.json")} == evt_mtimes_before
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_version_comparison_parity()
     test_path_validation_suspends_sync_without_recreating_missing_dirs()
     test_obsolete_version_blocks_sharepoint_writes_and_sync()
     test_idempotent_json_migration_preserves_past_and_future_events()
     test_legacy_residues_detection_archive_and_ignore()
+    test_startup_and_dashboard_state_never_rewrite_export_pdfs()
     print("OK — test_startup_safety.py: tutti i test superati.")
 
 

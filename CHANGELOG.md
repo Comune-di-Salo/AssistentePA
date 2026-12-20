@@ -5,6 +5,14 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.12-beta.1] - 2026-12-21
+### Zero rigenerazione/upload PDF Calendario all'avvio e sulla Dashboard
+- **Sola lettura sugli export all'avvio e su `GET /api/calendar/state` (`engine/calendar_tools.py`, `docs/skills/calendar_sync.md`)**: rimossa la chiamata a `sync_if_needed()` / `publish_exports()` e `ensure_data_structure()` da `sync_calendar_on_startup()` e dal percorso di default (`allow_auto_sync=False`) di `get_calendar_state()`, eliminando la rigenerazione e il ricaricamento OneDrive di `Calendario_Eventi_uso_interno.pdf`, `Calendario_Eventi_pubblico.pdf`, `Calendario_Eventi_ANC.pdf`, `.docx`, `.xlsx` e report sale all'avvio dell'app e durante *"Caricamento avvisi dal calendario…"* sulla Dashboard (senza toccare i file `evt_*.json`).
+- **Riallineamento esplicito preservato (`engine/calendar_tools.py`)**: il pulsante manuale **Aggiorna / Rileggi da SharePoint** (`POST /api/calendar/refresh` → `refresh_calendar_from_sharepoint()`) continua a invocare `get_calendar_state(allow_auto_sync=True)` per forzare l'eventuale riallineamento con SharePoint; tutte le scritture/eliminazioni/importazioni eventi e il pulsante esplicito di export continuano a rigenerare i file.
+- **Test (`tests/test_startup_safety.py`, `tests/test_calendar_tools.py`)**: aggiunto il test di regressione `test_startup_and_dashboard_state_never_rewrite_export_pdfs` e aggiornati i test di `external_changes`, `daily_rollover` e anti-manomissione secondaria.
+
+---
+
 ## [0.15.11-beta.1] - 2026-12-19
 ### Protocollo rilasci snellito (menu a 3 opzioni e stop polling CI)
 - **Skill e regole di rilascio (`docs/skills/release_protocol.md`, `.agents/skills/release-protocol/SKILL.md`, `.antigravityrules`, `AGENTS.md`)**: rimossa la 4ª voce manuale *"Altro"* dal selettore interattivo di `committa` (già integrata come *Other* da `ask_question`) ed eliminato il polling automatico post-push su GitHub Actions a favore dell'invio immediato del link diretto al workflow.
