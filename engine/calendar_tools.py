@@ -1580,6 +1580,12 @@ def save_event(
             existing_raw = None
             existing_created_by = None
         _assert_expected_updated_at(existing_raw, expected_updated_at)
+        if isinstance(existing_raw, dict) and str(existing_raw.get("updatedAt") or "").strip() == now_iso:
+            bumped = dt.datetime.now().replace(microsecond=0) + dt.timedelta(seconds=1)
+            now_iso = bumped.isoformat()
+            base["updatedAt"] = now_iso
+            if audit_now is not None:
+                audit_now["at"] = now_iso[:40]
 
     count = max(1, min(52, int(repeat_weeks or 1)))
     if count == 1 and is_existing_update and isinstance(existing_raw, dict):
