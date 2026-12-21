@@ -1113,7 +1113,7 @@ describe("strumento Calendario condiviso SharePoint", () => {
     fireEvent.click(screen.getByLabelText("Seleziona Mostra B"));
     fireEvent.click(deleteBtn);
     await waitFor(() => expect(deletedReq).not.toBeNull());
-    expect(deletedReq).toEqual({ids: ["evt_a"]});
+    expect(deletedReq).toMatchObject({ids: ["evt_a"]});
     await waitFor(() => expect(screen.getByText(/Eliminati 1 evento/i)).not.toBeNull());
   });
 

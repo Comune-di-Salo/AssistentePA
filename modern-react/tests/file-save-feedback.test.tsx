@@ -78,6 +78,7 @@ describe("notifica percorso download globale", () => {
 
   it("mostra il percorso esatto di salvataggio in Oscura dati (PDFTools redact)", async () => {
     const {saveFile, openFolder} = installDesktopMock("C:\\Privacy");
+    const futureDate = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/redact") {
         return {
@@ -147,6 +148,7 @@ describe("notifica percorso download globale", () => {
 
   it("mostra il percorso esatto di salvataggio in Edit PDF", async () => {
     const {saveFile, openFolder} = installDesktopMock("C:\\EditPDF");
+    const futureDate = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/edit-pdf/upload") {
         return {
@@ -196,6 +198,7 @@ describe("notifica percorso download globale", () => {
   it("mostra il percorso esatto di salvataggio in QR Code Generator", async () => {
     const {saveFile, openFolder} = installDesktopMock("C:\\QR");
     vi.stubGlobal("URL", {...URL, createObjectURL: vi.fn(() => "blob:qr-preview"), revokeObjectURL: vi.fn()});
+    const futureDate = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/qr/status") return {ok: true, json: async () => ({preloadedLogoAvailable: false})};
       if (url === "/api/qr/generate") return {ok: true, blob: async () => new Blob(["PNG"], {type: "image/png"})};
@@ -220,6 +223,7 @@ describe("notifica percorso download globale", () => {
 
   it("mostra il percorso esatto di salvataggio nell'export di Calendario", async () => {
     const {saveFile, openFolder} = installDesktopMock("C:\\CalendarioExport");
+    const futureDate = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/calendar/state") {
         return {
@@ -236,8 +240,8 @@ describe("notifica percorso download globale", () => {
                 id: "evt_1",
                 title: "Consiglio Comunale",
                 description: "",
-                startDate: "2026-12-20",
-                endDate: "2026-12-20",
+                startDate: futureDate,
+                endDate: futureDate,
                 startTime: "18:00",
                 endTime: "20:00",
                 openingTime: "",
@@ -314,6 +318,7 @@ describe("notifica percorso download globale", () => {
 
   it("mostra il percorso esatto di salvataggio in Trasparenza PA (conversione PDF/A)", async () => {
     const {saveFile, openFolder} = installDesktopMock("C:\\Trasparenza");
+    const futureDate = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/trasparenza/config") {
         return {
