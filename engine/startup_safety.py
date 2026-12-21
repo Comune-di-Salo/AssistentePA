@@ -21,7 +21,7 @@ from typing import Any
 
 import config_store
 
-DEFAULT_MIN_REQUIRED_VERSION = "0.15.0-beta.8"
+DEFAULT_MIN_REQUIRED_VERSION = "0.15.13-beta.1"
 SCHEMA_VERSION = 2
 ARCHIVE_SUBDIR = "_archivio_obsoleti"
 LEGACY_AUDIT_FALLBACK_NAME = "Autore non registrato"

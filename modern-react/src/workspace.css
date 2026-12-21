@@ -629,6 +629,8 @@
 .calExtendedCardTop{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px}
 .calExtendedSched{font-size:11.5px;color:#415b76}
 .calOpenBadge{font-size:9.5px;font-weight:900;padding:2px 6px;border-radius:6px;background:#147b73;color:#fff;display:inline-block}
+.calLockBadge{font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;background:var(--warn);color:var(--paper);display:inline-flex;align-items:center;gap:4px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calFormFieldset{border:0;padding:0;margin:0;display:contents;min-width:0}
 .calExtendedToggleBox{background:#f3f7ff;border:1px solid #cdddf6;border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .calExtendedToggleBox small{font-size:11px;color:#4f6985}
 .calScheduleBox{background:#f8fbfa;border:1px solid #d5e5dd;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}

@@ -5,6 +5,16 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.13-beta.1] - 2026-12-21
+### Lock per singolo evento, presenza operatore in tempo reale e controllo conflitti
+- **Lock collaborativo su SharePoint (`engine/calendar_tools.py`, `server.py`)**: introdotti i file di lock temporanei `_dati_calendario/locks/<event_id>.lock.json` con TTL di 60 secondi e heartbeat automatico ogni 18 secondi (`GET /api/calendar/locks`, `POST /api/calendar/locks/acquire`, `POST /api/calendar/locks/release`).
+- **Presenza operatore e sola lettura nella UI (`modern-react/src/CalendarTool.tsx`, `types.ts`, `workspace.css`)**: polling ogni 6 secondi sullo stato dei lock con badge uniforme `🔒 In modifica: Nome Cognome` in tutte le viste (Tabella/Prossimi 30 giorni, Prolungati, Mese, Elenco). Se un collega sta modificando l'evento, la modale si apre in sola lettura (campi e pulsanti *Salva*/*Elimina* disabilitati, banner con orario di inizio) e si riabilita automaticamente ricaricando i dati aggiornati al rilascio del lock.
+- **Protezione anti-sovrascrittura (`save_event()`, `move_event()`, `delete_event()`, `mark_anc_notified()`)**: controllo del lock attivo e verifica di concorrenza ottimistica (`expectedUpdatedAt` vs `updatedAt` su disco) con errore `409 Conflict` esplicito che indica l'autore della modifica recente e invita a chiudere e attendere l'aggiornamento.
+- **Compatibilità SharePoint (`version.json`, `engine/startup_safety.py`)**: `min_required_version` aggiornata a `0.15.13-beta.1`.
+- **Test (`tests/test_calendar_tools.py`)**: aggiunto `test_event_locks_and_optimistic_concurrency`.
+
+---
+
 ## [0.15.12-beta.1] - 2026-12-21
 ### Zero rigenerazione/upload PDF Calendario all'avvio e sulla Dashboard
 - **Sola lettura sugli export all'avvio e su `GET /api/calendar/state` (`engine/calendar_tools.py`, `docs/skills/calendar_sync.md`)**: rimossa la chiamata a `sync_if_needed()` / `publish_exports()` e `ensure_data_structure()` da `sync_calendar_on_startup()` e dal percorso di default (`allow_auto_sync=False`) di `get_calendar_state()`, eliminando la rigenerazione e il ricaricamento OneDrive di `Calendario_Eventi_uso_interno.pdf`, `Calendario_Eventi_pubblico.pdf`, `Calendario_Eventi_ANC.pdf`, `.docx`, `.xlsx` e report sale all'avvio dell'app e durante *"Caricamento avvisi dal calendario…"* sulla Dashboard (senza toccare i file `evt_*.json`).

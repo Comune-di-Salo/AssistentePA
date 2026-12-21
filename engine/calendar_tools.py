@@ -41,6 +41,8 @@ import startup_safety
 
 DATA_SUBDIR = "_dati_calendario"
 EVENTS_SUBDIR = "eventi"
+LOCKS_SUBDIR = "locks"
+EVENT_LOCK_TTL_SECONDS = 60
 SPACES_FILE = "spazi.json"
 META_FILE = "meta.json"
 TRASH_SUBDIR = "_backup_eventi"
@@ -460,6 +462,241 @@ def _data_dir(root: Path) -> Path:
 
 def _events_dir(root: Path) -> Path:
     return root / DATA_SUBDIR / EVENTS_SUBDIR
+
+
+def _locks_dir(root: Path) -> Path:
+    return root / DATA_SUBDIR / LOCKS_SUBDIR
+
+
+class CalendarConflictError(ValueError):
+    """Errore sollevato quando un evento è bloccato o è stato modificato da un altro operatore."""
+
+    def __init__(self, message: str, *, code: str = "EVENT_CONFLICT", holder_name: str = "", at: str = ""):
+        super().__init__(message)
+        self.code = code
+        self.holder_name = holder_name
+        self.at = at
+
+
+def _validate_event_id(event_id: str) -> str:
+    safe_id = str(event_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
+        raise ValueError("Identificativo evento non valido")
+    return safe_id
+
+
+def _parse_iso_dt_utc(value: Any) -> dt.datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone(dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def _format_hhmm(value: Any) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return "--:--"
+    try:
+        parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone()
+        return parsed.strftime("%H:%M")
+    except Exception:
+        return raw[11:16] if len(raw) >= 16 and raw[10] in ("T", " ") else "--:--"
+
+
+def _resolve_operator_identity(operator: dict[str, Any] | None = None) -> tuple[str, str]:
+    src = operator if isinstance(operator, dict) else config_store.get_operator_profile()
+    norm = config_store.normalize_operator_profile(src)
+    name = str(norm.get("full_name") or "").strip() or "Operatore"
+    email = str(norm.get("email") or "").strip().lower()
+    return name, email
+
+
+def _is_same_lock_holder(lock: dict[str, Any], *, session_id: str = "", operator: dict[str, Any] | None = None) -> bool:
+    sid = str(session_id or "").strip()
+    lock_sid = str(lock.get("sessionId") or "").strip()
+    if sid and lock_sid:
+        return sid == lock_sid
+    _, email = _resolve_operator_identity(operator)
+    lock_email = str(lock.get("holderEmail") or "").strip().lower()
+    if email and lock_email:
+        return email == lock_email
+    return False
+
+
+def _read_active_lock_file(path: Path, *, now_utc: dt.datetime | None = None) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    event_id = str(raw.get("eventId") or path.name.removesuffix(".lock.json")).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", event_id):
+        return None
+    exp = _parse_iso_dt_utc(raw.get("expiresAt"))
+    cur_utc = now_utc or dt.datetime.now(dt.timezone.utc)
+    if exp is None or exp <= cur_utc:
+        return None
+    acquired_at = str(raw.get("acquiredAt") or raw.get("updatedAt") or "")
+    return {
+        "eventId": event_id,
+        "holderName": str(raw.get("holderName") or "").strip() or "Un collega",
+        "holderEmail": str(raw.get("holderEmail") or "").strip().lower(),
+        "sessionId": str(raw.get("sessionId") or "").strip(),
+        "acquiredAt": acquired_at,
+        "updatedAt": str(raw.get("updatedAt") or acquired_at),
+        "expiresAt": str(raw.get("expiresAt") or ""),
+        "startedHHMM": _format_hhmm(acquired_at),
+    }
+
+
+def list_event_locks(root: Path) -> dict[str, dict[str, Any]]:
+    """Legge i lock attivi (non scaduti) in `_dati_calendario/locks/` in sola lettura."""
+    l_dir = _locks_dir(root)
+    if not l_dir.is_dir():
+        return {}
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    locks: dict[str, dict[str, Any]] = {}
+    try:
+        entries = sorted(l_dir.glob("*.lock.json"))
+    except OSError:
+        return {}
+    for path in entries:
+        lock = _read_active_lock_file(path, now_utc=now_utc)
+        if lock:
+            locks[lock["eventId"]] = lock
+    return locks
+
+
+def get_event_lock(root: Path, event_id: str) -> dict[str, Any] | None:
+    safe_id = _validate_event_id(event_id)
+    path = _locks_dir(root) / f"{safe_id}.lock.json"
+    if not path.is_file():
+        return None
+    return _read_active_lock_file(path)
+
+
+def acquire_event_lock(
+    root: Path,
+    event_id: str,
+    *,
+    session_id: str = "",
+    operator: dict[str, Any] | None = None,
+    ttl_seconds: int = EVENT_LOCK_TTL_SECONDS,
+) -> dict[str, Any]:
+    """Acquisisce o rinnova il lock su un evento. Non sovrascrive un lock attivo altrui."""
+    startup_safety.assert_version_compatible(root)
+    if not check_folder_writable(root):
+        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
+    safe_id = _validate_event_id(event_id)
+    l_dir = _locks_dir(root)
+    l_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = l_dir / f"{safe_id}.lock.json"
+    existing = _read_active_lock_file(lock_path) if lock_path.is_file() else None
+    if existing and not _is_same_lock_holder(existing, session_id=session_id, operator=operator):
+        return {"acquired": False, "lockedByOther": True, "lock": existing}
+    holder_name, holder_email = _resolve_operator_identity(operator)
+    now_local = dt.datetime.now().astimezone()
+    ttl = max(15, min(300, int(ttl_seconds or EVENT_LOCK_TTL_SECONDS)))
+    expires_local = now_local + dt.timedelta(seconds=ttl)
+    acquired_at = existing["acquiredAt"] if existing and existing.get("acquiredAt") else now_local.isoformat(timespec="seconds")
+    payload = {
+        "eventId": safe_id,
+        "holderName": holder_name,
+        "holderEmail": holder_email,
+        "sessionId": str(session_id or "").strip(),
+        "acquiredAt": acquired_at,
+        "updatedAt": now_local.isoformat(timespec="seconds"),
+        "expiresAt": expires_local.isoformat(timespec="seconds"),
+        "startedHHMM": _format_hhmm(acquired_at),
+    }
+    _atomic_write_json(lock_path, payload)
+    return {"acquired": True, "lockedByOther": False, "lock": payload}
+
+
+def release_event_lock(
+    root: Path,
+    event_id: str,
+    *,
+    session_id: str = "",
+    operator: dict[str, Any] | None = None,
+) -> bool:
+    """Rilascia il lock dell'evento solo se appartiene alla sessione/operatore corrente (o è scaduto)."""
+    safe_id = _validate_event_id(event_id)
+    lock_path = _locks_dir(root) / f"{safe_id}.lock.json"
+    if not lock_path.is_file():
+        return False
+    existing = _read_active_lock_file(lock_path)
+    if existing and not _is_same_lock_holder(existing, session_id=session_id, operator=operator):
+        return False
+    try:
+        lock_path.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def release_all_session_locks(root: Path, *, session_id: str = "", operator: dict[str, Any] | None = None) -> int:
+    """Rimuove tutti i lock intestati alla sessione/operatore corrente."""
+    l_dir = _locks_dir(root)
+    if not l_dir.is_dir():
+        return 0
+    removed = 0
+    for path in list(l_dir.glob("*.lock.json")):
+        existing = _read_active_lock_file(path)
+        if existing is None or _is_same_lock_holder(existing, session_id=session_id, operator=operator):
+            try:
+                path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _assert_event_unlocked(
+    root: Path,
+    event_id: str,
+    *,
+    session_id: str = "",
+    operator: dict[str, Any] | None = None,
+) -> None:
+    lock = get_event_lock(root, event_id)
+    if lock and not _is_same_lock_holder(lock, session_id=session_id, operator=operator):
+        holder = lock.get("holderName") or "Un collega"
+        hhmm = lock.get("startedHHMM") or "--:--"
+        raise CalendarConflictError(
+            f"{holder} sta modificando questo evento dalle {hhmm}. Attendi che termini la modifica.",
+            code="EVENT_LOCKED",
+            holder_name=holder,
+            at=hhmm,
+        )
+
+
+def _assert_expected_updated_at(existing_raw: dict[str, Any] | None, expected_updated_at: str | None) -> None:
+    exp = str(expected_updated_at or "").strip()
+    if not exp or not isinstance(existing_raw, dict):
+        return
+    actual = str(existing_raw.get("updatedAt") or "").strip()
+    if actual and actual != exp:
+        upd = _normalize_audit_entry(
+            existing_raw.get("updated_by") if existing_raw.get("updated_by") is not None else existing_raw.get("updatedBy")
+        )
+        who = (upd.get("full_name") if upd else "") or "Un altro operatore"
+        hhmm = _format_hhmm((upd.get("at") if upd else "") or actual)
+        raise CalendarConflictError(
+            f"{who} ha appena salvato una modifica a questo evento. Chiudi l'evento, attendi che si aggiorni con la versione più recente e poi procedi con la tua modifica.",
+            code="EVENT_MODIFIED",
+            holder_name=who,
+            at=hhmm,
+        )
 
 
 def check_folder_writable(root: Path) -> bool:
@@ -1309,6 +1546,8 @@ def save_event(
     repeat_weeks: int = 1,
     validate_required: bool = False,
     operator: dict[str, Any] | None = None,
+    expected_updated_at: str | None = None,
+    session_id: str = "",
 ) -> list[dict[str, Any]]:
     startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
@@ -1331,6 +1570,7 @@ def save_event(
     existing_created_by: dict[str, str] | None = None
     existing_raw: dict[str, Any] | None = None
     if is_existing_update:
+        _assert_event_unlocked(root, base["id"], session_id=session_id, operator=operator)
         try:
             existing_raw = json.loads(existing_path.read_text(encoding="utf-8"))
             existing_created_by = _normalize_audit_entry(
@@ -1339,6 +1579,7 @@ def save_event(
         except Exception:
             existing_raw = None
             existing_created_by = None
+        _assert_expected_updated_at(existing_raw, expected_updated_at)
 
     count = max(1, min(52, int(repeat_weeks or 1)))
     if count == 1 and is_existing_update and isinstance(existing_raw, dict):
@@ -1381,6 +1622,8 @@ def save_event(
         saved.append(ev_out)
 
     _touch_meta(root, exported=False)
+    if is_existing_update:
+        release_event_lock(root, base["id"], session_id=session_id, operator=operator)
     return saved
 
 
@@ -1390,14 +1633,14 @@ def mark_anc_notified(
     *,
     notified: bool = True,
     operator: dict[str, Any] | None = None,
+    session_id: str = "",
 ) -> dict[str, Any]:
     """Segna un evento con richiesta ANC come già notificato (o da notificare) ad ANC."""
     startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
-    safe_id = str(event_id or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
-        raise ValueError("Identificativo evento non valido")
+    safe_id = _validate_event_id(event_id)
+    _assert_event_unlocked(root, safe_id, session_id=session_id, operator=operator)
     target = _events_dir(root) / f"{safe_id}.json"
     if not target.is_file():
         raise FileNotFoundError("Evento non trovato nella cartella calendario")
@@ -1427,18 +1670,21 @@ def move_event(
     new_start_date: str,
     *,
     operator: dict[str, Any] | None = None,
+    expected_updated_at: str | None = None,
+    session_id: str = "",
 ) -> dict[str, Any]:
     startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
-    safe_id = str(event_id or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
-        raise ValueError("Identificativo evento non valido")
+    safe_id = _validate_event_id(event_id)
+    _assert_event_unlocked(root, safe_id, session_id=session_id, operator=operator)
     target = _events_dir(root) / f"{safe_id}.json"
     if not target.is_file():
         raise FileNotFoundError("Evento non trovato nella cartella calendario")
     spaces = load_spaces(root)
-    ev = normalize_event(json.loads(target.read_text(encoding="utf-8")), spaces)
+    existing_raw = json.loads(target.read_text(encoding="utf-8"))
+    _assert_expected_updated_at(existing_raw, expected_updated_at)
+    ev = normalize_event(existing_raw, spaces)
     old_start = _parse_iso_date(ev["startDate"])
     old_end = _parse_iso_date(ev["endDate"])
     new_start = _parse_iso_date(new_start_date)
@@ -1622,17 +1868,30 @@ def clear_all_events(root: Path) -> int:
     return removed
 
 
-def delete_event(root: Path, event_id: str) -> bool:
+def delete_event(
+    root: Path,
+    event_id: str,
+    *,
+    operator: dict[str, Any] | None = None,
+    expected_updated_at: str | None = None,
+    session_id: str = "",
+) -> bool:
     startup_safety.assert_version_compatible(root)
     if not check_folder_writable(root):
         raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
-    safe_id = str(event_id or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
-        raise ValueError("Identificativo evento non valido")
+    safe_id = _validate_event_id(event_id)
+    _assert_event_unlocked(root, safe_id, session_id=session_id, operator=operator)
     target = _events_dir(root) / f"{safe_id}.json"
     if not target.is_file():
         return False
+    if expected_updated_at:
+        try:
+            existing_raw = json.loads(target.read_text(encoding="utf-8"))
+        except Exception:
+            existing_raw = None
+        _assert_expected_updated_at(existing_raw, expected_updated_at)
     target.unlink()
+    release_event_lock(root, safe_id, session_id=session_id, operator=operator)
     _touch_meta(root, exported=False)
     return True
 
@@ -1998,6 +2257,7 @@ def get_calendar_state(*, allow_auto_sync: bool = False) -> dict[str, Any]:
             "exportFiles": [],
             "trash": [],
             "lastBackupAt": "",
+            "eventLocks": {},
             "syncStatus": {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""},
             "operatorProfile": config_store.get_operator_profile(),
             "versionBlocked": bool(safety["versionPolicy"]["blocked"]),
@@ -2063,6 +2323,7 @@ def get_calendar_state(*, allow_auto_sync: bool = False) -> dict[str, Any]:
     year_exports = _describe_year_exports(root, cfg["filePrefix"]) if db_ready else []
     win_start, win_end = rolling_export_window()
     last_backup_at = str(trash[0].get("createdAt") or "") if trash else ""
+    event_locks = list_event_locks(root) if db_ready else {}
     return {
         "configured": True,
         "exists": exists,
@@ -2079,6 +2340,7 @@ def get_calendar_state(*, allow_auto_sync: bool = False) -> dict[str, Any]:
         "rollingWindow": {"start": win_start.isoformat(), "end": win_end.isoformat()},
         "trash": trash,
         "lastBackupAt": last_backup_at,
+        "eventLocks": event_locks,
         "syncStatus": sync_status,
         "operatorProfile": config_store.get_operator_profile(),
         "versionBlocked": version_blocked,
@@ -3624,7 +3886,7 @@ def build_export_files_zip(file_ids: list[str], cfg: dict[str, Any] | None = Non
 # Eliminazione multipla, eliminazione massiva con backup 30 giorni e ripristino
 # ---------------------------------------------------------------------------
 
-def delete_events(root: Path, ids: list[str]) -> dict[str, Any]:
+def delete_events(root: Path, ids: list[str], *, session_id: str = "", operator: dict[str, Any] | None = None) -> dict[str, Any]:
     """Elimina più eventi (file JSON) gestendo in modo sicuro eventuali file bloccati.
     Restituisce conteggio, ID eliminati, anni coinvolti ed eventuali file bloccati."""
     startup_safety.assert_version_compatible(root)
@@ -3636,9 +3898,18 @@ def delete_events(root: Path, ids: list[str]) -> dict[str, Any]:
     deleted = 0
     deleted_ids: list[str] = []
     locked: list[dict[str, str]] = []
+    active_locks = list_event_locks(root)
     for safe_id in dict.fromkeys(clean_ids):
         target = _events_dir(root) / f"{safe_id}.json"
         if not target.is_file():
+            continue
+        ev_lock = active_locks.get(safe_id)
+        if ev_lock and not _is_same_lock_holder(ev_lock, session_id=session_id, operator=operator):
+            locked.append({
+                "format": "json",
+                "filename": target.name,
+                "reason": f"In modifica da {ev_lock.get('holderName') or 'un collega'} dalle {ev_lock.get('startedHHMM') or '--:--'}.",
+            })
             continue
         ev_years: set[int] = set()
         try:

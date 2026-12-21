@@ -362,6 +362,17 @@ export type CalendarTrashSnapshot = {
   summaryTruncated?: boolean;
 };
 
+export type CalendarEventLock = {
+  eventId: string;
+  holderName: string;
+  holderEmail?: string;
+  sessionId?: string;
+  acquiredAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  startedHHMM?: string;
+};
+
 export type CalendarStateResponse = {
   configured: boolean;
   exists: boolean;
@@ -392,6 +403,7 @@ export type CalendarStateResponse = {
   };
   trash?: CalendarTrashSnapshot[];
   lastBackupAt?: string;
+  eventLocks?: Record<string, CalendarEventLock>;
   syncStatus?: CalendarSyncStatus;
   operatorProfile?: OperatorProfile;
   versionBlocked?: boolean;
