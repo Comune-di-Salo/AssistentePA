@@ -3187,7 +3187,7 @@ def _build_anc_doc_spec(events: list[dict[str, Any]], meta: dict[str, Any]):
             p_ev.append(cel.TextItem(ev["organizer"], italic=True, color=C["muted"], size_pt=FS["ev_org"], space_after=2.5))
         ev_spaces = get_event_spaces(ev)
         for idx_sp, sp_item in enumerate(ev_spaces):
-            sp_meta = _find_space_meta(sp_item, spaces or DEFAULT_SPACES)
+            sp_meta = _find_space_meta(sp_item, DEFAULT_SPACES)
             raw_col = sp_meta["color"] if sp_meta else (ev.get("spaceColor", "#e2e8f0") if idx_sp == 0 else "#e2e8f0")
             bg = _normalize_hex_color(raw_col).lstrip("#").upper()
             fg = _contrast_text_color("#" + bg).lstrip("#").upper()

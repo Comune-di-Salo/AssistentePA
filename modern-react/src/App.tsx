@@ -81,7 +81,7 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.15.14";
+const FALLBACK_VERSION = pkg.version || "0.15.14-beta.3";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
