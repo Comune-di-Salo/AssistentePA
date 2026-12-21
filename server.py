@@ -326,6 +326,15 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self.fail(exc)
             return
+        if path == "/api/calendar/locks":
+            try:
+                cfg = calendar_tools.get_calendar_config()
+                root_str = str(cfg.get("rootDir") or "").strip()
+                locks = calendar_tools.list_event_locks(Path(root_str)) if (root_str and Path(root_str).is_dir()) else {}
+                self.respond(200, as_json({"eventLocks": locks}))
+            except Exception as exc:
+                self.fail(exc)
+            return
         if path == "/api/calendar/stats/data":
             try:
                 import calendar_stats_report
@@ -1016,6 +1025,8 @@ class Handler(SimpleHTTPRequestHandler):
                     event_payload,
                     repeat_weeks=repeat_weeks,
                     validate_required=validate_required,
+                    expected_updated_at=data.get("expectedUpdatedAt"),
+                    session_id=str(data.get("sessionId") or ""),
                 )
                 export_res = None
                 if cfg.get("autoExport"):
@@ -1072,6 +1083,7 @@ class Handler(SimpleHTTPRequestHandler):
                     root,
                     str(data.get("id") or ""),
                     notified=bool(data.get("notified", True)),
+                    session_id=str(data.get("sessionId") or ""),
                 )
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"event": updated, "state": state}))
@@ -1084,7 +1096,13 @@ class Handler(SimpleHTTPRequestHandler):
                 root = Path(cfg["rootDir"])
                 ev_id = str(data.get("id") or "")
                 old_years = calendar_tools.event_years_by_ids(root, [ev_id])
-                moved = calendar_tools.move_event(root, ev_id, str(data.get("startDate") or ""))
+                moved = calendar_tools.move_event(
+                    root,
+                    ev_id,
+                    str(data.get("startDate") or ""),
+                    expected_updated_at=data.get("expectedUpdatedAt"),
+                    session_id=str(data.get("sessionId") or ""),
+                )
                 export_res = None
                 if cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
@@ -1098,7 +1116,12 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 years = calendar_tools.event_years_by_ids(root, [str(data.get("id") or "")])
-                deleted = calendar_tools.delete_event(root, str(data.get("id") or ""))
+                deleted = calendar_tools.delete_event(
+                    root,
+                    str(data.get("id") or ""),
+                    expected_updated_at=data.get("expectedUpdatedAt"),
+                    session_id=str(data.get("sessionId") or ""),
+                )
                 export_res = None
                 if deleted and cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg, extra_years=years)
@@ -1111,7 +1134,11 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
-                res = calendar_tools.delete_events(root, [str(x) for x in (data.get("ids") or [])])
+                res = calendar_tools.delete_events(
+                    root,
+                    [str(x) for x in (data.get("ids") or [])],
+                    session_id=str(data.get("sessionId") or ""),
+                )
                 export_res = None
                 if res.get("deletedCount", 0) and cfg.get("autoExport"):
                     export_res = calendar_tools.publish_exports(root, cfg, extra_years=set(res.get("years") or []))
@@ -1202,6 +1229,31 @@ class Handler(SimpleHTTPRequestHandler):
                 self.request_json()
                 self.respond(200, as_json(calendar_tools.refresh_calendar_from_sharepoint()))
                 return
+            if path == "/api/calendar/locks/acquire":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    raise ValueError("Configura prima la cartella SharePoint del calendario.")
+                root = Path(cfg["rootDir"])
+                res = calendar_tools.acquire_event_lock(
+                    root,
+                    str(data.get("eventId") or ""),
+                    session_id=str(data.get("sessionId") or ""),
+                )
+                self.respond(200, as_json({**res, "eventLocks": calendar_tools.list_event_locks(root)}))
+                return
+            if path == "/api/calendar/locks/release":
+                data = self.request_json()
+                cfg = calendar_tools.get_calendar_config()
+                if not cfg["rootDir"]:
+                    self.respond(200, as_json({"released": False, "eventLocks": {}}))
+                    return
+                root = Path(cfg["rootDir"])
+                ev_id = str(data.get("eventId") or "").strip()
+                sid = str(data.get("sessionId") or "")
+                released = calendar_tools.release_event_lock(root, ev_id, session_id=sid) if ev_id else False
+                self.respond(200, as_json({"released": released, "eventLocks": calendar_tools.list_event_locks(root)}))
+                return
             if path == "/api/calendar/backup/shutdown":
                 self.request_json()
                 self.respond(200, as_json(calendar_tools.backup_calendar_on_shutdown()))
@@ -1282,6 +1334,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.respond(200, as_json(res))
                 return
             self.fail("Funzione non disponibile", 404)
+        except calendar_tools.CalendarConflictError as exc:
+            self.respond(409, as_json({
+                "error": str(exc),
+                "code": exc.code,
+                "holderName": exc.holder_name,
+                "at": exc.at,
+            }))
         except startup_safety.VersionBlockedError as exc:
             self.respond(426, as_json({
                 "error": str(exc),

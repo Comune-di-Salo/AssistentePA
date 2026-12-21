@@ -2233,6 +2233,90 @@ def test_unified_portrait_exports_no_empty_days_and_no_pdf_overlaps():
     _with_isolated_env(_run)
 
 
+def test_event_locks_and_optimistic_concurrency():
+    def _run(_cfg_dir: Path):
+        with tempfile.TemporaryDirectory(prefix="cal_locks_") as sp_dir:
+            root = Path(sp_dir)
+            calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
+            op_a = {"first_name": "Mario", "last_name": "Rossi", "email": "mario.rossi@comune.salo.bs.it"}
+            op_b = {"first_name": "Laura", "last_name": "Bianchi", "email": "laura.bianchi@comune.salo.bs.it"}
+
+            ev = calendar_tools.save_event(
+                root,
+                {"title": "Consiglio Comunale", "startDate": "2027-04-10", "space": "Sala Provveditori"},
+                operator=op_a,
+            )[0]
+            ev_id = ev["id"]
+            orig_updated_at = ev["updatedAt"]
+
+            # 1) Operatore A acquisisce il lock; Operatore B viene bloccato
+            acq_a = calendar_tools.acquire_event_lock(root, ev_id, session_id="sess-a", operator=op_a)
+            assert acq_a["acquired"] is True and acq_a["lockedByOther"] is False
+
+            acq_b = calendar_tools.acquire_event_lock(root, ev_id, session_id="sess-b", operator=op_b)
+            assert acq_b["acquired"] is False and acq_b["lockedByOther"] is True
+            assert acq_b["lock"]["holderName"] == "Mario Rossi"
+
+            # 2) Operatore B non può rilasciare il lock di A né salvare/eliminare/spostare
+            assert calendar_tools.release_event_lock(root, ev_id, session_id="sess-b", operator=op_b) is False
+            try:
+                calendar_tools.save_event(
+                    root,
+                    {**ev, "title": "Modifica non autorizzata"},
+                    operator=op_b,
+                    session_id="sess-b",
+                )
+                raise AssertionError("Atteso CalendarConflictError per evento bloccato")
+            except calendar_tools.CalendarConflictError as exc:
+                assert exc.code == "EVENT_LOCKED"
+                assert "Mario Rossi" in str(exc)
+
+            # 3) Rilascio da parte di A -> A salva -> B prova a salvare con expected_updated_at vecchio
+            assert calendar_tools.release_event_lock(root, ev_id, session_id="sess-a", operator=op_a) is True
+            assert calendar_tools.list_event_locks(root) == {}
+
+            saved_a = calendar_tools.save_event(
+                root,
+                {**ev, "title": "Consiglio Comunale (Aggiornato)"},
+                operator=op_a,
+                expected_updated_at=orig_updated_at,
+                session_id="sess-a",
+            )[0]
+            assert saved_a["title"] == "Consiglio Comunale (Aggiornato)"
+
+            try:
+                calendar_tools.save_event(
+                    root,
+                    {**ev, "title": "Sovrascrittura tardiva di B"},
+                    operator=op_b,
+                    expected_updated_at=orig_updated_at,
+                    session_id="sess-b",
+                )
+                raise AssertionError("Atteso CalendarConflictError per conflitto optimistic concurrency")
+            except calendar_tools.CalendarConflictError as exc:
+                assert exc.code == "EVENT_MODIFIED"
+                assert "Mario Rossi" in str(exc)
+                assert "Chiudi l'evento" in str(exc)
+
+            # 4) Lock scaduto viene ignorato da list_event_locks e può essere acquisito da B
+            lock_path = root / "_dati_calendario" / "locks" / f"{ev_id}.lock.json"
+            calendar_tools._atomic_write_json(lock_path, {
+                "eventId": ev_id,
+                "holderName": "Mario Rossi",
+                "holderEmail": op_a["email"],
+                "sessionId": "sess-a",
+                "acquiredAt": "2020-01-01T10:00:00+01:00",
+                "updatedAt": "2020-01-01T10:00:00+01:00",
+                "expiresAt": "2020-01-01T10:01:00+01:00",
+            })
+            assert calendar_tools.list_event_locks(root) == {}
+            acq_b2 = calendar_tools.acquire_event_lock(root, ev_id, session_id="sess-b", operator=op_b)
+            assert acq_b2["acquired"] is True
+            assert calendar_tools.release_event_lock(root, ev_id, session_id="sess-b", operator=op_b) is True
+
+    _with_isolated_env(_run)
+
+
 def main():
     test_single_folder_storage_crud_move_and_conflicts()
     test_exports_docx_xlsx_pdf_and_roundtrip_import()
@@ -2255,6 +2339,7 @@ def main():
     test_calendar_config_blocks_app_dir_and_appdata_paths()
     test_auto_backups_refresh_and_downloadable_exports()
     test_unified_portrait_exports_no_empty_days_and_no_pdf_overlaps()
+    test_event_locks_and_optimistic_concurrency()
     print("OK — test_calendar_tools.py: tutti i test superati.")
 
 

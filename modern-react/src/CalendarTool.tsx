@@ -26,6 +26,7 @@ import type {
   CalendarCategory,
   CalendarDomain,
   CalendarEvent,
+  CalendarEventLock,
   CalendarExtendedSchedule,
   CalendarImportResult,
   CalendarNature,
@@ -820,6 +821,16 @@ export function CalendarTool({
   const [newSpaceDomain, setNewSpaceDomain] = React.useState<CalendarDomain>("spazi");
 
   // Modale Evento
+  const sessionIdRef = React.useRef<string>(
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `cal_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
+  const [eventLocks, setEventLocks] = React.useState<Record<string, CalendarEventLock>>({});
+  const editingUpdatedAtRef = React.useRef<string>("");
+  const wasLockedByOtherRef = React.useRef<boolean>(false);
+  const lastLockHolderNameRef = React.useRef<string>("");
+  const [modalLockInfoNote, setModalLockInfoNote] = React.useState("");
   const [eventModalOpen, setEventModalOpen] = React.useState(false);
   const [eventDraft, setEventDraft] = React.useState<EventDraft>(() => makeEmptyDraft(todayIso(), []));
   const [editingAudit, setEditingAudit] = React.useState<{created_by?: EventAuditMeta | null; updated_by?: EventAuditMeta | null} | null>(null);
@@ -877,6 +888,7 @@ export function CalendarTool({
       lastRefreshRef.current = Date.now();
       lastKnownDateRef.current = todayIso();
       setCalState(data);
+      setEventLocks(data.eventLocks || {});
       syncFormFromState(data);
       const lockedItems = data.syncStatus?.locked || [];
       if (lockedItems.length > 0) {
@@ -925,12 +937,35 @@ export function CalendarTool({
         loadState(true);
       }
     }, 60000);
+    const locksTimer = window.setInterval(async () => {
+      if (document.visibilityState === "hidden" || busy || operatorBlocked) return;
+      try {
+        const res = await apiJson("/api/calendar/locks");
+        if (res && typeof res.eventLocks === "object") {
+          setEventLocks(res.eventLocks || {});
+        }
+      } catch {
+        // Ignora errori transitori di polling lock
+      }
+    }, 6000);
     return () => {
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.clearInterval(timer);
+      window.clearInterval(locksTimer);
     };
   }, [backupModalOpen, busy, downloadModalOpen, eventModalOpen, importModalOpen, isActive, isCalReady, loadState, operatorBlocked, settingsOpen]);
+
+  const getOtherEventLock = React.useCallback((eventId: string): CalendarEventLock | null => {
+    if (!eventId) return null;
+    const lock = eventLocks[eventId];
+    if (!lock) return null;
+    if (lock.sessionId && lock.sessionId === sessionIdRef.current) return null;
+    return lock;
+  }, [eventLocks]);
+
+  const activeModalLock = eventModalOpen && eventDraft.id ? getOtherEventLock(eventDraft.id) : null;
+  const canEditEvent = Boolean(calState?.writable) && !activeModalLock;
 
   React.useEffect(() => {
     if (calState) onStateChange?.(calState);
@@ -1166,24 +1201,35 @@ export function CalendarTool({
     }
   };
 
-  const openNewEvent = (dateStr?: string) => {
-    if (!calState?.writable || operatorBlocked) return;
-    const baseDate = dateStr || isoDate(cursorYear, cursorMonth, 1);
-    setEventDraft(makeEmptyDraft(baseDate, calState.spaces));
-    setEditingAudit(null);
-    setSpaceOtherMode(false);
-    setSpaceOtherText("");
-    setSpaceOtherColor("#94a3b8");
-    setOrganizerMode("");
-    setOrganizerOtherText("");
-    setFormValidationError("");
-    setTagInput("");
-    setEventModalOpen(true);
-  };
+  const releaseLockQuietly = React.useCallback((eventId: string) => {
+    if (!eventId) return;
+    fetch("/api/calendar/locks/release", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({eventId, sessionId: sessionIdRef.current}),
+    })
+      .then(r => r.json().catch(() => null))
+      .then(res => {
+        if (res && typeof res.eventLocks === "object") {
+          setEventLocks(res.eventLocks || {});
+        }
+      })
+      .catch(() => {});
+  }, []);
 
-  const openEditEvent = (ev: CalendarEvent) => {
+  const closeEventModal = React.useCallback(() => {
+    const idToRelease = eventDraft.id;
+    setEventModalOpen(false);
+    wasLockedByOtherRef.current = false;
+    lastLockHolderNameRef.current = "";
+    setModalLockInfoNote("");
+    if (idToRelease) releaseLockQuietly(idToRelease);
+  }, [eventDraft.id, releaseLockQuietly]);
+
+  const applyEventToDraft = React.useCallback((ev: CalendarEvent) => {
     const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
     const parsedOrg = parseOrganizerChoice(ev.organizer || "");
+    editingUpdatedAtRef.current = ev.updatedAt || "";
     setEditingAudit({
       created_by: ev.created_by ?? null,
       updated_by: ev.updated_by ?? null,
@@ -1227,9 +1273,105 @@ export function CalendarTool({
     setSpaceOtherColor(ev.spaceColor || "#94a3b8");
     setOrganizerMode(parsedOrg.mode);
     setOrganizerOtherText(parsedOrg.other);
+  }, [calState?.spaces]);
+
+  const openNewEvent = (dateStr?: string) => {
+    if (!calState?.writable || operatorBlocked) return;
+    const baseDate = dateStr || isoDate(cursorYear, cursorMonth, 1);
+    editingUpdatedAtRef.current = "";
+    wasLockedByOtherRef.current = false;
+    lastLockHolderNameRef.current = "";
+    setModalLockInfoNote("");
+    setEventDraft(makeEmptyDraft(baseDate, calState.spaces));
+    setEditingAudit(null);
+    setSpaceOtherMode(false);
+    setSpaceOtherText("");
+    setSpaceOtherColor("#94a3b8");
+    setOrganizerMode("");
+    setOrganizerOtherText("");
     setFormValidationError("");
+    setTagInput("");
     setEventModalOpen(true);
   };
+
+  const openEditEvent = (ev: CalendarEvent) => {
+    const existingLock = getOtherEventLock(ev.id);
+    wasLockedByOtherRef.current = Boolean(existingLock);
+    lastLockHolderNameRef.current = existingLock?.holderName || "";
+    setModalLockInfoNote("");
+    applyEventToDraft(ev);
+    setFormValidationError("");
+    setEventModalOpen(true);
+    if (calState?.writable && !operatorBlocked) {
+      apiJson("/api/calendar/locks/acquire", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({eventId: ev.id, sessionId: sessionIdRef.current}),
+      })
+        .then(res => {
+          if (res && typeof res.eventLocks === "object") {
+            setEventLocks(res.eventLocks || {});
+          }
+          if (res?.lockedByOther && res?.lock) {
+            wasLockedByOtherRef.current = true;
+            lastLockHolderNameRef.current = res.lock.holderName || "";
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  React.useEffect(() => {
+    if (!eventModalOpen || !eventDraft.id || !calState?.writable) return;
+    const evId = eventDraft.id;
+    if (activeModalLock) {
+      wasLockedByOtherRef.current = true;
+      lastLockHolderNameRef.current = activeModalLock.holderName;
+      return;
+    }
+    if (wasLockedByOtherRef.current) {
+      wasLockedByOtherRef.current = false;
+      const prevHolder = lastLockHolderNameRef.current || "Il collega";
+      lastLockHolderNameRef.current = "";
+      (async () => {
+        try {
+          const data = (await apiJson("/api/calendar/state")) as CalendarStateResponse;
+          setCalState(data);
+          setEventLocks(data.eventLocks || {});
+          const fresh = (data.events || []).find(x => x.id === evId);
+          if (fresh) applyEventToDraft(fresh);
+          const acq = await apiJson("/api/calendar/locks/acquire", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({eventId: evId, sessionId: sessionIdRef.current}),
+          });
+          if (acq && typeof acq.eventLocks === "object") {
+            setEventLocks(acq.eventLocks || {});
+          }
+          if (!acq?.lockedByOther) {
+            setModalLockInfoNote(`${prevHolder} ha terminato: evento aggiornato.`);
+          }
+        } catch {
+          // Ignora errori transitori
+        }
+      })();
+      return;
+    }
+    const hb = window.setInterval(() => {
+      apiJson("/api/calendar/locks/acquire", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({eventId: evId, sessionId: sessionIdRef.current}),
+      })
+        .then(res => {
+          if (res && typeof res.eventLocks === "object") {
+            setEventLocks(res.eventLocks || {});
+          }
+        })
+        .catch(() => {});
+    }, 18000);
+    return () => window.clearInterval(hb);
+  }, [activeModalLock, applyEventToDraft, calState?.writable, eventDraft.id, eventModalOpen]);
 
   const openEditEventRef = React.useRef(openEditEvent);
   openEditEventRef.current = openEditEvent;
@@ -1312,6 +1454,8 @@ export function CalendarTool({
         event: candidateEvent,
         repeatWeeks: eventDraft.id ? 1 : Math.max(1, Number(eventDraft.repeatWeeks) || 1),
         validateRequired: true,
+        expectedUpdatedAt: eventDraft.id ? editingUpdatedAtRef.current : undefined,
+        sessionId: sessionIdRef.current,
       };
       const res = await apiJson("/api/calendar/events", {
         method: "POST",
@@ -1319,8 +1463,9 @@ export function CalendarTool({
         body: JSON.stringify(payload),
       });
       setCalState(res.state);
+      setEventLocks(res.state?.eventLocks || {});
       setSpacesDraft(res.state.spaces);
-      setEventModalOpen(false);
+      closeEventModal();
       const savedCount = (res.saved || []).length;
       setNotice(
         (eventDraft.id
@@ -1345,9 +1490,10 @@ export function CalendarTool({
       const res = await apiJson("/api/calendar/events/anc-notified", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id: eventId, notified}),
+        body: JSON.stringify({id: eventId, notified, sessionId: sessionIdRef.current}),
       });
       setCalState(res.state);
+      setEventLocks(res.state?.eventLocks || {});
       setNotice(
         notified
           ? `Richiesta ANC per «${label}» segnata come notificata.`
@@ -1369,10 +1515,15 @@ export function CalendarTool({
       const res = await apiJson("/api/calendar/events/delete", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id: eventId}),
+        body: JSON.stringify({
+          id: eventId,
+          expectedUpdatedAt: eventDraft.id === eventId ? editingUpdatedAtRef.current : undefined,
+          sessionId: sessionIdRef.current,
+        }),
       });
       setCalState(res.state);
-      setEventModalOpen(false);
+      setEventLocks(res.state?.eventLocks || {});
+      closeEventModal();
       setNotice(`Evento «${label}» eliminato.` + summarizeExport(res.exportResult));
     } catch (err: any) {
       setError(err?.message || String(err));
@@ -1739,7 +1890,7 @@ export function CalendarTool({
       const res = await apiJson("/api/calendar/events/delete-many", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ids}),
+        body: JSON.stringify({ids, sessionId: sessionIdRef.current}),
       });
       setCalState(res.state);
       const remainingValid = new Set((res.state?.events || []).map((e: CalendarEvent) => e.id));
@@ -1775,7 +1926,12 @@ export function CalendarTool({
       const res = await apiJson("/api/calendar/events/move", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id: eventId, startDate: targetDate}),
+        body: JSON.stringify({
+          id: eventId,
+          startDate: targetDate,
+          expectedUpdatedAt: ev.updatedAt || "",
+          sessionId: sessionIdRef.current,
+        }),
       });
       setCalState(res.state);
       setNotice(`Spostato «${ev.title}» al ${formatDateIt(targetDate)}.` + summarizeExport(res.exportResult));
@@ -2305,6 +2461,7 @@ export function CalendarTool({
       const hasAnc = Boolean(ev.ancRequested || (ev.serviceNote && ev.serviceNote.toLowerCase().includes("anc")));
       const ancDetail = (ev.ancNotes || (ev.serviceNote && ev.serviceNote.toUpperCase() !== "ANC" ? ev.serviceNote : "")).trim();
       const extraNote = (ev.internalNotes || (!hasAnc ? ev.serviceNote : "") || "").trim();
+      const evLock = getOtherEventLock(ev.id);
 
       return (
         <tr key={`${ev.id}-${dayIso}-${evIdx}`} className={rowCls} onClick={() => openEditEvent(ev)}>
@@ -2340,6 +2497,11 @@ export function CalendarTool({
                 {ev.category === "condominiale" && <span className="calWeddingBadge">CONDOMINIALE</span>}{" "}
                 {ev.category === "chiusura" && <span className="calCloseBadge">LOGISTICA</span>}{" "}
                 <strong className="calEvTitleBig">{ev.title}</strong>
+                {evLock && (
+                  <span className="calLockBadge" title={`${evLock.holderName} sta modificando questo evento dalle ${evLock.startedHHMM || "--:--"}`}>
+                    🔒 In modifica: {evLock.holderName}
+                  </span>
+                )}
               </div>
               {ev.startDate !== ev.endDate && (
                 <div className="calEvSpanLine">
@@ -2904,6 +3066,7 @@ export function CalendarTool({
                 {activeExtendedEvents.map(ev => {
                   const schedSummary = formatExtendedSchedule(ev.schedule);
                   const isChecked = Boolean(selectedListIds[ev.id]);
+                  const evLock = getOtherEventLock(ev.id);
                   const cardBtn = (
                     <button
                       type="button"
@@ -2921,6 +3084,11 @@ export function CalendarTool({
                             style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
                           >
                             {ev.space}
+                          </span>
+                        )}
+                        {evLock && (
+                          <span className="calLockBadge" title={`${evLock.holderName} sta modificando questo evento dalle ${evLock.startedHHMM || "--:--"}`}>
+                            🔒 In modifica: {evLock.holderName}
                           </span>
                         )}
                       </div>
@@ -3100,6 +3268,14 @@ export function CalendarTool({
                                 )}
                                 {ev.serviceNote && <span className="calAncTag">{ev.serviceNote}</span>}
                                 {hasConflict && <span className="calConflictTag">⚠</span>}
+                                {(() => {
+                                  const evLock = getOtherEventLock(ev.id);
+                                  return evLock ? (
+                                    <span className="calLockBadge" title={`${evLock.holderName} sta modificando questo evento dalle ${evLock.startedHHMM || "--:--"}`}>
+                                      🔒 In modifica: {evLock.holderName}
+                                    </span>
+                                  ) : null;
+                                })()}
                               </span>
                             </button>
                           );
@@ -3268,6 +3444,14 @@ export function CalendarTool({
                               {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
                               {(ev.tags || []).map(tag => <span key={tag} className="calSpanTag">#{tag}</span>)}
                               {(ev.ancRequested || ev.serviceNote) && <span className="calAncTag">{ev.ancNotes ? `ANC: ${ev.ancNotes}` : (ev.serviceNote || "ANC")}</span>}
+                              {(() => {
+                                const evLock = getOtherEventLock(ev.id);
+                                return evLock ? (
+                                  <span className="calLockBadge" title={`${evLock.holderName} sta modificando questo evento dalle ${evLock.startedHHMM || "--:--"}`}>
+                                    🔒 In modifica: {evLock.holderName}
+                                  </span>
+                                ) : null;
+                              })()}
                               {ev.status === "da_confermare" && <span className="calDraftBadge">Da confermare</span>}
                             </div>
                             <div className="calListAuditMeta">
@@ -3294,17 +3478,33 @@ export function CalendarTool({
 
       {/* --- Modale Crea / Modifica Evento --- */}
       {eventModalOpen && (
-        <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) setEventModalOpen(false);}}>
+        <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) closeEventModal();}}>
           <div className="dialog calModal" role="dialog" aria-modal="true" aria-labelledby="calEventDialogTitle">
             <div className="dialogTop">
               <div>
                 <div className="eyebrow">{eventDraft.id ? "MODIFICA EVENTO" : "NUOVO EVENTO"}</div>
                 <h2 id="calEventDialogTitle">{eventDraft.id ? eventDraft.title : "Aggiungi evento al calendario"}</h2>
               </div>
-              <button type="button" className="squareBtn" onClick={() => setEventModalOpen(false)}>✕</button>
+              <button type="button" className="squareBtn" onClick={closeEventModal}>✕</button>
             </div>
 
             <form className="calFormGrid" onSubmit={handleSaveEvent} noValidate>
+              {activeModalLock && (
+                <div className="calBanner error full" role="alert">
+                  <span>
+                    🔒 <strong>{activeModalLock.holderName}</strong> sta modificando questo evento dalle{" "}
+                    <strong>{activeModalLock.startedHHMM || "--:--"}</strong>. Attendi che termini la modifica.
+                  </span>
+                </div>
+              )}
+
+              {modalLockInfoNote && !activeModalLock && (
+                <div className="calBanner ok full" role="status">
+                  <span>{modalLockInfoNote}</span>
+                </div>
+              )}
+
+              <fieldset className="calFormFieldset" disabled={!canEditEvent}>
               <div className={`calReqInfoBanner full ${eventDraft.status === "da_confermare" ? "draft" : ""}`}>
                 {eventDraft.status === "da_confermare" ? (
                   <span>
@@ -3323,7 +3523,7 @@ export function CalendarTool({
               {formValidationError && (
                 <div className="calBanner error full" role="alert">
                   <span>{formValidationError}</span>
-                  {eventDraft.status === "confermato" && writable && (
+                  {eventDraft.status === "confermato" && canEditEvent && (
                     <button
                       type="button"
                       className="btn light small"
@@ -3847,15 +4047,17 @@ export function CalendarTool({
                 </div>
               )}
 
+              </fieldset>
+
               <div className="dialogActions calModalActions full">
-                {eventDraft.id && writable && (
+                {eventDraft.id && canEditEvent && (
                   <button type="button" className="btn danger small" disabled={busy} onClick={handleDeleteEvent}>
                     Elimina evento
                   </button>
                 )}
                 <div className="calModalRightActions">
-                  <button type="button" className="btn light" onClick={() => setEventModalOpen(false)}>Chiudi</button>
-                  {writable && (
+                  <button type="button" className="btn light" onClick={closeEventModal}>Chiudi</button>
+                  {canEditEvent && (
                     <button type="submit" className="btn primary" disabled={busy}>
                       {busy ? "Salvataggio…" : eventDraft.id ? "Salva modifiche" : "Aggiungi evento"}
                     </button>
