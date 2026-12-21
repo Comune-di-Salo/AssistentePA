@@ -554,14 +554,18 @@ function MultiSpaceCombobox({
                 e.preventDefault();
                 const nextActive = !otherMode;
                 onOtherModeChange?.(nextActive);
-                if (nextActive && trimmedQ && matches.length === 0) {
+                if (nextActive && trimmedQ && trimmedQ.toLowerCase() !== "altro" && matches.length === 0) {
                   onOtherTextChange?.(trimmedQ);
                 }
                 setOpen(false);
                 setQuery("");
               }}
             >
-              <span>{otherMode ? "✓ Spazio personalizzato attivo (Altro)" : "＋ Altro (aggiungi spazio personalizzato)…"}</span>
+              <span>
+                {otherMode
+                  ? "✓ + Altro (spazio personalizzato attivo)"
+                  : `+ Altro${trimmedQ && trimmedQ.toLowerCase() !== "altro" && matches.length === 0 ? `: «${trimmedQ}»` : " (specifica un altro spazio…)"}`}
+              </span>
             </button>
           )}
         </div>
@@ -570,18 +574,22 @@ function MultiSpaceCombobox({
       {allowOther && otherMode && (
         <div className="calOtherSpaceBox">
           <label className="calOtherLabel">
-            <span>Nome spazio personalizzato *</span>
+            <span>Specifica cos'è «Altro» *</span>
             <input
+              type="text"
+              required
               disabled={disabled}
               value={otherText}
+              aria-label="Specifica nuovo spazio Altro"
+              placeholder="Es. Villa Galnica / Campo sportivo…"
               onChange={e => onOtherTextChange?.(e.target.value)}
-              placeholder="Es. Sala Riunioni Piano 2"
             />
           </label>
-          {duplicateInOther && (
-            <div className="calSpaceDupWarn">
+          {duplicateInOther ? (
+            <div className="calSpaceDupWarn" role="alert">
               <span>
-                Lo spazio <strong>«{duplicateInOther.name}»</strong> esiste già nell'elenco ufficiale.
+                ⚠ Lo spazio <strong>«{otherText.trim()}»</strong> esiste già nell'elenco come{" "}
+                <strong>«{duplicateInOther.name}»</strong>.
               </span>
               <button
                 type="button"
@@ -597,29 +605,22 @@ function MultiSpaceCombobox({
                 Usa «{duplicateInOther.name}»
               </button>
             </div>
+          ) : (
+            otherText.trim() && (
+              <div className="calOtherSaveRow">
+                <small className="calOtherHint">
+                  Valore valido solo per questo evento (non viene aggiunto all'elenco predefinito degli spazi).
+                </small>
+                <input
+                  type="color"
+                  disabled={disabled}
+                  value={otherColor}
+                  title="Colore etichetta per questo evento"
+                  onChange={e => onOtherColorChange?.(e.target.value)}
+                />
+              </div>
+            )
           )}
-          <div className="calOtherSaveRow">
-            <label style={{display: "flex", alignItems: "center", gap: 6, fontSize: 12}}>
-              <span>Colore:</span>
-              <input
-                type="color"
-                disabled={disabled}
-                value={otherColor}
-                onChange={e => onOtherColorChange?.(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn light small"
-              disabled={disabled}
-              onClick={() => {
-                onOtherModeChange?.(false);
-                onOtherTextChange?.("");
-              }}
-            >
-              Annulla «Altro»
-            </button>
-          </div>
         </div>
       )}
     </div>
