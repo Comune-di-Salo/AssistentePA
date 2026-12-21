@@ -1,6 +1,7 @@
 import {getTodayIso} from "./calendarAlerts";
-import type {
-  CalendarCategory,
+import {
+  getEventRooms,
+  type CalendarCategory,
   CalendarEvent,
   CalendarNature,
   CalendarSpace,
@@ -356,39 +357,41 @@ export function buildAvailableSpaces(
     pushSpace(sp);
   }
 
-  // Assicura sempre la presenza della sala Biblioteca Aula Corsi
-  if (!seen.has("biblioteca aula corsi")) {
-    const aulaCorsi: CalendarSpace = {
-      id: "biblioteca_aula_corsi",
-      name: "Biblioteca Aula Corsi",
-      color: "#a21caf",
-      textColor: "#ffffff",
-      domain: "spazi",
-      checkConflicts: true,
-    };
-    const lastBibIdx = out.reduce(
-      (acc, item, idx) => (item.name.toLocaleLowerCase("it").startsWith("biblioteca") ? idx : acc),
-      -1
-    );
-    if (lastBibIdx >= 0) {
-      out.splice(lastBibIdx + 1, 0, aulaCorsi);
-      seen.add("biblioteca aula corsi");
-    } else {
-      pushSpace(aulaCorsi);
+  // Assicura sempre la presenza degli spazi Biblioteca ufficiali
+  const requiredBibRooms: CalendarSpace[] = [
+    {id: "biblioteca_aula_corsi", name: "Biblioteca Aula Corsi", color: "#a21caf", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+    {id: "biblioteca_esterno", name: "Biblioteca Esterno", color: "#9333ea", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+    {id: "biblioteca_aula_studio", name: "Biblioteca Aula Studio", color: "#7e22ce", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+    {id: "biblioteca_corridoio_primo_piano", name: "Biblioteca Corridoio Primo Piano", color: "#86198f", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+    {id: "biblioteca_stanza_26", name: "Biblioteca Stanza 26", color: "#6b21a8", textColor: "#ffffff", domain: "spazi", checkConflicts: true},
+  ];
+  for (const bibRoom of requiredBibRooms) {
+    const bibKey = bibRoom.name.toLocaleLowerCase("it");
+    if (!seen.has(bibKey)) {
+      const lastBibIdx = out.reduce(
+        (acc, item, idx) => (item.name.toLocaleLowerCase("it").startsWith("biblioteca") ? idx : acc),
+        -1
+      );
+      if (lastBibIdx >= 0) {
+        out.splice(lastBibIdx + 1, 0, bibRoom);
+        seen.add(bibKey);
+      } else {
+        pushSpace(bibRoom);
+      }
     }
   }
 
   for (const ev of events || []) {
-    const evSpace = String(ev.space || "").trim();
-    if (!evSpace) continue;
-    pushSpace({
-      id: evSpace.toLocaleLowerCase("it").replace(/[^a-z0-9]+/g, "_"),
-      name: evSpace,
-      color: ev.spaceColor || "#cbd5e1",
-      textColor: "#0f172a",
-      domain: ev.domain || "spazi",
-      checkConflicts: true,
-    });
+    for (const evSpace of getEventRooms(ev)) {
+      pushSpace({
+        id: evSpace.toLocaleLowerCase("it").replace(/[^a-z0-9]+/g, "_"),
+        name: evSpace,
+        color: ev.spaceColor || "#cbd5e1",
+        textColor: "#0f172a",
+        domain: ev.domain || "spazi",
+        checkConflicts: true,
+      });
+    }
   }
 
   return out;
@@ -420,8 +423,8 @@ export function filterCalendarStatsEvents(
     if (to && (!evStart || evStart > to)) return false;
 
     if (selectedSpaces.size > 0) {
-      const sp = String(ev.space || "").trim().toLocaleLowerCase("it");
-      if (!selectedSpaces.has(sp)) return false;
+      const evSpaces = getEventRooms(ev).map(s => s.toLocaleLowerCase("it"));
+      if (!evSpaces.some(s => selectedSpaces.has(s))) return false;
     }
 
     if (selectedCategories.size > 0 && !selectedCategories.has(ev.category)) {
@@ -570,19 +573,23 @@ export function computeCalendarStats(
       }
     }
 
-    const spName = String(ev.space || "").trim() || "(Non specificato)";
-    const spKey = spName.toLocaleLowerCase("it");
-    const spEntry = spaceMap.get(spKey) || {
-      name: spName,
-      color: ev.spaceColor || spaceColorMap.get(spKey) || "#94a3b8",
-      count: 0,
-      ancCount: 0,
-      confirmedCount: 0,
-    };
-    spEntry.count += 1;
-    if (anc) spEntry.ancCount += 1;
-    if (ev.status === "confermato") spEntry.confirmedCount += 1;
-    spaceMap.set(spKey, spEntry);
+    const evSpaces = getEventRooms(ev);
+    const spList = evSpaces.length > 0 ? evSpaces : ["(Non specificato)"];
+    for (let idxSp = 0; idxSp < spList.length; idxSp += 1) {
+      const spName = spList[idxSp];
+      const spKey = spName.toLocaleLowerCase("it");
+      const spEntry = spaceMap.get(spKey) || {
+        name: spName,
+        color: spaceColorMap.get(spKey) || (idxSp === 0 ? ev.spaceColor : "") || "#94a3b8",
+        count: 0,
+        ancCount: 0,
+        confirmedCount: 0,
+      };
+      spEntry.count += 1;
+      if (anc) spEntry.ancCount += 1;
+      if (ev.status === "confermato") spEntry.confirmedCount += 1;
+      spaceMap.set(spKey, spEntry);
+    }
 
     const catKey = ev.category || "evento";
     const cEntry = catMap.get(catKey) || {count: 0, ancCount: 0, confirmedCount: 0};

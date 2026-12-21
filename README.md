@@ -3,14 +3,14 @@
 Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (layout A4 verticale, import/export multi-formato, filtri personalizzati, report sale, modale *Scarica calendario* e backup automatico), funzioni **Trasparenza PA** e **Manifestazioni** (con avvisi condivisi, Calendario e Statistiche in `keep-alive`, mentre **Affidamenti diretti < 5k**, **Gestione spazi** e **Gestione palestre** restano predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.13`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.13.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.14`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.14.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.13-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.13-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.13`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.14-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.14-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.14`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,13 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.14 (Stabile) e v0.15.14-beta.1 (Beta) — Nuovi spazi Biblioteca e selezione multipla spazi
+
+La versione **Stabile (`main`, `v0.15.14`)** e la **Beta (`dev`, `v0.15.14-beta.1`)** sono allineate e introducono:
+
+- **4 nuovi spazi Biblioteca (`OFFICIAL_ROOMS` / `DEFAULT_SPACES`)**: aggiunti `Biblioteca Esterno`, `Biblioteca Aula Studio`, `Biblioteca Corridoio Primo Piano` e `Biblioteca Stanza 26` con inclusione automatica in selettori, importatori (fuzzy Levenshtein + AI `match_room_name`), filtri rapidi, filtri personalizzati, statistiche e report Biblioteca.
+- **Selezione multipla incrementale degli spazi per singolo evento**: nuovo dropdown con ricerca interna e chip rimovibili (`×`), controllo conflitti per ciascuno spazio selezionato, piena retrocompatibilità con gli `evt_*.json` storici e aggiornamento di card calendario, filtri, alert ed export (PDF/DOCX/XLSX/XML/CSV/ICS).
 
 ## Novità v0.15.12 (Stabile) e v0.15.12-beta.1 (Beta) — Zero upload PDF all'avvio e sulla Dashboard
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "min_required_version": "0.15.13-beta.1",
-  "reason": "Aggiornamento obbligatorio: lock per singolo evento su SharePoint, presenza operatore in tempo reale e controllo conflitti in salvataggio.",
+  "min_required_version": "0.15.14-beta.1",
+  "reason": "Aggiornamento obbligatorio: nuovi spazi Biblioteca e selezione multipla incrementale degli spazi per evento.",
   "updated_at": "2026-12-21"
 }

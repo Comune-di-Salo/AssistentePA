@@ -228,6 +228,10 @@ OFFICIAL_ROOMS: tuple[RoomConfig, ...] = (
     RoomConfig("biblioteca_spazio_bimbi", "Biblioteca Spazio Bimbi", "#d946ef", "#ffffff", "spazi", True),
     RoomConfig("biblioteca_salotto_cultura", "Biblioteca Salotto Cultura", "#c026d3", "#ffffff", "spazi", True),
     RoomConfig("biblioteca_aula_corsi", "Biblioteca Aula Corsi", "#a21caf", "#ffffff", "spazi", True),
+    RoomConfig("biblioteca_esterno", "Biblioteca Esterno", "#9333ea", "#ffffff", "spazi", True),
+    RoomConfig("biblioteca_aula_studio", "Biblioteca Aula Studio", "#7e22ce", "#ffffff", "spazi", True),
+    RoomConfig("biblioteca_corridoio_primo_piano", "Biblioteca Corridoio Primo Piano", "#86198f", "#ffffff", "spazi", True),
+    RoomConfig("biblioteca_stanza_26", "Biblioteca Stanza 26", "#6b21a8", "#ffffff", "spazi", True),
     RoomConfig("auditorium_ceccato", "Auditorium P. Ceccato", "#fde047", "#3b2f00", "spazi", True),
     RoomConfig("centro_sociale_sala_conferenze", "Centro Sociale Sala Conferenze", "#00d4ff", "#083344", "spazi", True, True, ("Sala Conferenze",), "centro_sociale"),
     RoomConfig("centro_sociale_saletta_ritrovo", "Centro Sociale Saletta di ritrovo", "#22d3ee", "#083344", "spazi", True, True, ("Saletta di ritrovo",), "centro_sociale"),
@@ -249,6 +253,34 @@ OFFICIAL_ROOMS: tuple[RoomConfig, ...] = (
 def get_centro_sociale_rooms(rooms: Sequence[RoomConfig] = OFFICIAL_ROOMS) -> list[RoomConfig]:
     """Restituisce tutte le sale contrassegnate come appartenenti al Centro Sociale."""
     return [room for room in rooms if room.is_centro_sociale]
+
+
+def get_event_spaces(raw: Mapping[str, Any] | CalendarEvent | None) -> list[str]:
+    """Restituisce l'elenco ordinato e deduplicato degli spazi associati a un evento."""
+    if raw is None:
+        return []
+    if isinstance(raw, CalendarEvent):
+        if raw.spaces:
+            return list(raw.spaces)
+        return [raw.space] if raw.space else []
+    raw_list = raw.get("spaces")
+    if not isinstance(raw_list, (list, tuple)):
+        raw_list = raw.get("rooms")
+    out: list[str] = []
+    seen: set[str] = set()
+    if isinstance(raw_list, (list, tuple)):
+        for item in raw_list:
+            clean = re.sub(r"\s+", " ", str(item or "")).strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                out.append(clean)
+    if out:
+        return out
+    single = re.sub(r"\s+", " ", str(raw.get("space") or "")).strip()
+    return [single] if single else []
+
+
+get_event_rooms = get_event_spaces
 
 
 def official_rooms_as_dicts() -> list[dict[str, Any]]:
@@ -411,6 +443,7 @@ class CalendarEvent:
     extended: bool = False
     schedule: CalendarExtendedSchedule = field(default_factory=CalendarExtendedSchedule)
     space: str = ""
+    spaces: list[str] = field(default_factory=list)
     space_color: str = "#e2e8f0"
     backup_space: str = ""
     category: CalendarCategory = "evento"
@@ -455,7 +488,23 @@ class CalendarEvent:
         if self.status not in VALID_STATUSES:
             raise ValueError(f"Stato non valido: {self.status!r}")
 
-        self.space = re.sub(r"\s+", " ", str(self.space or "")).strip()
+        clean_spaces: list[str] = []
+        seen_spaces: set[str] = set()
+        for item in self.spaces:
+            clean_sp = re.sub(r"\s+", " ", str(item or "")).strip()
+            if clean_sp and clean_sp.lower() not in seen_spaces:
+                seen_spaces.add(clean_sp.lower())
+                clean_spaces.append(clean_sp)
+        single_space = re.sub(r"\s+", " ", str(self.space or "")).strip()
+        if len(clean_spaces) > 1:
+            self.spaces = clean_spaces
+            self.space = ", ".join(clean_spaces)
+        elif len(clean_spaces) == 1:
+            self.spaces = []
+            self.space = clean_spaces[0]
+        else:
+            self.spaces = []
+            self.space = single_space
         self.space_color = _normalize_hex_color(self.space_color)
         self.backup_space = re.sub(r"\s+", " ", str(self.backup_space or "")).strip()
         self.tags = [str(t).strip() for t in self.tags if str(t).strip()]
@@ -495,6 +544,8 @@ class CalendarEvent:
             "internalNotes": self.internal_notes,
             "updatedAt": self.updated_at,
         }
+        if len(self.spaces) > 1:
+            payload["spaces"] = list(self.spaces)
         if self.import_meta is not None:
             payload["importMeta"] = self.import_meta.to_dict()
         if self.created_by is not None:
@@ -521,6 +572,7 @@ class CalendarEvent:
             extended=bool(raw.get("extended", False)),
             schedule=CalendarExtendedSchedule.from_dict(raw.get("schedule")),
             space=str(raw.get("space") or ""),
+            spaces=list(raw.get("spaces") or raw.get("rooms") or []),
             space_color=str(raw.get("spaceColor") or raw.get("space_color") or "#e2e8f0"),
             backup_space=str(raw.get("backupSpace") or raw.get("backup_space") or ""),
             category=str(raw.get("category") or "evento").strip().lower(),  # type: ignore[arg-type]
@@ -805,6 +857,8 @@ __all__ = [
     "VALID_VISIBILITIES",
     "asdict",
     "get_centro_sociale_rooms",
+    "get_event_rooms",
+    "get_event_spaces",
     "is_centro_sociale_room",
     "normalize_room_key",
     "official_rooms_as_dicts",

@@ -61,7 +61,7 @@
 - `engine/qr_tools.py`, `modern-react/src/QRCodeTool.tsx`, `engine/assets/comune_salo_logo.png` — generatore QR Code e asset logo comunale.
 
 ### g) Infrastruttura condivisa (`engine/core/`), script, CI e test
-- `engine/core/schemas.py`, `engine/core/__init__.py` — contratti dati condivisi e anagrafica ufficiale 23 sale.
+- `engine/core/schemas.py`, `engine/core/__init__.py` — contratti dati condivisi e anagrafica ufficiale 27 sale.
 - `engine/core/p7m.py` — sbustamento centralizzato `.p7m` / `.pdf.p7m`.
 - `engine/core/ai_adapter.py` — adapter AI compatto multi-provider con cache SHA-256 su disco.
 - `scripts/health_check.py` — smoke test rapido (< 2s) di sintassi, governance, contratti, `.p7m` e adapter AI.

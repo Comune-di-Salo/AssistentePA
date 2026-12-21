@@ -11,8 +11,9 @@ import {
   type CalendarCustomQuickFilterDraft,
   type CustomFilterDatePreset,
 } from "./calendarCustomFilters";
-import type {
-  CalendarCategory,
+import {
+  getEventRooms,
+  type CalendarCategory,
   CalendarEvent,
   CalendarNature,
   CalendarSpace,
@@ -102,7 +103,7 @@ export function CalendarCustomFilterModal({
       map.set(clean.toLocaleLowerCase("it"), {name: clean, color: sp.color});
     }
     for (const ev of events) {
-      for (const raw of [ev.space, ev.backupSpace]) {
+      for (const raw of [...getEventRooms(ev), ev.backupSpace]) {
         const clean = (raw || "").trim();
         if (!clean) continue;
         const key = clean.toLocaleLowerCase("it");
