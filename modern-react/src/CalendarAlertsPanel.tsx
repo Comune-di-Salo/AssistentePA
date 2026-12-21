@@ -2,7 +2,7 @@ import "./dashboard.css";
 import * as React from "react";
 import { formatDateItShort, type UpcomingCalendarAlerts } from "./calendarAlerts";
 import { PRIORITY_META } from "./dashboardConfig";
-import type { CalendarEvent, DashboardAlert } from "./types";
+import { getEventRooms, type CalendarEvent, type DashboardAlert } from "./types";
 
 const ALERT_GLYPHS: Record<string, string> = {
   calendar: "M4 6h16v14H4z M8 3v4 M16 3v4 M4 10h16 M9 15h6",
@@ -223,7 +223,7 @@ export function CalendarInteractiveAlerts({
                     <div className="calAlertItemMain">
                       <span className="calAlertDate">{formatDateItShort(ev.startDate)}</span>
                       <strong>{ev.title}</strong>
-                      {ev.space && <span className="calAlertSub">· {ev.space}</span>}
+                      {getEventRooms(ev).length > 0 && <span className="calAlertSub">· {getEventRooms(ev).join(", ")}</span>}
                       {ev.internalNotes && <span className="calAlertNote">({ev.internalNotes})</span>}
                     </div>
                     {onOpenEvent && (
@@ -246,7 +246,7 @@ export function CalendarInteractiveAlerts({
                     <div className="calAlertItemMain">
                       <span className="calAlertDate">{formatDateItShort(ev.startDate)}</span>
                       <strong>{ev.title}</strong>
-                      {ev.space && <span className="calAlertSub">· {ev.space}</span>}
+                      {getEventRooms(ev).length > 0 && <span className="calAlertSub">· {getEventRooms(ev).join(", ")}</span>}
                       {ev.ancNotes && <span className="calAlertAncNote">ANC: {ev.ancNotes}</span>}
                     </div>
                     <div className="calConflictRowBtns">

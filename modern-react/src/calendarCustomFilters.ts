@@ -1,6 +1,7 @@
 import {computeEventMissingFields, getTodayIso} from "./calendarAlerts";
-import type {
-  CalendarCategory,
+import {
+  getEventRooms,
+  type CalendarCategory,
   CalendarEvent,
   CalendarNature,
   CalendarStatus,
@@ -191,9 +192,9 @@ export function matchesCustomQuickFilter(
 ): boolean {
   if (filter.spaces.length > 0) {
     const selectedSpaces = new Set(filter.spaces.map(s => s.trim().toLocaleLowerCase("it")).filter(Boolean));
-    const evSpace = (ev.space || "").trim().toLocaleLowerCase("it");
+    const evSpaces = getEventRooms(ev).map(s => s.trim().toLocaleLowerCase("it"));
     const evBackup = (ev.backupSpace || "").trim().toLocaleLowerCase("it");
-    if (!selectedSpaces.has(evSpace) && !selectedSpaces.has(evBackup)) {
+    if (!evSpaces.some(s => selectedSpaces.has(s)) && !selectedSpaces.has(evBackup)) {
       return false;
     }
   }

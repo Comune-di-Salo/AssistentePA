@@ -78,7 +78,7 @@ def _check_contracts_and_p7m() -> None:
     )
 
     cs_rooms = get_centro_sociale_rooms()
-    assert len(OFFICIAL_ROOMS) == 23, f"Attese 23 sale ufficiali, trovate {len(OFFICIAL_ROOMS)}"
+    assert len(OFFICIAL_ROOMS) == 27, f"Attese 27 sale ufficiali, trovate {len(OFFICIAL_ROOMS)}"
     assert len(cs_rooms) == 6, f"Attese 6 sale Centro Sociale, trovate {len(cs_rooms)}"
     assert all(r.is_centro_sociale and r.split_report_group == "centro_sociale" for r in cs_rooms)
 

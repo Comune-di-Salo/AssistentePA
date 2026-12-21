@@ -166,6 +166,10 @@ DEFAULT_SPACES: list[dict[str, Any]] = [
     {"id": "biblioteca_spazio_bimbi", "name": "Biblioteca Spazio Bimbi", "color": "#d946ef", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "biblioteca_salotto_cultura", "name": "Biblioteca Salotto Cultura", "color": "#c026d3", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "biblioteca_aula_corsi", "name": "Biblioteca Aula Corsi", "color": "#a21caf", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_esterno", "name": "Biblioteca Esterno", "color": "#9333ea", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_aula_studio", "name": "Biblioteca Aula Studio", "color": "#7e22ce", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_corridoio_primo_piano", "name": "Biblioteca Corridoio Primo Piano", "color": "#86198f", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
+    {"id": "biblioteca_stanza_26", "name": "Biblioteca Stanza 26", "color": "#6b21a8", "textColor": "#ffffff", "domain": "spazi", "checkConflicts": True},
     {"id": "auditorium_ceccato", "name": "Auditorium P. Ceccato", "color": "#fde047", "textColor": "#3b2f00", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_sala_conferenze", "name": "Centro Sociale Sala Conferenze", "color": "#00d4ff", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
     {"id": "centro_sociale_saletta_ritrovo", "name": "Centro Sociale Saletta di ritrovo", "color": "#22d3ee", "textColor": "#083344", "domain": "spazi", "checkConflicts": True},
@@ -872,16 +876,16 @@ def _migrate_legacy_spaces(spaces: list[dict[str, Any]]) -> tuple[list[dict[str,
         insert_idx = next((i + 1 for i, s in enumerate(out) if s["id"] == "piazza_vittoria"), len(out))
         out.insert(insert_idx, dict(fossa_sp))
         changed = True
-    if not find_duplicate_space(BIBLIOTECA_AULA_CORSI_NAME, out):
-        aula_corsi_sp = next(s for s in DEFAULT_SPACES if s["id"] == "biblioteca_aula_corsi")
-        bib_indices = [
-            i for i, s in enumerate(out)
-            if str(s.get("id") or "").startswith("biblioteca_")
-            or _normalize_space_key(s.get("name", "")).startswith("biblioteca")
-        ]
-        insert_idx = (bib_indices[-1] + 1) if bib_indices else len(out)
-        out.insert(insert_idx, dict(aula_corsi_sp))
-        changed = True
+    for bib_sp in _BIBLIOTECA_NEW_SPACES:
+        if not find_duplicate_space(bib_sp["name"], out):
+            bib_indices = [
+                i for i, s in enumerate(out)
+                if str(s.get("id") or "").startswith("biblioteca_")
+                or _normalize_space_key(s.get("name", "")).startswith("biblioteca")
+            ]
+            insert_idx = (bib_indices[-1] + 1) if bib_indices else len(out)
+            out.insert(insert_idx, dict(bib_sp))
+            changed = True
     return (out, changed)
 
 
@@ -1307,6 +1311,30 @@ def _strip_audit_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any
     return cleaned
 
 
+def get_event_spaces(ev: dict[str, Any] | None) -> list[str]:
+    """Restituisce l'elenco ordinato e deduplicato degli spazi di un evento (retrocompatibile con `space` singolo)."""
+    if not isinstance(ev, dict):
+        return []
+    raw_list = ev.get("spaces")
+    if not isinstance(raw_list, (list, tuple)):
+        raw_list = ev.get("rooms")
+    out: list[str] = []
+    seen: set[str] = set()
+    if isinstance(raw_list, (list, tuple)):
+        for item in raw_list:
+            clean = re.sub(r"\s+", " ", str(item or "")).strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                out.append(clean)
+    if out:
+        return out
+    single = re.sub(r"\s+", " ", str(ev.get("space") or "")).strip()
+    return [single] if single else []
+
+
+get_event_rooms = get_event_spaces
+
+
 def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("Evento non valido")
@@ -1394,8 +1422,29 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         service_note = "" if "anc" in legacy_service.lower() else legacy_service
 
     space_list = spaces or DEFAULT_SPACES
-    space_name = canonical_space_name(str(raw.get("space") or "").strip()[:120], space_list)
-    sp_match = _find_space_meta(space_name, space_list)
+    raw_spaces_in = raw.get("spaces") if isinstance(raw.get("spaces"), list) else raw.get("rooms") if isinstance(raw.get("rooms"), list) else None
+    normalized_spaces: list[str] = []
+    seen_sp_keys: set[str] = set()
+    if raw_spaces_in is not None:
+        for item in raw_spaces_in:
+            clean_item = re.sub(r"\s+", " ", str(item or "")).strip()[:120]
+            if not clean_item:
+                continue
+            canon = canonical_space_name(clean_item, space_list)
+            k = _normalize_space_key(canon) or canon.lower()
+            if canon and k not in seen_sp_keys:
+                seen_sp_keys.add(k)
+                normalized_spaces.append(canon)
+    if not normalized_spaces:
+        single_raw = re.sub(r"\s+", " ", str(raw.get("space") or "")).strip()[:120]
+        if single_raw:
+            canon_single = canonical_space_name(single_raw, space_list)
+            if canon_single:
+                normalized_spaces.append(canon_single)
+
+    space_name = ", ".join(normalized_spaces) if len(normalized_spaces) > 1 else (normalized_spaces[0] if normalized_spaces else "")
+    first_space_name = normalized_spaces[0] if normalized_spaces else ""
+    sp_match = _find_space_meta(first_space_name, space_list)
     if raw.get("spaceColor"):
         space_color = _normalize_hex_color(str(raw.get("spaceColor")))
     elif sp_match:
@@ -1441,6 +1490,7 @@ def normalize_event(raw: dict[str, Any], spaces: list[dict[str, Any]] | None = N
         "extended": extended,
         "schedule": schedule,
         "space": space_name,
+        **({"spaces": normalized_spaces} if len(normalized_spaces) > 1 else {}),
         "spaceColor": space_color,
         "backupSpace": canonical_space_name(str(raw.get("backupSpace") or "").strip()[:120], space_list),
         "category": category,
@@ -1482,7 +1532,7 @@ def get_missing_event_fields(ev: dict[str, Any]) -> list[str]:
         missing.append("Data inizio")
     if not str(ev.get("endDate") or "").strip():
         missing.append("Data fine")
-    if not str(ev.get("space") or "").strip():
+    if not get_event_spaces(ev):
         missing.append("Spazio / Sala")
 
     if status == "da_confermare":
@@ -1728,15 +1778,22 @@ def _are_duplicate_events(ev_a: dict[str, Any], ev_b: dict[str, Any]) -> bool:
     tb = _normalize_text_key(ev_b.get("title", ""))
     if not ta or not tb:
         return False
-    sa = _normalize_space_key(ev_a.get("space", ""))
-    sb = _normalize_space_key(ev_b.get("space", ""))
+    spaces_a = [_normalize_space_key(s) for s in get_event_spaces(ev_a)]
+    spaces_b = [_normalize_space_key(s) for s in get_event_spaces(ev_b)]
+    sa = spaces_a[0] if spaces_a else ""
+    sb = spaces_b[0] if spaces_b else ""
+    compatible_spaces = (
+        not spaces_a
+        or not spaces_b
+        or any(_same_or_compatible_space(xa, xb) for xa in spaces_a for xb in spaces_b)
+    )
     if ta == tb:
         # Stesso giorno e stesso titolo normalizzato: duplicato salvo spazi chiaramente diversi ed entrambi valorizzati
-        if _same_or_compatible_space(sa, sb):
+        if compatible_spaces:
             return True
     # Confronto parole significative / similarità se stessa sala (o stesso complesso, es. Centro Sociale)
     # e stesso orario (o uno dei due vuoto)
-    if sa and sb and _same_or_compatible_space(sa, sb):
+    if spaces_a and spaces_b and compatible_spaces:
         t1, t2 = ev_a.get("startTime", ""), ev_b.get("startTime", "")
         if not t1 or not t2 or t1 == t2:
             if len(ta) >= 8 and len(tb) >= 8 and (ta in tb or tb in ta):
@@ -1964,33 +2021,37 @@ def _spaces_conflict_key(name: str, spaces: list[dict[str, Any]]) -> str | None:
 
 def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     sp_list = spaces or DEFAULT_SPACES
-    slots: dict[tuple[str, str], list[tuple[dict[str, Any], bool]]] = {}
+    slots: dict[tuple[str, str], list[tuple[dict[str, Any], bool, str]]] = {}
     for ev in events:
         if ev.get("status") == "annullato" or ev.get("category") in ("chiusura", "festivita"):
             continue
         days = _iter_event_dates(ev)
-        primary_key = _spaces_conflict_key(ev.get("space", ""), sp_list)
-        if primary_key:
+        primary_keys: set[str] = set()
+        for sp_name in get_event_spaces(ev):
+            pk = _spaces_conflict_key(sp_name, sp_list)
+            if pk and pk not in primary_keys:
+                primary_keys.add(pk)
+                for d in days:
+                    slots.setdefault((d, pk), []).append((ev, False, sp_name))
+        backup_name = str(ev.get("backupSpace") or "").strip()
+        backup_key = _spaces_conflict_key(backup_name, sp_list)
+        if backup_key and backup_key not in primary_keys:
             for d in days:
-                slots.setdefault((d, primary_key), []).append((ev, False))
-        backup_key = _spaces_conflict_key(ev.get("backupSpace", ""), sp_list)
-        if backup_key and backup_key != primary_key:
-            for d in days:
-                slots.setdefault((d, backup_key), []).append((ev, True))
+                slots.setdefault((d, backup_key), []).append((ev, True, backup_name))
 
     conflicts: list[dict[str, Any]] = []
-    seen_pairs: set[tuple[str, str, str]] = set()
+    seen_pairs: set[tuple[str, str, str, str]] = set()
     for (day, _space_key), entries in sorted(slots.items()):
         if len(entries) < 2:
             continue
         for i in range(len(entries)):
-            ev_a, is_backup_a = entries[i]
+            ev_a, is_backup_a, sp_label_a = entries[i]
             iv_a = _event_time_interval_for_day(ev_a, day)
             if iv_a is None:
                 continue
             a0, a1 = iv_a
             for j in range(i + 1, len(entries)):
-                ev_b, is_backup_b = entries[j]
+                ev_b, is_backup_b, _sp_label_b = entries[j]
                 if ev_a["id"] == ev_b["id"]:
                     continue
                 iv_b = _event_time_interval_for_day(ev_b, day)
@@ -1999,11 +2060,11 @@ def detect_conflicts(events: list[dict[str, Any]], spaces: list[dict[str, Any]] 
                 b0, b1 = iv_b
                 if a0 < b1 and b0 < a1:
                     pair = tuple(sorted((ev_a["id"], ev_b["id"])))
-                    key = (day, pair[0], pair[1])
+                    key = (day, _space_key, pair[0], pair[1])
                     if key in seen_pairs:
                         continue
                     seen_pairs.add(key)
-                    space_label = ev_a.get("backupSpace") if is_backup_a else ev_a.get("space")
+                    space_label = sp_label_a or (ev_a.get("backupSpace") if is_backup_a else ev_a.get("space"))
                     severity = "warning" if (is_backup_a or is_backup_b) else "conflict"
                     is_dup = _are_duplicate_events(ev_a, ev_b)
                     conflicts.append({
@@ -2704,17 +2765,21 @@ def _build_calendar_doc_spec(
                 if ev.get("organizer"):
                     c_ev.append(cel.TextItem(ev["organizer"], italic=True, color=C["muted"], size_pt=FS["ev_org"], space_after=2.5))
 
-                if ev.get("space"):
-                    bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
+                ev_spaces = get_event_spaces(ev)
+                for idx_sp, sp_item in enumerate(ev_spaces):
+                    sp_meta = _find_space_meta(sp_item, spaces or DEFAULT_SPACES)
+                    raw_col = sp_meta["color"] if sp_meta else (ev.get("spaceColor", "#e2e8f0") if idx_sp == 0 else "#e2e8f0")
+                    bg = _normalize_hex_color(raw_col).lstrip("#").upper()
                     fg = _contrast_text_color("#" + bg).lstrip("#").upper()
+                    is_last_sp = idx_sp == len(ev_spaces) - 1
                     c_ev.append(cel.BadgeItem(
-                        ev["space"],
+                        sp_item,
                         bg_hex=bg,
                         fg_hex=fg,
-                        prefix="Luogo:",
+                        prefix="Luogo:" if idx_sp == 0 else "",
                         prefix_color=C["muted"],
                         size_pt=FS["badge"],
-                        space_after=2.5 if ev.get("backupSpace") else 0.0,
+                        space_after=2.5 if (not is_last_sp or ev.get("backupSpace")) else 0.0,
                     ))
                 if ev.get("backupSpace"):
                     c_ev.append(cel.BadgeItem(
@@ -2959,8 +3024,9 @@ def build_xlsx_bytes(
         ws2.cell(row=sp_hdr_row, column=col).font = header_font
     by_space: dict[str, int] = {}
     for ev in active_events:
-        k = ev.get("space") or "(Non specificato)"
-        by_space[k] = by_space.get(k, 0) + 1
+        ev_spaces = get_event_spaces(ev) or ["(Non specificato)"]
+        for k in ev_spaces:
+            by_space[k] = by_space.get(k, 0) + 1
     for sp_name, cnt in sorted(by_space.items(), key=lambda x: (-x[1], x[0].lower())):
         ws2.append([sp_name, cnt])
         ws2.cell(row=ws2.max_row, column=1).font = Font(name="Calibri", size=11)
@@ -3119,17 +3185,21 @@ def _build_anc_doc_spec(events: list[dict[str, Any]], meta: dict[str, Any]):
             p_ev.append(cel.TextItem(ev["description"], color=txt_col, size_pt=FS["ev_desc"], space_after=2.0))
         if ev.get("organizer"):
             p_ev.append(cel.TextItem(ev["organizer"], italic=True, color=C["muted"], size_pt=FS["ev_org"], space_after=2.5))
-        if ev.get("space"):
-            bg = _normalize_hex_color(ev.get("spaceColor", "#e2e8f0")).lstrip("#").upper()
+        ev_spaces = get_event_spaces(ev)
+        for idx_sp, sp_item in enumerate(ev_spaces):
+            sp_meta = _find_space_meta(sp_item, spaces or DEFAULT_SPACES)
+            raw_col = sp_meta["color"] if sp_meta else (ev.get("spaceColor", "#e2e8f0") if idx_sp == 0 else "#e2e8f0")
+            bg = _normalize_hex_color(raw_col).lstrip("#").upper()
             fg = _contrast_text_color("#" + bg).lstrip("#").upper()
+            is_last_sp = idx_sp == len(ev_spaces) - 1
             p_ev.append(cel.BadgeItem(
-                ev["space"],
+                sp_item,
                 bg_hex=bg,
                 fg_hex=fg,
-                prefix="Luogo:",
+                prefix="Luogo:" if idx_sp == 0 else "",
                 prefix_color=C["muted"],
                 size_pt=FS["badge"],
-                space_after=2.5 if (ev.get("backupSpace") or is_draft) else 0.0,
+                space_after=2.5 if (not is_last_sp or ev.get("backupSpace") or is_draft) else 0.0,
             ))
         if ev.get("backupSpace"):
             p_ev.append(cel.BadgeItem(
@@ -4331,6 +4401,10 @@ _SPACE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"biblioteca[^\n]*spazio\s+bimbi|spazio\s+bimbi", re.I), "Biblioteca Spazio Bimbi"),
     (re.compile(r"biblioteca[^\n]*salotto\s+cultura|salotto\s+cultura", re.I), "Biblioteca Salotto Cultura"),
     (re.compile(r"biblioteca[^\n]*aula\s+corsi|\baula\s+corsi\b", re.I), "Biblioteca Aula Corsi"),
+    (re.compile(r"biblioteca[^\n]*aula\s+studio|\baula\s+studio\b", re.I), "Biblioteca Aula Studio"),
+    (re.compile(r"biblioteca[^\n]*corridoio(?:\s+primo\s+piano)?|\bcorridoio\s+primo\s+piano\b", re.I), "Biblioteca Corridoio Primo Piano"),
+    (re.compile(r"biblioteca[^\n]*stanza\s*26|\bstanza\s*26\b", re.I), "Biblioteca Stanza 26"),
+    (re.compile(r"biblioteca[^\n]*esterno|\besterno\s+biblioteca\b", re.I), "Biblioteca Esterno"),
     (re.compile(r"biblioteca[^\n]*auditorium|\bbiblioteca\b", re.I), "Biblioteca Auditorium"),
     (re.compile(r"auditorium[^\n]*ceccato|\bal\s+ceccato\b|\bceccato\b", re.I), "Auditorium P. Ceccato"),
     (re.compile(r"centro\s+sociale[^\n]*saletta\s+di\s+ritrovo", re.I), "Centro Sociale Saletta di ritrovo"),

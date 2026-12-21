@@ -5,7 +5,16 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
-## [0.15.13] - 2026-12-21
+## [0.15.14-beta.1] - 2026-12-21
+### Nuovi spazi Biblioteca e selezione multipla incrementale degli spazi
+- **Anagrafica ufficiale (27 sale)**: aggiunti `Biblioteca Esterno`, `Biblioteca Aula Studio`, `Biblioteca Corridoio Primo Piano` e `Biblioteca Stanza 26` in `OFFICIAL_ROOMS` (`engine/core/schemas.py`) e `DEFAULT_SPACES` (`engine/calendar_tools.py`), con migrazione automatica di `spazi.json`, pattern importer (`engine/calendar_importers.py`), fuzzy matching Levenshtein, fallback AI `match_room_name`, filtri rapidi e report Biblioteca (`engine/calendar_space_reports.py`).
+- **Selezione multipla incrementale in UI (`modern-react/src/CalendarTool.tsx`, `workspace.css`)**: nuovo selettore `MultiSpaceCombobox` con ricerca rapida interna, aggiunta incrementale, chip rimovibili con `×` e contatore; aggiornati card/viste, filtri per sala, filtri personalizzati, alert (`calendarAlerts.ts`) e statistiche (`calendarStats.ts`).
+- **Retrocompatibilità rigorosa `evt_*.json` ed export**: helper centralizzati `get_event_spaces()` / `getEventRooms()` che leggono sia `space` singolo sia `spaces: string[]` (senza riscrivere gli `evt_*.json` storici e omettendo `spaces` per eventi a spazio singolo). Controllo conflitti `detect_conflicts()` su ciascuno spazio selezionato e supporto multi-spazio in tutti gli export (PDF/DOCX/XLSX A4 verticale, XML/CSV/JSON/ICS, report sale e statistiche).
+- **Compatibilità SharePoint (`version.json`, `engine/startup_safety.py`)**: `min_required_version` aggiornata a `0.15.14-beta.1`.
+
+---
+
+## [0.15.13-beta.1] - 2026-12-21
 ### Lock per singolo evento, presenza operatore in tempo reale e controllo conflitti
 - **Lock collaborativo su SharePoint (`engine/calendar_tools.py`, `server.py`)**: introdotti i file di lock temporanei `_dati_calendario/locks/<event_id>.lock.json` con TTL di 60 secondi e heartbeat automatico ogni 18 secondi (`GET /api/calendar/locks`, `POST /api/calendar/locks/acquire`, `POST /api/calendar/locks/release`).
 - **Presenza operatore e sola lettura nella UI (`modern-react/src/CalendarTool.tsx`, `types.ts`, `workspace.css`)**: polling ogni 6 secondi sullo stato dei lock con badge uniforme `🔒 In modifica: Nome Cognome` in tutte le viste (Tabella/Prossimi 30 giorni, Prolungati, Mese, Elenco). Se un collega sta modificando l'evento, la modale si apre in sola lettura (campi e pulsanti *Salva*/*Elimina* disabilitati, banner con orario di inizio) e si riabilita automaticamente ricaricando i dati aggiornati al rilascio del lock.

@@ -22,8 +22,9 @@ import {
   type CalendarCustomQuickFilterDraft,
 } from "./calendarCustomFilters";
 import {OperatorProfileModal} from "./OperatorProfileModal";
-import type {
-  CalendarCategory,
+import {
+  getEventRooms,
+  type CalendarCategory,
   CalendarDomain,
   CalendarEvent,
   CalendarEventLock,
@@ -140,6 +141,7 @@ type EventDraft = {
   extended: boolean;
   schedule: CalendarExtendedSchedule;
   space: string;
+  spaces: string[];
   spaceColor: string;
   backupSpace: string;
   category: CalendarCategory;
@@ -176,23 +178,28 @@ const QUICK_SPACE_FILTERS: Array<{id: SpaceGroupFilter; label: string; color?: s
 
 function matchesSpaceGroup(ev: CalendarEvent, group: SpaceGroupFilter): boolean {
   if (!group) return true;
-  const sp = (ev.space || "").toLocaleLowerCase("it");
+  const spList = getEventRooms(ev).map(s => s.toLocaleLowerCase("it"));
   const bk = (ev.backupSpace || "").toLocaleLowerCase("it");
   if (group === "centro_sociale") {
-    return sp.includes("centro sociale") || bk.includes("centro sociale");
+    return spList.some(sp => sp.includes("centro sociale")) || bk.includes("centro sociale");
   }
   if (group === "biblioteca") {
-    return sp.includes("biblioteca") || bk.includes("biblioteca");
+    return spList.some(sp => sp.includes("biblioteca")) || bk.includes("biblioteca");
   }
   if (group === "sala_provveditori") {
     return (
-      sp.includes("sala provveditori") ||
-      sp.includes("sala dei provveditori") ||
+      spList.some(sp => sp.includes("sala provveditori") || sp.includes("sala dei provveditori")) ||
       bk.includes("sala provveditori") ||
       bk.includes("sala dei provveditori")
     );
   }
   return true;
+}
+
+function resolveSpaceColor(spaceName: string, spaces: CalendarSpace[], fallback: string = "#e2e8f0"): string {
+  const clean = spaceName.trim().toLocaleLowerCase("it");
+  const match = spaces.find(s => s.name.trim().toLocaleLowerCase("it") === clean);
+  return match?.color || fallback;
 }
 
 type OrganizerChoice = "" | "Comune" | "Fondazione" | "Altro";
@@ -368,6 +375,256 @@ const DIRECT_EXPORT_BUTTONS: Array<{value: ListExportFormat; label: string}> = [
   {value: "ical", label: "iCal"},
   {value: "vcs", label: "vCal"},
 ];
+
+function MultiSpaceCombobox({
+  spaces,
+  selectedSpaces,
+  onChange,
+  disabled = false,
+  placeholder = "Cerca e aggiungi uno o più spazi…",
+  ariaLabel = "Spazi o sale evento",
+  allowOther = false,
+  otherMode = false,
+  otherText = "",
+  otherColor = "#94a3b8",
+  onOtherModeChange,
+  onOtherTextChange,
+  onOtherColorChange,
+}: {
+  spaces: CalendarSpace[];
+  selectedSpaces: string[];
+  onChange: (nextSpaces: string[]) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  ariaLabel?: string;
+  allowOther?: boolean;
+  otherMode?: boolean;
+  otherText?: string;
+  otherColor?: string;
+  onOtherModeChange?: (active: boolean) => void;
+  onOtherTextChange?: (text: string) => void;
+  onOtherColorChange?: (color: string) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const wrapRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    const onDocClick = (ev: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  const trimmedQ = query.trim();
+  const normQ = normalizeSpaceKey(trimmedQ);
+  const matches = React.useMemo(() => {
+    if (!trimmedQ) return spaces;
+    return spaces.filter(sp => {
+      const nName = normalizeSpaceKey(sp.name);
+      const rawLow = sp.name.toLowerCase();
+      return nName.includes(normQ) || rawLow.includes(trimmedQ.toLowerCase());
+    });
+  }, [spaces, normQ, trimmedQ]);
+
+  const duplicateInOther = otherMode ? findDuplicateSpace(otherText, spaces) : null;
+  const selectedKeys = new Set(selectedSpaces.map(s => s.trim().toLocaleLowerCase("it")));
+
+  const toggleSpace = (name: string) => {
+    const key = name.trim().toLocaleLowerCase("it");
+    if (!key) return;
+    const exists = selectedSpaces.some(s => s.trim().toLocaleLowerCase("it") === key);
+    const next = exists
+      ? selectedSpaces.filter(s => s.trim().toLocaleLowerCase("it") !== key)
+      : [...selectedSpaces, name];
+    onChange(next);
+    setQuery("");
+  };
+
+  const removeSpace = (name: string) => {
+    const key = name.trim().toLocaleLowerCase("it");
+    onChange(selectedSpaces.filter(s => s.trim().toLocaleLowerCase("it") !== key));
+  };
+
+  return (
+    <div className="calSpaceCombo" ref={wrapRef}>
+      {selectedSpaces.length > 0 && (
+        <div className="calSpaceChips" role="list" aria-label="Spazi selezionati">
+          {selectedSpaces.map(spName => {
+            const meta = spaces.find(s => s.name === spName);
+            return (
+              <span key={spName} className="calSpaceChip" role="listitem" title={spName}>
+                <span className="calSpaceComboDot" style={{background: meta?.color || "#cbd5e1"}} aria-hidden="true" />
+                <span className="calSpaceChipLabel">{spName}</span>
+                {!disabled && (
+                  <button
+                    type="button"
+                    className="calSpaceChipRemove"
+                    aria-label={`Rimuovi ${spName}`}
+                    onClick={() => removeSpace(spName)}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            );
+          })}
+          {selectedSpaces.length >= 3 && (
+            <span className="calSpaceChipCount">{selectedSpaces.length} spazi</span>
+          )}
+        </div>
+      )}
+
+      <div className="calSpaceComboInputWrap">
+        <input
+          type="text"
+          disabled={disabled}
+          value={query}
+          aria-label={ariaLabel}
+          placeholder={selectedSpaces.length > 0 ? "Aggiungi un altro spazio…" : placeholder}
+          onFocus={() => {
+            if (!disabled) setOpen(true);
+          }}
+          onChange={e => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={e => {
+            if (e.key === "Escape") {
+              setOpen(false);
+              setQuery("");
+            } else if (e.key === "Enter" && open && matches.length === 1) {
+              e.preventDefault();
+              toggleSpace(matches[0].name);
+            }
+          }}
+        />
+        {!disabled && query && (
+          <button
+            type="button"
+            className="calSpaceComboClear"
+            aria-label={`Pulisci ricerca ${ariaLabel}`}
+            onMouseDown={e => {
+              e.preventDefault();
+              setQuery("");
+            }}
+          >
+            ✕
+          </button>
+        )}
+      </div>
+
+      {open && !disabled && (
+        <div className="calSpaceComboMenu" role="listbox" aria-multiselectable="true" aria-label={`Suggerimenti ${ariaLabel}`}>
+          {matches.map(sp => {
+            const isSel = selectedKeys.has(sp.name.trim().toLocaleLowerCase("it"));
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                role="option"
+                aria-selected={isSel}
+                className={`calSpaceComboOpt ${isSel ? "selected" : ""}`}
+                onMouseDown={e => {
+                  e.preventDefault();
+                  toggleSpace(sp.name);
+                }}
+              >
+                <span className="calSpaceComboDot" style={{background: sp.color}} />
+                <span className="calSpaceComboName">{sp.name}</span>
+                {isSel && <span className="calSpaceComboCheck" aria-hidden="true">✓</span>}
+                <small className="calSpaceComboDom">{DOMAIN_LABELS[sp.domain]}</small>
+              </button>
+            );
+          })}
+
+          {matches.length === 0 && (
+            <div className="calSpaceComboEmpty">Nessuno spazio trovato per «{trimmedQ}»</div>
+          )}
+
+          {allowOther && (
+            <button
+              type="button"
+              className={`calSpaceComboOpt otherOpt ${otherMode ? "selected" : ""}`}
+              onMouseDown={e => {
+                e.preventDefault();
+                const nextActive = !otherMode;
+                onOtherModeChange?.(nextActive);
+                if (nextActive && trimmedQ && matches.length === 0) {
+                  onOtherTextChange?.(trimmedQ);
+                }
+                setOpen(false);
+                setQuery("");
+              }}
+            >
+              <span>{otherMode ? "✓ Spazio personalizzato attivo (Altro)" : "＋ Altro (aggiungi spazio personalizzato)…"}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {allowOther && otherMode && (
+        <div className="calOtherSpaceBox">
+          <label className="calOtherLabel">
+            <span>Nome spazio personalizzato *</span>
+            <input
+              disabled={disabled}
+              value={otherText}
+              onChange={e => onOtherTextChange?.(e.target.value)}
+              placeholder="Es. Sala Riunioni Piano 2"
+            />
+          </label>
+          {duplicateInOther && (
+            <div className="calSpaceDupWarn">
+              <span>
+                Lo spazio <strong>«{duplicateInOther.name}»</strong> esiste già nell'elenco ufficiale.
+              </span>
+              <button
+                type="button"
+                className="btn light small"
+                onClick={() => {
+                  onOtherModeChange?.(false);
+                  onOtherTextChange?.("");
+                  if (!selectedKeys.has(duplicateInOther.name.trim().toLocaleLowerCase("it"))) {
+                    onChange([...selectedSpaces, duplicateInOther.name]);
+                  }
+                }}
+              >
+                Usa «{duplicateInOther.name}»
+              </button>
+            </div>
+          )}
+          <div className="calOtherSaveRow">
+            <label style={{display: "flex", alignItems: "center", gap: 6, fontSize: 12}}>
+              <span>Colore:</span>
+              <input
+                type="color"
+                disabled={disabled}
+                value={otherColor}
+                onChange={e => onOtherColorChange?.(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn light small"
+              disabled={disabled}
+              onClick={() => {
+                onOtherModeChange?.(false);
+                onOtherTextChange?.("");
+              }}
+            >
+              Annulla «Altro»
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function SpaceCombobox({
   spaces,
@@ -631,6 +888,7 @@ function makeEmptyDraft(dateStr: string, spaces: CalendarSpace[]): EventDraft {
     extended: false,
     schedule: emptySchedule(),
     space: first?.name || "",
+    spaces: first?.name ? [first.name] : [],
     spaceColor: first?.color || "#e2e8f0",
     backupSpace: "",
     category: "evento",
@@ -1227,7 +1485,11 @@ export function CalendarTool({
   }, [eventDraft.id, releaseLockQuietly]);
 
   const applyEventToDraft = React.useCallback((ev: CalendarEvent) => {
-    const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
+    const allSpaces = calState?.spaces || [];
+    const evRooms = getEventRooms(ev);
+    const knownRooms = evRooms.filter(r => allSpaces.some(s => s.name === r));
+    const unknownRooms = evRooms.filter(r => !allSpaces.some(s => s.name === r));
+    const knownSpace = unknownRooms.length === 0;
     const parsedOrg = parseOrganizerChoice(ev.organizer || "");
     editingUpdatedAtRef.current = ev.updatedAt || "";
     setEditingAudit({
@@ -1251,6 +1513,7 @@ export function CalendarTool({
         exceptions: ev.schedule.exceptions || "",
       } : emptySchedule(),
       space: ev.space,
+      spaces: knownRooms,
       spaceColor: ev.spaceColor,
       backupSpace: ev.backupSpace,
       category: ev.category,
@@ -1268,8 +1531,8 @@ export function CalendarTool({
       internalNotes: ev.internalNotes,
       repeatWeeks: 1,
     });
-    setSpaceOtherMode(!knownSpace && Boolean(ev.space));
-    setSpaceOtherText(!knownSpace ? ev.space : "");
+    setSpaceOtherMode(!knownSpace && unknownRooms.length > 0);
+    setSpaceOtherText(!knownSpace ? unknownRooms[0] : "");
     setSpaceOtherColor(ev.spaceColor || "#94a3b8");
     setOrganizerMode(parsedOrg.mode);
     setOrganizerOtherText(parsedOrg.other);
@@ -1384,11 +1647,13 @@ export function CalendarTool({
     openEditEventRef.current(target);
   }, [calState?.events, focusEventRequest]);
 
-  const handleSpaceSelectInForm = (spaceName: string) => {
-    const match = (calState?.spaces || []).find(s => s.name === spaceName);
+  const handleSpacesSelectInForm = (nextSpaces: string[]) => {
+    const first = nextSpaces[0] || "";
+    const match = (calState?.spaces || []).find(s => s.name === first);
     setEventDraft(prev => ({
       ...prev,
-      space: spaceName,
+      spaces: nextSpaces,
+      space: nextSpaces.length > 1 ? nextSpaces.join(", ") : first,
       spaceColor: match?.color || "#e2e8f0",
       domain: match?.domain || prev.domain,
     }));
@@ -1398,7 +1663,7 @@ export function CalendarTool({
     e.preventDefault();
     if (!calState?.writable || operatorBlocked) return;
 
-    let finalSpace = eventDraft.space;
+    const combinedSpaces = [...eventDraft.spaces];
     let finalSpaceColor = eventDraft.spaceColor;
 
     if (spaceOtherMode) {
@@ -1412,9 +1677,15 @@ export function CalendarTool({
         setFormValidationError(`Lo spazio «${cleanOther}» esiste già nell'elenco come «${dup.name}». Seleziona quello esistente.`);
         return;
       }
-      finalSpace = cleanOther;
-      finalSpaceColor = spaceOtherColor;
+      if (!combinedSpaces.some(s => s.trim().toLocaleLowerCase("it") === cleanOther.toLocaleLowerCase("it"))) {
+        combinedSpaces.push(cleanOther);
+      }
+      if (combinedSpaces.length === 1) {
+        finalSpaceColor = spaceOtherColor;
+      }
     }
+
+    const finalSpace = combinedSpaces.length > 1 ? combinedSpaces.join(", ") : (combinedSpaces[0] || "");
 
     const finalOrganizer =
       organizerMode === "Comune"
@@ -1434,6 +1705,7 @@ export function CalendarTool({
     const candidateEvent = {
       ...eventDraft,
       space: finalSpace,
+      spaces: combinedSpaces.length > 1 ? combinedSpaces : undefined,
       spaceColor: finalSpaceColor,
       organizer: finalOrganizer,
       endDate: finalEndDate,
@@ -2092,7 +2364,11 @@ export function CalendarTool({
   const handleOpenImportedInModal = (ev: CalendarEvent) => {
     setImportModalOpen(false);
     setEditingAudit(null);
-    const knownSpace = !ev.space || (calState?.spaces || []).some(s => s.name === ev.space);
+    const allSpaces = calState?.spaces || [];
+    const evRooms = getEventRooms(ev);
+    const knownRooms = evRooms.filter(r => allSpaces.some(s => s.name === r));
+    const unknownRooms = evRooms.filter(r => !allSpaces.some(s => s.name === r));
+    const knownSpace = unknownRooms.length === 0;
     const parsedOrg = parseOrganizerChoice(ev.organizer || "");
     setEventDraft({
       title: ev.title,
@@ -2110,6 +2386,7 @@ export function CalendarTool({
         exceptions: ev.schedule.exceptions || "",
       } : emptySchedule(),
       space: ev.space || "",
+      spaces: knownRooms,
       spaceColor: ev.spaceColor || "#e2e8f0",
       backupSpace: ev.backupSpace || "",
       category: ev.category || "evento",
@@ -2127,8 +2404,8 @@ export function CalendarTool({
       internalNotes: ev.internalNotes || "",
       repeatWeeks: 1,
     });
-    setSpaceOtherMode(!knownSpace && Boolean(ev.space));
-    setSpaceOtherText(!knownSpace ? ev.space : "");
+    setSpaceOtherMode(!knownSpace && unknownRooms.length > 0);
+    setSpaceOtherText(!knownSpace ? unknownRooms[0] : "");
     setSpaceOtherColor(ev.spaceColor || "#94a3b8");
     setOrganizerMode(parsedOrg.mode);
     setOrganizerOtherText(parsedOrg.other);
@@ -2229,7 +2506,7 @@ export function CalendarTool({
         return false;
       }
       if (filterSpaceGroup && !matchesSpaceGroup(ev, filterSpaceGroup)) return false;
-      if (filterSpace && ev.space !== filterSpace && ev.backupSpace !== filterSpace) return false;
+      if (filterSpace && !getEventRooms(ev).includes(filterSpace) && ev.backupSpace !== filterSpace) return false;
       if (filterCategory && ev.category !== filterCategory) return false;
       if (filterNature && (ev.nature || "comunale") !== filterNature) return false;
       if (filterVisibility && (ev.visibility || "pubblico") !== filterVisibility) return false;
@@ -2510,16 +2787,20 @@ export function CalendarTool({
               )}
               {ev.description && <div className="calTableEvSub">{ev.description}</div>}
               {ev.organizer && <div className="calTableEvOrg">{ev.organizer}</div>}
-              {(ev.space || ev.backupSpace) && (
+              {(getEventRooms(ev).length > 0 || ev.backupSpace) && (
                 <div className="calTableEvPlaceRow">
-                  {ev.space && (
-                    <span
-                      className="calSpacePillBig"
-                      style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                    >
-                      {ev.space}
-                    </span>
-                  )}
+                  {getEventRooms(ev).map((spName, idxSp) => {
+                    const bgSp = resolveSpaceColor(spName, calState?.spaces || [], idxSp === 0 ? (ev.spaceColor || "#e2e8f0") : "#e2e8f0");
+                    return (
+                      <span
+                        key={spName}
+                        className="calSpacePillBig"
+                        style={{background: bgSp, color: contrastText(bgSp)}}
+                      >
+                        {spName}
+                      </span>
+                    );
+                  })}
                   {ev.backupSpace && (
                     <span className="calBackupTag">Pioggia: {ev.backupSpace}</span>
                   )}
@@ -3078,14 +3359,18 @@ export function CalendarTool({
                         <span className="calSpanTag">
                           {formatDateIt(ev.startDate)} → {formatDateIt(ev.endDate)}
                         </span>
-                        {ev.space && (
-                          <span
-                            className="calSpacePill"
-                            style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                          >
-                            {ev.space}
-                          </span>
-                        )}
+                        {getEventRooms(ev).map((spName, idxSp) => {
+                          const bgSp = resolveSpaceColor(spName, calState?.spaces || [], idxSp === 0 ? (ev.spaceColor || "#e2e8f0") : "#e2e8f0");
+                          return (
+                            <span
+                              key={spName}
+                              className="calSpacePill"
+                              style={{background: bgSp, color: contrastText(bgSp)}}
+                            >
+                              {spName}
+                            </span>
+                          );
+                        })}
                         {evLock && (
                           <span className="calLockBadge" title={`${evLock.holderName} sta modificando questo evento dalle ${evLock.startedHHMM || "--:--"}`}>
                             🔒 In modifica: {evLock.holderName}
@@ -3250,7 +3535,7 @@ export function CalendarTool({
                               ].filter(Boolean).join(" ")}
                               style={{borderLeftColor: bg}}
                               onClick={() => openEditEvent(ev)}
-                              title={`${ev.title}${ev.space ? ` · ${ev.space}` : ""}${ev.serviceNote ? ` · ${ev.serviceNote}` : ""}`}
+                              title={`${ev.title}${getEventRooms(ev).length > 0 ? ` · ${getEventRooms(ev).join(", ")}` : ""}${ev.serviceNote ? ` · ${ev.serviceNote}` : ""}`}
                             >
                               <span className="calEvChipTop">
                                 {ev.extended && ev.startDate === cell.date && <b>▶</b>}
@@ -3261,11 +3546,14 @@ export function CalendarTool({
                                 </span>
                               </span>
                               <span className="calEvChipMeta">
-                                {ev.space && (
-                                  <span className="calSpaceDot" style={{background: bg, color: fg}}>
-                                    {ev.space}
-                                  </span>
-                                )}
+                                {getEventRooms(ev).map((spName, idxSp) => {
+                                  const bgSp = resolveSpaceColor(spName, calState?.spaces || [], idxSp === 0 ? bg : "#e2e8f0");
+                                  return (
+                                    <span key={spName} className="calSpaceDot" style={{background: bgSp, color: contrastText(bgSp)}}>
+                                      {spName}
+                                    </span>
+                                  );
+                                })}
                                 {ev.serviceNote && <span className="calAncTag">{ev.serviceNote}</span>}
                                 {hasConflict && <span className="calConflictTag">⚠</span>}
                                 {(() => {
@@ -3431,14 +3719,18 @@ export function CalendarTool({
                             {ev.description && <p>{ev.description}</p>}
                             <div className="calTableEvBadges">
                               {ev.extended && <span className="calOpenBadge">PROLUNGATO</span>}
-                              {ev.space && (
-                                <span
-                                  className="calSpacePill"
-                                  style={{background: ev.spaceColor || "#e2e8f0", color: contrastText(ev.spaceColor || "#e2e8f0")}}
-                                >
-                                  {ev.space}
-                                </span>
-                              )}
+                              {getEventRooms(ev).map((spName, idxSp) => {
+                                const bgSp = resolveSpaceColor(spName, calState?.spaces || [], idxSp === 0 ? (ev.spaceColor || "#e2e8f0") : "#e2e8f0");
+                                return (
+                                  <span
+                                    key={spName}
+                                    className="calSpacePill"
+                                    style={{background: bgSp, color: contrastText(bgSp)}}
+                                  >
+                                    {spName}
+                                  </span>
+                                );
+                              })}
                               <span className="calCatTag">{CATEGORY_LABELS[ev.category] || ev.category}</span>
                               {ev.nature && <span className="calSpanTag">{NATURE_LABELS[ev.nature]}</span>}
                               {ev.visibility === "privato" && <span className="calSpanTag">🔒 Privato</span>}
@@ -3689,14 +3981,13 @@ export function CalendarTool({
               )}
 
               <div className="calField">
-                <span>Spazio / Sala {eventDraft.status !== "annullato" ? "*" : ""} (scrivi o scegli Altro)</span>
-                <SpaceCombobox
+                <span>Spazi / Sale {eventDraft.status !== "annullato" ? "*" : ""} (selezione multipla o Altro)</span>
+                <MultiSpaceCombobox
                   spaces={calState?.spaces || []}
-                  value={eventDraft.space}
-                  onChange={handleSpaceSelectInForm}
+                  selectedSpaces={eventDraft.spaces}
+                  onChange={handleSpacesSelectInForm}
                   disabled={!writable}
-                  placeholder="Inizia a scrivere (es. Biblioteca, Centro Sociale, Sala…)"
-                  emptyLabel="(Nessuno spazio specifico)"
+                  placeholder="Inizia a scrivere per aggiungere spazi (es. Biblioteca, Sala…)"
                   ariaLabel="Spazio o sala evento"
                   allowOther
                   otherMode={spaceOtherMode}

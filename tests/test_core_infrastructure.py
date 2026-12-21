@@ -47,7 +47,7 @@ from core.schemas import (
 
 class CoreInfrastructureTests(unittest.TestCase):
     def test_schemas_validation_and_serialization(self):
-        self.assertEqual(len(OFFICIAL_ROOMS), 23)
+        self.assertEqual(len(OFFICIAL_ROOMS), 27)
         cs_rooms = get_centro_sociale_rooms()
         self.assertEqual(len(cs_rooms), 6)
         self.assertTrue(all(r.is_centro_sociale for r in cs_rooms))

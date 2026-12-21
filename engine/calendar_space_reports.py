@@ -64,7 +64,7 @@ def _events_for_room(events: list[dict[str, Any]], room: str) -> list[dict[str, 
         ev
         for ev in events
         if str(ev.get("status") or "").strip().lower() != "annullato"
-        and _key(str(ev.get("space") or "")) == k
+        and any(_key(sp) == k for sp in calendar_tools.get_event_spaces(ev))
     ]
     rows.sort(key=lambda e: (str(e.get("startDate") or ""), str(e.get("startTime") or ""), str(e.get("title") or "")))
     return rows

@@ -1,8 +1,9 @@
-import type {
-  CalendarConflict,
-  CalendarEvent,
-  CalendarStateResponse,
-  DashboardAlert,
+import {
+  getEventRooms,
+  type CalendarConflict,
+  type CalendarEvent,
+  type CalendarStateResponse,
+  type DashboardAlert,
 } from "./types";
 
 export function getTodayIso(now: Date = new Date()): string {
@@ -60,7 +61,7 @@ export function computeEventMissingFields(
   if (!ev.title?.trim()) missing.push("Titolo evento");
   if (!ev.startDate?.trim()) missing.push("Data inizio");
   if (!ev.endDate?.trim()) missing.push("Data fine");
-  if (!ev.space?.trim()) missing.push("Spazio / Sala");
+  if (getEventRooms(ev).length === 0) missing.push("Spazio / Sala");
 
   if (ev.status === "da_confermare") {
     if (!ev.internalNotes?.trim()) missing.push("Note interne ufficio");

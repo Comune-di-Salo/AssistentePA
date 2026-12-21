@@ -226,22 +226,24 @@ def compute_stats_summary(
                 for offset in range(span_days):
                     occupied_dates.add((eff_start + dt.timedelta(days=offset)).isoformat())
 
-        sp_name = str(ev.get("space") or "").strip() or "(Non specificato)"
-        sp_entry = space_agg.setdefault(
-            sp_name,
-            {
-                "name": sp_name,
-                "color": str(ev.get("spaceColor") or space_color_map.get(sp_name.lower()) or "#cbd5e1"),
-                "count": 0,
-                "anc_count": 0,
-                "confirmed_count": 0,
-            },
-        )
-        sp_entry["count"] += 1
-        if is_anc:
-            sp_entry["anc_count"] += 1
-        if is_conf:
-            sp_entry["confirmed_count"] += 1
+        ev_spaces = calendar_tools.get_event_spaces(ev) or ["(Non specificato)"]
+        for idx_sp, sp_name in enumerate(ev_spaces):
+            sp_col = space_color_map.get(sp_name.lower()) or (str(ev.get("spaceColor") or "") if idx_sp == 0 else "") or "#cbd5e1"
+            sp_entry = space_agg.setdefault(
+                sp_name,
+                {
+                    "name": sp_name,
+                    "color": sp_col,
+                    "count": 0,
+                    "anc_count": 0,
+                    "confirmed_count": 0,
+                },
+            )
+            sp_entry["count"] += 1
+            if is_anc:
+                sp_entry["anc_count"] += 1
+            if is_conf:
+                sp_entry["confirmed_count"] += 1
 
         cat_key = str(ev.get("category") or "evento").strip() or "evento"
         c_entry = cat_agg.setdefault(cat_key, {"count": 0, "anc": 0, "confirmed": 0})

@@ -36,6 +36,9 @@ def _flat(ev: dict[str, Any]) -> dict[str, Any]:
     for k in EXPORT_FIELDS:
         v = ev.get(k, "")
         out[k] = v if isinstance(v, (list, bool)) else ("" if v is None else v)
+    sp_list = ev.get("spaces")
+    if isinstance(sp_list, list) and len(sp_list) > 1:
+        out["spaces"] = list(sp_list)
     return out
 
 

@@ -268,6 +268,7 @@ export type CalendarEvent = {
   extended?: boolean;
   schedule?: CalendarExtendedSchedule;
   space: string;
+  spaces?: string[];
   spaceColor: string;
   backupSpace: string;
   category: CalendarCategory;
@@ -289,6 +290,29 @@ export type CalendarEvent = {
   created_by?: EventAuditMeta | null;
   updated_by?: EventAuditMeta | null;
 };
+
+export function getEventRooms(
+  ev: (Pick<CalendarEvent, "space" | "spaces"> & { rooms?: string[] }) | null | undefined
+): string[] {
+  if (!ev) return [];
+  const rawList = Array.isArray(ev.spaces) ? ev.spaces : Array.isArray(ev.rooms) ? ev.rooms : null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  if (rawList) {
+    for (const item of rawList) {
+      const clean = String(item || "").replace(/\s+/g, " ").trim();
+      if (clean && !seen.has(clean.toLocaleLowerCase("it"))) {
+        seen.add(clean.toLocaleLowerCase("it"));
+        out.push(clean);
+      }
+    }
+  }
+  if (out.length > 0) return out;
+  const single = String(ev.space || "").replace(/\s+/g, " ").trim();
+  return single ? [single] : [];
+}
+
+export const getEventSpaces = getEventRooms;
 
 export type CalendarConflict = {
   date: string;
