@@ -19,12 +19,13 @@ import config_store
 import startup_safety
 
 
-def _with_isolated_env(fn, *, app_version: str = "0.15.0-beta.8"):
+def _with_isolated_env(fn, *, app_version: str | None = None):
+    effective_ver = app_version or startup_safety.DEFAULT_MIN_REQUIRED_VERSION
     with tempfile.TemporaryDirectory(prefix="safety_test_cfg_") as cfg_dir:
         prev_dir = os.environ.get("ASSISTENTE_PA_DATA_DIR")
         prev_ver = os.environ.get("ASSISTENTE_PA_APP_VERSION")
         os.environ["ASSISTENTE_PA_DATA_DIR"] = cfg_dir
-        os.environ["ASSISTENTE_PA_APP_VERSION"] = app_version
+        os.environ["ASSISTENTE_PA_APP_VERSION"] = effective_ver
         startup_safety.clear_remote_version_policy()
         real_window = calendar_tools.rolling_export_window
         frozen = lambda today=None: real_window(today or dt_date(2026, 12, 1))
@@ -125,14 +126,14 @@ def test_obsolete_version_blocks_sharepoint_writes_and_sync():
             root = Path(sp_dir)
             (root / "_dati_calendario" / "eventi").mkdir(parents=True)
             (root / "_dati_calendario" / "meta.json").write_text(
-                json.dumps({"min_required_version": "0.15.0-beta.8"}),
+                json.dumps({"min_required_version": startup_safety.DEFAULT_MIN_REQUIRED_VERSION}),
                 encoding="utf-8",
             )
             calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": True})
 
             policy = startup_safety.evaluate_version_policy(root)
             assert policy["blocked"] is True
-            assert policy["minRequiredVersion"] == "0.15.0-beta.8"
+            assert policy["minRequiredVersion"] == startup_safety.DEFAULT_MIN_REQUIRED_VERSION
 
             for action in (
                 lambda: calendar_tools.save_event(root, {"title": "Bloccato", "startDate": "2026-12-20"}),
@@ -162,7 +163,7 @@ def test_obsolete_version_blocks_sharepoint_writes_and_sync():
             root = Path(sp_dir)
             calendar_tools.save_calendar_config({"rootDir": str(root), "autoExport": False})
             meta = json.loads((root / "_dati_calendario" / "meta.json").read_text(encoding="utf-8"))
-            assert meta["min_required_version"] == "0.15.0-beta.8"
+            assert meta["min_required_version"] == startup_safety.DEFAULT_MIN_REQUIRED_VERSION
 
             # Se SharePoint o GitHub hanno una min_required_version più alta, non viene mai abbassata
             meta["min_required_version"] = "0.16.0"
@@ -173,14 +174,14 @@ def test_obsolete_version_blocks_sharepoint_writes_and_sync():
             assert startup_safety.evaluate_version_policy(root)["blocked"] is True
 
             # Verifica anche blocco da policy remota GitHub
-            meta_after["min_required_version"] = "0.15.0-beta.8"
+            meta_after["min_required_version"] = startup_safety.DEFAULT_MIN_REQUIRED_VERSION
             calendar_tools._atomic_write_json(root / "_dati_calendario" / "meta.json", meta_after)
-            startup_safety.set_remote_version_policy({"minRequiredVersion": "0.15.0", "reason": "Release stabile obbligatoria"})
+            startup_safety.set_remote_version_policy({"minRequiredVersion": "0.99.0", "reason": "Release stabile obbligatoria"})
             rem_pol = startup_safety.evaluate_version_policy(root)
             assert rem_pol["blocked"] is True
             assert rem_pol["source"] == "github"
 
-    _with_isolated_env(_run_current, app_version="0.15.0-beta.8")
+    _with_isolated_env(_run_current, app_version=startup_safety.DEFAULT_MIN_REQUIRED_VERSION)
 
 
 def test_idempotent_json_migration_preserves_past_and_future_events():
