@@ -5,7 +5,7 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
-## [0.15.14-beta.2] - 2026-12-21
+## [0.15.14] - 2026-12-21
 ### Nuovi spazi Biblioteca e selezione multipla incrementale degli spazi
 - **Anagrafica ufficiale (27 sale)**: aggiunti `Biblioteca Esterno`, `Biblioteca Aula Studio`, `Biblioteca Corridoio Primo Piano` e `Biblioteca Stanza 26` in `OFFICIAL_ROOMS` (`engine/core/schemas.py`) e `DEFAULT_SPACES` (`engine/calendar_tools.py`), con migrazione automatica di `spazi.json`, pattern importer (`engine/calendar_importers.py`), fuzzy matching Levenshtein, fallback AI `match_room_name`, filtri rapidi e report Biblioteca (`engine/calendar_space_reports.py`).
 - **Selezione multipla incrementale in UI (`modern-react/src/CalendarTool.tsx`, `workspace.css`)**: nuovo selettore `MultiSpaceCombobox` con ricerca rapida interna, aggiunta incrementale, chip rimovibili con `×` e contatore; aggiornati card/viste, filtri per sala, filtri personalizzati, alert (`calendarAlerts.ts`) e statistiche (`calendarStats.ts`).
