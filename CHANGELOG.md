@@ -5,7 +5,7 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
-## [0.15.15-beta.1] - 2026-12-22
+## [0.15.15] - 2026-12-22
 ### Export calendario on-demand, verifica post-scrittura e aggiornamento obbligatorio una tantum
 - **Export Calendario on-demand (`engine/calendar_tools.py`, `server.py`, `modern-react/src/CalendarDownloadModal.tsx`, `modern-react/src/CalendarTool.tsx`, `docs/skills/calendar_sync.md`)**: eliminata la scrittura automatica di file `.xlsx`, `.docx` e `.pdf` su SharePoint/OneDrive durante avvio, caricamento Dashboard, refresh e salvataggio/modifica/cancellazione eventi. Il catalogo del modale *Scarica calendario* è generato dal DB JSON in memoria e i file richiesti sono prodotti al momento del download nella sola cartella locale scelta dall'utente.
 - **Verifica post-scrittura e diagnosi errori (`engine/calendar_tools.py`, `modern-react/src/CalendarTool.tsx`)**: introdotta verifica `_verify_event_file_written()` (esistenza, leggibilità, JSON valido, campi chiave e SHA-256) dopo ogni scrittura di `evt_*.json`, con errori `CalendarSaveError` chiari in italiano, bozza preservata e pulsanti *Riprova salvataggio* e *Copia dettaglio tecnico*.
