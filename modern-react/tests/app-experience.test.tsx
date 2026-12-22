@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {PDFSuiteApp} from "../src/App";
 import pkg from "../package.json";
 
@@ -353,7 +353,7 @@ describe("esperienza utente semplificata", () => {
       progress: 42,
       message: "Download versione v0.15.14: 42%",
     }));
-    let onStateListener: ((state: any) => void) | null = null;
+    const listenerRef: {current: ((state: any) => void) | null} = {current: null};
     (window as any).pdfSuiteDesktop = {
       getAppInfo: async () => ({
         version: "0.15.11",
@@ -377,8 +377,8 @@ describe("esperienza utente semplificata", () => {
       checkForUpdates: async () => null,
       installUpdate,
       onUpdateState: (cb: (state: any) => void) => {
-        onStateListener = cb;
-        return () => { onStateListener = null; };
+        listenerRef.current = cb;
+        return () => { listenerRef.current = null; };
       },
     };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -393,11 +393,11 @@ describe("esperienza utente semplificata", () => {
 
     try {
       render(<PDFSuiteApp/>);
-      await waitFor(() => expect(screen.getByRole("alertdialog")).not.toBeNull());
-      expect(screen.getByRole("heading", {name: "Aggiornamento obbligatorio disponibile"})).not.toBeNull();
-      expect(screen.getByText(/migliorare la velocità di salvataggio ed evitare conflitti su SharePoint/i)).not.toBeNull();
-      expect(screen.getByText("v0.15.11")).not.toBeNull();
-      expect(screen.getByText("v0.15.14")).not.toBeNull();
+      const alertDialog = await waitFor(() => screen.getByRole("alertdialog"));
+      expect(within(alertDialog).getByRole("heading", {name: "Aggiornamento obbligatorio disponibile"})).not.toBeNull();
+      expect(within(alertDialog).getByText(/migliorare la velocità di salvataggio ed evitare conflitti su SharePoint/i)).not.toBeNull();
+      expect(within(alertDialog).getByText("v0.15.11")).not.toBeNull();
+      expect(within(alertDialog).getByText("v0.15.14")).not.toBeNull();
       expect(screen.queryByRole("heading", {level: 1, name: "Dashboard"})).toBeNull();
 
       // Non chiudibile con Esc
@@ -405,20 +405,18 @@ describe("esperienza utente semplificata", () => {
       expect(screen.getByRole("alertdialog")).not.toBeNull();
 
       // Click sul pulsante unico avvia il download/installazione
-      const btn = screen.getByRole("button", {name: "Aggiorna ora e riavvia"});
+      const btn = within(alertDialog).getByRole("button", {name: "Aggiorna ora e riavvia"});
       fireEvent.click(btn);
       await waitFor(() => expect(installUpdate).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(screen.getByText(/Download aggiornamento: 42%/i)).not.toBeNull());
+      await waitFor(() => expect(within(alertDialog).getByText(/Download aggiornamento: 42%/i)).not.toBeNull());
 
       // Aggiornamento opzionale successivo non mostra la modale bloccante
-      if (onStateListener) {
-        onStateListener({
-          status: "available",
-          remoteVersion: "0.15.15",
-          updateRequired: false,
-          progress: null,
-        });
-      }
+      listenerRef.current?.({
+        status: "available",
+        remoteVersion: "0.15.15",
+        updateRequired: false,
+        progress: null,
+      });
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
       expect(screen.getByRole("heading", {level: 1, name: "Dashboard"})).not.toBeNull();
     } finally {
