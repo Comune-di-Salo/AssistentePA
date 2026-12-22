@@ -1362,10 +1362,14 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
                 assert any(e["title"] == "Incontro Collega SharePoint" for e in st_passive["events"])
                 assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_before
 
-                # Refresh esplicito da SharePoint (Aggiorna / Rileggi da SharePoint) rileva la variazione mtime e riallinea
+                # Refresh esplicito da SharePoint rilegge il nuovo evento in memoria SENZA riscrivere export su SharePoint (modello on-demand)
                 st_refresh = calendar_tools.refresh_calendar_from_sharepoint()["state"]
-                assert st_refresh["syncStatus"]["autoSynced"] is True
-                assert "external_changes" in st_refresh["syncStatus"]["reasons"]
+                assert st_refresh["syncStatus"]["autoSynced"] is False
+                assert any(e["title"] == "Incontro Collega SharePoint" for e in st_refresh["events"])
+                assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_before
+
+                # Verifica che la generazione esplicita (publish_exports) includa il nuovo evento e rispetti la finestra 6 mesi
+                calendar_tools.publish_exports(root)
                 wb = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
                 titles_root = [str(c.value) for row in wb["Calendario Eventi"].iter_rows(min_row=2) for c in row]
                 assert "Incontro Collega SharePoint" in titles_root
@@ -1386,9 +1390,10 @@ def test_multiuser_sharepoint_mtime_and_daily_year_rollover():
                 assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_day2
 
                 st_new_day = calendar_tools.refresh_calendar_from_sharepoint()["state"]
-                assert st_new_day["syncStatus"]["autoSynced"] is True
-                assert "daily_rollover" in st_new_day["syncStatus"]["reasons"]
-                assert st_new_day["syncStatus"]["lastSyncDate"] == "2027-01-01"
+                assert st_new_day["syncStatus"]["autoSynced"] is False
+                assert {p.name: p.stat().st_mtime_ns for p in pdf_paths} == pdf_mtimes_day2
+
+                calendar_tools.publish_exports(root)
                 wb_jan = openpyxl.load_workbook(root / "Calendario_Eventi.xlsx")
                 titles_jan = [str(c.value) for row in wb_jan["Calendario Eventi"].iter_rows(min_row=2) for c in row]
                 assert "Evento Estate 2027" in titles_jan
@@ -1530,36 +1535,34 @@ def test_centro_sociale_secondary_protection_and_anti_tamper():
             assert "Biblioteca.xlsx" in sync_state["bibliotecaSecondaryFiles"]
             assert "Sala_Provveditori.xlsx" in sync_state["salaProvveditoriSecondaryFiles"]
 
-            # Test anti-manomissione 1: contenuto alterato su .xlsx -> lettura passiva non riscrive, refresh esplicito ripristina + read-only
+            # Test anti-manomissione: nel modello on-demand lettura passiva, refresh e sync_if_needed non scrivono mai su SharePoint;
+            # il ripristino completo + read-only avviene su publish_exports esplicito.
             target_xlsx = sec / "Centro_Sociale.xlsx"
             calendar_space_reports._clear_readonly(target_xlsx)
             target_xlsx.write_bytes(b"corrotto manualmente")
             st_passive = calendar_tools.get_calendar_state()
             assert st_passive["syncStatus"]["autoSynced"] is False
             st1 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
-            assert st1["syncStatus"]["autoSynced"] is True
-            assert "secondary_tampered" in st1["syncStatus"]["reasons"]
-            assert "Centro_Sociale.xlsx" in st1["syncStatus"]["restoredSecondaryFiles"]
+            assert st1["syncStatus"]["autoSynced"] is False
+            sync1 = calendar_tools.sync_if_needed(root)
+            assert sync1["autoSynced"] is False
+            calendar_tools.publish_exports(root)
             assert calendar_space_reports.is_file_readonly(target_xlsx) is True
             wb_restored = openpyxl.load_workbook(target_xlsx)
             assert wb_restored.security.lockStructure is True
 
-            # Test anti-manomissione 2: rimozione solo attributo sola lettura su Biblioteca .pdf -> ripristino su refresh esplicito
+            # Test anti-manomissione 2: rimozione solo attributo sola lettura su Biblioteca .pdf -> ripristino su publish_exports esplicito
             target_bib_pdf = bib / "Biblioteca.pdf"
             calendar_space_reports._clear_readonly(target_bib_pdf)
             assert calendar_space_reports.is_file_readonly(target_bib_pdf) is False
-            st2 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
-            assert "secondary_tampered" in st2["syncStatus"]["reasons"]
-            assert "Biblioteca.pdf" in st2["syncStatus"]["restoredSecondaryFiles"]
+            calendar_tools.publish_exports(root)
             assert calendar_space_reports.is_file_readonly(target_bib_pdf) is True
 
-            # Test anti-manomissione 3: alterazione Sala Provveditori .docx -> ripristino su refresh esplicito
+            # Test anti-manomissione 3: alterazione Sala Provveditori .docx -> ripristino su publish_exports esplicito
             target_prov_docx = prov / "Sala_Provveditori.docx"
             calendar_space_reports._clear_readonly(target_prov_docx)
             target_prov_docx.write_bytes(b"alterato")
-            st3 = calendar_tools.refresh_calendar_from_sharepoint()["state"]
-            assert "secondary_tampered" in st3["syncStatus"]["reasons"]
-            assert "Sala_Provveditori.docx" in st3["syncStatus"]["restoredSecondaryFiles"]
+            calendar_tools.publish_exports(root)
             assert calendar_space_reports.is_file_readonly(target_prov_docx) is True
 
             # Test resilienza anti-lock su cartella secondaria (PermissionError su singolo file non manda in crash)
@@ -1971,25 +1974,25 @@ def test_auto_backups_refresh_and_downloadable_exports():
             assert ref["eventCount"] == 2
             assert any(e["title"] == "Evento Collega SharePoint" for e in ref["state"]["events"])
 
-            # 4. Lista file scaricabili e salvataggio su cartella scelta senza propagare readonly
+            # 4. Lista file scaricabili virtuale (on-demand dal DB JSON) e salvataggio su cartella scelta senza propagare readonly
             listing = calendar_tools.list_downloadable_export_files()
             files = listing["files"]
             assert any(f["filename"] == "Calendario_Eventi.xlsx" and f["year"] is None for f in files)
             assert any(f["filename"] == "Centro_Sociale.pdf" and f["sourceKey"] == "root" for f in files)
-            assert any(f["filename"] == "Centro_Sociale.pdf" and f["sourceKey"] == "centroSocialeSecondary" for f in files)
+            assert any(f["filename"] == "Sala_Provveditori.pdf" and f["sourceKey"] == "root" for f in files)
             assert any(f["year"] == 2027 and f["filename"].endswith(".pdf") for f in files)
 
             pick_ids = [
                 "root::Calendario_Eventi.xlsx",
                 "root::Centro_Sociale.pdf",
-                "centroSocialeSecondary::Centro_Sociale.pdf",
+                "root::Sala_Provveditori.pdf",
             ]
             saved = calendar_tools.save_export_files_to_folder(pick_ids, str(dest))
             assert saved["savedCount"] == 3
             saved_names = {item["filename"] for item in saved["savedFiles"]}
             assert "Calendario_Eventi.xlsx" in saved_names
             assert "Centro_Sociale.pdf" in saved_names
-            assert "Centro_Sociale_dedicata.pdf" in saved_names
+            assert "Sala_Provveditori.pdf" in saved_names
             for item in saved["savedFiles"]:
                 p = Path(item["path"])
                 assert p.is_file()
@@ -1997,7 +2000,7 @@ def test_auto_backups_refresh_and_downloadable_exports():
 
             # Path traversal rifiutato
             try:
-                calendar_tools._resolve_downloadable_export_file("root::../secret.pdf")
+                calendar_tools.save_export_files_to_folder(["root::../secret.pdf"], str(dest))
                 raise AssertionError("Atteso ValueError per path traversal")
             except ValueError:
                 pass
