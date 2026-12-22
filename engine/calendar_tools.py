@@ -482,6 +482,188 @@ class CalendarConflictError(ValueError):
         self.at = at
 
 
+class CalendarSaveError(OSError):
+    """Errore strutturato di scrittura o verifica su disco per il salvataggio eventi."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "SAVE_ERROR",
+        cause: str = "",
+        resolution: str = "",
+        technical_detail: str = "",
+        status_code: int = 500,
+    ):
+        super().__init__(message)
+        self.code = code
+        self.cause = cause or message
+        self.resolution = resolution or "Attendi qualche secondo e clicca «Riprova salvataggio»."
+        self.technical_detail = technical_detail or message
+        self.status_code = status_code
+
+
+def _translate_fs_error(exc: Exception, path: Path | None = None, *, action: str = "salvare l'evento") -> CalendarSaveError:
+    """Traduce errori OS/OneDrive/permessi in un messaggio italiano chiaro e azionabile."""
+    if isinstance(exc, CalendarSaveError):
+        return exc
+    err_no = getattr(exc, "errno", None)
+    win_err = getattr(exc, "winerror", None)
+    target_str = str(path) if path is not None else ""
+    tech = f"{type(exc).__name__} (errno={err_no}, winerror={win_err}): {exc}" + (f" [{target_str}]" if target_str else "")
+
+    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
+        return CalendarSaveError(
+            f"Impossibile {action}: il file dell'evento contiene dati JSON non validi o corrotti.",
+            code="INVALID_JSON",
+            cause="Il file evento su disco non è leggibile o è stato corrotto da una sincronizzazione interrotta.",
+            resolution="Attendi la fine della sincronizzazione OneDrive e riprova. Se il problema persiste, copia il dettaglio tecnico per l'assistenza.",
+            technical_detail=tech,
+            status_code=500,
+        )
+
+    if win_err in (32, 33) or err_no in (16, 11):  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, EBUSY, EAGAIN
+        return CalendarSaveError(
+            f"Impossibile {action}: il file è temporaneamente bloccato da OneDrive o da un altro programma.",
+            code="FILE_LOCKED_ONEDRIVE",
+            cause="File bloccato da OneDrive o da un altro processo mentre veniva scritto.",
+            resolution="Attendi qualche secondo che OneDrive completi la sincronizzazione e clicca «Riprova salvataggio».",
+            technical_detail=tech,
+            status_code=423,
+        )
+
+    if isinstance(exc, PermissionError) or win_err == 5 or err_no in (1, 13):  # EPERM, EACCES
+        return CalendarSaveError(
+            f"Impossibile {action}: permessi di scrittura mancanti o file bloccato da OneDrive.",
+            code="PERMISSION_DENIED",
+            cause="Permessi di scrittura mancanti nella cartella SharePoint oppure file bloccato temporaneamente da OneDrive.",
+            resolution="Verifica di avere i permessi di modifica su SharePoint e che OneDrive non stia bloccando il file, poi clicca «Riprova salvataggio».",
+            technical_detail=tech,
+            status_code=403,
+        )
+
+    if isinstance(exc, FileNotFoundError) or win_err in (3, 53, 64, 67, 1231) or err_no in (2, 20):
+        return CalendarSaveError(
+            f"Impossibile {action}: la cartella SharePoint non è raggiungibile.",
+            code="PATH_UNREACHABLE",
+            cause="Cartella SharePoint non raggiungibile, scollegata o non sincronizzata su questo PC.",
+            resolution="Verifica la connessione di rete e che la cartella SharePoint/OneDrive sia attiva, poi clicca «Riprova salvataggio».",
+            technical_detail=tech,
+            status_code=503,
+        )
+
+    if win_err == 112 or err_no == 28:  # ERROR_DISK_FULL, ENOSPC
+        return CalendarSaveError(
+            f"Impossibile {action}: spazio su disco insufficiente.",
+            code="DISK_FULL",
+            cause="Lo spazio su disco disponibile non è sufficiente per scrivere il file.",
+            resolution="Libera spazio sul disco del PC e poi clicca «Riprova salvataggio».",
+            technical_detail=tech,
+            status_code=507,
+        )
+
+    if isinstance(exc, ValueError):
+        return CalendarSaveError(
+            str(exc),
+            code="VALIDATION_ERROR",
+            cause=str(exc),
+            resolution="Controlla i campi indicati e poi clicca «Riprova salvataggio».",
+            technical_detail=tech,
+            status_code=400,
+        )
+
+    return CalendarSaveError(
+        f"Impossibile {action}: errore imprevisto durante la scrittura su disco.",
+        code="IO_ERROR",
+        cause=f"Errore di scrittura su disco durante il salvataggio ({type(exc).__name__}).",
+        resolution="Verifica la connessione/OneDrive e clicca «Riprova salvataggio». Se l'errore si ripete, copia il dettaglio tecnico per l'assistenza.",
+        technical_detail=tech,
+        status_code=500,
+    )
+
+
+def _verify_event_file_written(
+    target: Path,
+    expected_event: dict[str, Any],
+    expected_bytes: bytes | None = None,
+) -> None:
+    """Esegue la verifica reale post-scrittura (esistenza, leggibilità, JSON valido, congruenza campi e SHA-256)."""
+    if not target.is_file():
+        raise CalendarSaveError(
+            "Verifica salvataggio fallita: il file evento non risulta presente su disco dopo la scrittura.",
+            code="VERIFY_MISSING",
+            cause="Il file evento appena scritto non è stato trovato su disco (possibile rimozione o ritardo di sincronizzazione OneDrive).",
+            resolution="Attendi qualche secondo, verifica OneDrive e clicca «Riprova salvataggio».",
+            technical_detail=f"VERIFY_MISSING: file not found after write [{target}]",
+            status_code=500,
+        )
+    try:
+        actual_bytes = target.read_bytes()
+    except OSError as exc:
+        err = _translate_fs_error(exc, target, action="verificare il salvataggio dell'evento")
+        err.code = f"VERIFY_{err.code}"
+        raise err from exc
+
+    if not actual_bytes:
+        raise CalendarSaveError(
+            "Verifica salvataggio fallita: il file evento risulta vuoto su disco.",
+            code="VERIFY_EMPTY",
+            cause="Il file evento scritto risulta vuoto (0 byte).",
+            resolution="Attendi qualche secondo e clicca «Riprova salvataggio».",
+            technical_detail=f"VERIFY_EMPTY: 0 bytes read from [{target}]",
+            status_code=500,
+        )
+
+    if expected_bytes is not None:
+        exp_hash = hashlib.sha256(expected_bytes).hexdigest()
+        act_hash = hashlib.sha256(actual_bytes).hexdigest()
+        if exp_hash != act_hash:
+            raise CalendarSaveError(
+                "Verifica salvataggio fallita: il contenuto riletto dal disco non coincide con i dati salvati.",
+                code="VERIFY_HASH_MISMATCH",
+                cause="Possibile interferenza o sovrascrittura immediata da parte di OneDrive o di un altro operatore.",
+                resolution="Attendi qualche secondo e clicca «Riprova salvataggio» oppure ricarica la versione aggiornata.",
+                technical_detail=f"VERIFY_HASH_MISMATCH: expected={exp_hash[:12]} actual={act_hash[:12]} [{target}]",
+                status_code=409,
+            )
+
+    try:
+        parsed = json.loads(actual_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CalendarSaveError(
+            "Verifica salvataggio fallita: il file evento su disco non è un JSON valido.",
+            code="VERIFY_INVALID_JSON",
+            cause="Il contenuto riletto dopo il salvataggio non è un JSON valido.",
+            resolution="Attendi qualche secondo e clicca «Riprova salvataggio».",
+            technical_detail=f"VERIFY_INVALID_JSON: {type(exc).__name__}: {exc} [{target}]",
+            status_code=500,
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise CalendarSaveError(
+            "Verifica salvataggio fallita: struttura del file evento non valida.",
+            code="VERIFY_INVALID_SCHEMA",
+            cause="Il file evento riletto non ha la struttura prevista.",
+            resolution="Clicca «Riprova salvataggio». Se il problema persiste, copia il dettaglio tecnico.",
+            technical_detail=f"VERIFY_INVALID_SCHEMA: got {type(parsed).__name__} [{target}]",
+            status_code=500,
+        )
+
+    for key in ("id", "updatedAt", "title", "startDate"):
+        if str(parsed.get(key) or "") != str(expected_event.get(key) or ""):
+            raise CalendarSaveError(
+                f"Verifica salvataggio fallita: il campo «{key}» su disco non corrisponde al dato salvato.",
+                code="VERIFY_FIELD_MISMATCH",
+                cause=f"Incongruenza rilevata sul campo '{key}' dopo la rilettura del file da disco.",
+                resolution="Attendi qualche secondo e clicca «Riprova salvataggio».",
+                technical_detail=(
+                    f"VERIFY_FIELD_MISMATCH: key={key} expected={expected_event.get(key)!r} "
+                    f"actual={parsed.get(key)!r} [{target}]"
+                ),
+                status_code=500,
+            )
+
+
 def _validate_event_id(event_id: str) -> str:
     safe_id = str(event_id or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", safe_id):
@@ -1600,16 +1782,43 @@ def save_event(
     session_id: str = "",
 ) -> list[dict[str, Any]]:
     startup_safety.assert_version_compatible(root)
+    if not root.exists() or not root.is_dir():
+        raise CalendarSaveError(
+            "Impossibile salvare l'evento: la cartella SharePoint non è raggiungibile.",
+            code="PATH_UNREACHABLE",
+            cause="La cartella SharePoint configurata non esiste o non è momentaneamente raggiungibile.",
+            resolution="Verifica la connessione di rete e che la cartella SharePoint/OneDrive sia attiva, poi clicca «Riprova salvataggio».",
+            technical_detail=f"PATH_UNREACHABLE: root does not exist or is not a dir [{root}]",
+            status_code=503,
+        )
     if not check_folder_writable(root):
-        raise PermissionError("Cartella calendario in sola lettura: non hai i permessi di modifica.")
-    ensure_data_structure(root)
+        raise CalendarSaveError(
+            "Impossibile salvare l'evento: permessi di scrittura mancanti sulla cartella SharePoint.",
+            code="PERMISSION_DENIED",
+            cause="La cartella calendario risulta in sola lettura o bloccata dai permessi di SharePoint/OneDrive.",
+            resolution="Verifica di avere i permessi di modifica su SharePoint e che OneDrive non sia in pausa/blocco, poi clicca «Riprova salvataggio».",
+            technical_detail=f"PERMISSION_DENIED: folder not writable [{root}]",
+            status_code=403,
+        )
+    try:
+        ensure_data_structure(root)
+    except OSError as exc:
+        raise _translate_fs_error(exc, root, action="preparare la cartella del calendario") from exc
     spaces = load_spaces(root)
     base = normalize_event(raw_event, spaces)
     if validate_required:
         missing = get_missing_event_fields(base)
         if missing:
             st_lbl = STATUS_LABELS.get(base["status"], base["status"]).lower()
-            raise ValueError(f"Compila i campi obbligatori per un evento {st_lbl}: {', '.join(missing)}.")
+            msg = f"Compila i campi obbligatori per un evento {st_lbl}: {', '.join(missing)}."
+            raise CalendarSaveError(
+                msg,
+                code="VALIDATION_ERROR",
+                cause=msg,
+                resolution="Compila i campi obbligatori evidenziati e poi clicca «Salva».",
+                technical_detail=f"VALIDATION_ERROR: missing={missing}",
+                status_code=400,
+            )
     now_iso = _now_iso()
     base["updatedAt"] = now_iso
     audit_now = _build_operator_audit(operator, timestamp=now_iso)
@@ -1623,12 +1832,20 @@ def save_event(
         _assert_event_unlocked(root, base["id"], session_id=session_id, operator=operator)
         try:
             existing_raw = json.loads(existing_path.read_text(encoding="utf-8"))
-            existing_created_by = _normalize_audit_entry(
-                existing_raw.get("created_by") if existing_raw.get("created_by") is not None else existing_raw.get("createdBy")
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise _translate_fs_error(exc, existing_path, action="leggere la versione corrente dell'evento") from exc
+        if not isinstance(existing_raw, dict):
+            raise CalendarSaveError(
+                "Impossibile leggere la versione corrente dell'evento: formato JSON non valido.",
+                code="INVALID_JSON",
+                cause="Il file evento esistente su disco non contiene un oggetto JSON valido.",
+                resolution="Attendi la sincronizzazione OneDrive e riprova. Se persiste, copia il dettaglio tecnico per l'assistenza.",
+                technical_detail=f"INVALID_JSON: existing event is {type(existing_raw).__name__} [{existing_path}]",
+                status_code=500,
             )
-        except Exception:
-            existing_raw = None
-            existing_created_by = None
+        existing_created_by = _normalize_audit_entry(
+            existing_raw.get("created_by") if existing_raw.get("created_by") is not None else existing_raw.get("createdBy")
+        )
         _assert_expected_updated_at(existing_raw, expected_updated_at)
         if isinstance(existing_raw, dict) and str(existing_raw.get("updatedAt") or "").strip() == now_iso:
             bumped = dt.datetime.now().replace(microsecond=0) + dt.timedelta(seconds=1)
@@ -1644,6 +1861,7 @@ def save_event(
         cmp_existing = {k: v for k, v in existing_norm.items() if k not in _volatile_keys}
         cmp_base = {k: v for k, v in base.items() if k not in _volatile_keys}
         if cmp_existing == cmp_base:
+            _verify_event_file_written(existing_path, existing_norm)
             ev_out = dict(existing_norm)
             ev_out["missingFields"] = get_missing_event_fields(ev_out)
             return [ev_out]
@@ -1672,12 +1890,21 @@ def save_event(
                 ev["updated_by"] = dict(audit_now)
 
         target = _events_dir(root) / f"{ev['id']}.json"
-        _atomic_write_json(target, ev)
+        payload_bytes = json.dumps(ev, indent=2, ensure_ascii=False).encode("utf-8")
+        try:
+            _atomic_write_bytes(target, payload_bytes)
+        except OSError as exc:
+            raise _translate_fs_error(exc, target, action="salvare l'evento") from exc
+        _verify_event_file_written(target, ev, payload_bytes)
         ev_out = dict(ev)
         ev_out["missingFields"] = get_missing_event_fields(ev_out)
         saved.append(ev_out)
 
-    _touch_meta(root, exported=False)
+    try:
+        _touch_meta(root, exported=False)
+    except OSError:
+        # La scrittura dell'evento è già stata verificata su disco; meta.json non blocca il salvataggio.
+        pass
     if is_existing_update:
         release_event_lock(root, base["id"], session_id=session_id, operator=operator)
     return saved
@@ -3489,105 +3716,16 @@ def sync_if_needed(
     spaces: list[dict[str, Any]] | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Controlla scorrimento data giornaliera, modifiche JSON da altri utenti e integrità destinazioni opzionali."""
-    c = cfg or get_calendar_config()
-    if startup_safety.evaluate_version_policy(root)["blocked"]:
-        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "versionBlocked": True}
-    if not root.is_dir() or not _data_dir(root).is_dir() or not _events_dir(root).is_dir():
-        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": "", "suspendedPaths": ["root", "database"]}
-    if not check_folder_writable(root):
-        return {"autoSynced": False, "reasons": [], "locked": [], "restoredSecondaryFiles": [], "lastSyncDate": ""}
+    """Sincronizzazione export automatica disattivata: non scrive mai file export su SharePoint.
 
-    today_date = rolling_export_window(today)[0]
-    today_str = today_date.isoformat()
-    local_state = _load_local_sync_state(root)
-    cur_fp = compute_events_fingerprint(root)
-    cur_cfg_sig = _config_sync_signature(c)
-    meta_obj = meta if meta is not None else load_meta(root, c)
-    has_events = bool(events) if events is not None else _has_any_event_files(root)
-
-    last_sync_date = str(local_state.get("lastSyncDate") or "")
-    last_exported_date = str(meta_obj.get("lastExported") or "")[:10]
-    prev_fp = str(local_state.get("eventsFingerprint") or "")
-    prev_cfg_sig = str(local_state.get("configSignature") or "")
-
-    reasons: list[str] = []
-    effective_sync_date = last_sync_date or last_exported_date
-    if (has_events or bool(prev_fp)) and effective_sync_date < today_str:
-        reasons.append("daily_rollover")
-    if (prev_fp and prev_fp != cur_fp) or (not prev_fp and has_events):
-        if "external_changes" not in reasons:
-            reasons.append("external_changes")
-    if (has_events or bool(prev_fp)) and prev_cfg_sig and prev_cfg_sig != cur_cfg_sig:
-        reasons.append("config_changed")
-
-    tampered_targets: list[tuple[dict[str, str], str, str, dict[str, str]]] = []
-    for target in SECONDARY_SPACE_TARGETS:
-        sec_dir_str = str(c.get(target["cfgKey"]) or "").strip()
-        sec_dir_exists = bool(sec_dir_str) and Path(sec_dir_str).is_dir()
-        sec_dir_norm = _norm_dir_str(sec_dir_str)
-        prev_sec_dir = _norm_dir_str(str(local_state.get(target["stateDirKey"]) or ""))
-        prev_hashes = dict(local_state.get(target["stateFilesKey"]) or {}) if (sec_dir_norm and prev_sec_dir == sec_dir_norm) else {}
-        if (has_events or bool(prev_fp)) and sec_dir_exists and not prev_hashes and has_events:
-            if "config_changed" not in reasons:
-                reasons.append("config_changed")
-        if sec_dir_exists and prev_hashes:
-            try:
-                import calendar_space_reports
-                if calendar_space_reports.detect_secondary_tampering(Path(sec_dir_str), prev_hashes):
-                    if "secondary_tampered" not in reasons:
-                        reasons.append("secondary_tampered")
-                    tampered_targets.append((target, sec_dir_str, sec_dir_norm, prev_hashes))
-            except Exception:
-                pass
-
-    if c.get("autoExport") and reasons and (has_events or prev_fp != cur_fp):
-        pub = publish_exports(root, c, today=today_date)
-        return {
-            "autoSynced": True,
-            "reasons": reasons,
-            "locked": pub.get("locked") or [],
-            "restoredSecondaryFiles": pub.get("restoredSecondaryFiles") or [],
-            "suspendedPaths": pub.get("suspendedPaths") or [],
-            "lastSyncDate": today_str,
-        }
-
-    if "secondary_tampered" in reasons and tampered_targets:
-        import calendar_space_reports
-        sp_list = spaces if spaces is not None else load_spaces(root)
-        ev_list = events if events is not None else load_events(root, sp_list)
-        all_locked: list[dict[str, str]] = []
-        all_restored: list[str] = []
-        any_synced = False
-        for target, sec_dir_str, sec_dir_norm, prev_hashes in tampered_targets:
-            try:
-                sec_res = calendar_space_reports.publish_space_reports(
-                    Path(sec_dir_str),
-                    ev_list,
-                    sp_list,
-                    meta_obj,
-                    c,
-                    today=today_date,
-                    groups={target["groupKey"]},
-                    protect_readonly=True,
-                    previous_hashes=prev_hashes,
-                )
-                local_state[target["stateDirKey"]] = sec_dir_norm
-                local_state[target["stateFilesKey"]] = dict(sec_res.get("fileHashes") or {})
-                all_locked.extend(sec_res.get("locked") or [])
-                all_restored.extend(sec_res.get("restoredFiles") or [])
-                any_synced = True
-            except Exception as exc:
-                all_locked.append({"format": target["syncTarget"], "filename": sec_dir_str, "reason": str(exc)})
-        _save_local_sync_state(root, local_state)
-        return {
-            "autoSynced": any_synced,
-            "reasons": ["secondary_tampered"],
-            "locked": all_locked,
-            "restoredSecondaryFiles": all_restored,
-            "lastSyncDate": last_sync_date,
-        }
-
+    I file DOCX/XLSX/PDF e i report sale vengono generati esclusivamente on-demand dal modale «Scarica calendario».
+    """
+    _ = (cfg, today, events, spaces, meta)
+    last_sync_date = ""
+    try:
+        last_sync_date = str(_load_local_sync_state(root).get("lastSyncDate") or "")
+    except Exception:
+        last_sync_date = ""
     return {
         "autoSynced": False,
         "reasons": [],
@@ -3681,7 +3819,7 @@ def backup_calendar_on_shutdown(*, force: bool = False) -> dict[str, Any]:
 
 
 def refresh_calendar_from_sharepoint() -> dict[str, Any]:
-    """Forza la rilettura immediata dei file JSON dalla cartella SharePoint condivisa."""
+    """Forza la rilettura immediata in sola lettura dei file JSON dalla cartella SharePoint condivisa."""
     cfg = get_calendar_config()
     root_str = cfg.get("rootDir") or ""
     if not root_str:
@@ -3693,12 +3831,16 @@ def refresh_calendar_from_sharepoint() -> dict[str, Any]:
     prev_fp = str(local_state.get("eventsFingerprint") or "")
     cur_fp = compute_events_fingerprint(root)
     external_changes = bool(prev_fp and prev_fp != cur_fp)
-    state = get_calendar_state(allow_auto_sync=True)
-    sync_reasons = list((state.get("syncStatus") or {}).get("reasons") or [])
+    state = get_calendar_state(allow_auto_sync=False)
+    try:
+        local_state["eventsFingerprint"] = cur_fp
+        _save_local_sync_state(root, local_state)
+    except Exception:
+        pass
     return {
         "state": state,
         "eventCount": len(state.get("events") or []),
-        "externalChangesDetected": external_changes or ("external_changes" in sync_reasons),
+        "externalChangesDetected": external_changes,
         "refreshedAt": _now_iso(),
     }
 
@@ -3745,65 +3887,157 @@ def _classify_downloadable_group(
     return f"{kind} — Anno {year}" if year else f"{kind} (finestra 6 mesi)"
 
 
-def list_downloadable_export_files(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Elenca tutti i file export (.xlsx, .docx, .pdf) generati nelle cartelle SharePoint configurate."""
+def _latest_event_updated_at(events: list[dict[str, Any]]) -> str:
+    latest = ""
+    for ev in events:
+        ts = str(ev.get("updatedAt") or "").strip()
+        if ts and ts > latest:
+            latest = ts
+    return latest
+
+
+def list_downloadable_export_files(cfg: dict[str, Any] | None = None, *, today: dt.date | None = None) -> dict[str, Any]:
+    """Costruisce il catalogo virtuale dei file export generabili al momento (on-demand) senza scrivere su SharePoint."""
     c = cfg or get_calendar_config()
+    root_str = str(c.get("rootDir") or "").strip()
+    if not root_str:
+        return {"files": [], "total": 0, "scannedAt": _now_iso()}
+    root = Path(root_str)
+    if not root.is_dir():
+        return {"files": [], "total": 0, "scannedAt": _now_iso()}
+
+    import calendar_space_reports
+
+    spaces = load_spaces(root)
+    events = _strip_audit_from_events(load_events(root, spaces))
+    safe_prefix = _safe_export_prefix(c.get("filePrefix") or "Calendario_Eventi")
+    win_start, win_end = rolling_export_window(today)
+    now_iso = _now_iso()
+
+    window_events = [ev for ev in events if _event_overlaps_range(ev, win_start, win_end)]
+    window_ts = _latest_event_updated_at(window_events) or now_iso
+
+    years_with_events: set[int] = set()
+    for ev in events:
+        years_with_events |= _event_years(ev)
+
     entries: list[dict[str, Any]] = []
-    seen_real_paths: set[str] = set()
 
-    for src in _configured_export_sources(c):
-        base_dir: Path = src["dir"]
-        if not base_dir.is_dir():
+    def _add_entry(
+        *,
+        source_key: str,
+        source_label: str,
+        is_secondary: bool,
+        target_label: str,
+        year: int | None,
+        filename: str,
+        is_space_report: bool,
+        updated_at: str,
+    ) -> None:
+        rel_posix = f"{int(year)}/{filename}" if year else filename
+        ext = Path(filename).suffix.lower().lstrip(".")
+        entries.append({
+            "id": f"{source_key}::{rel_posix}",
+            "sourceKey": source_key,
+            "sourceLabel": source_label,
+            "groupLabel": _classify_downloadable_group(
+                source_key=source_key,
+                target_label=target_label,
+                is_secondary=is_secondary,
+                year=year,
+                filename=filename,
+            ),
+            "year": year,
+            "relativePath": rel_posix,
+            "filename": filename,
+            "ext": ext,
+            "size": 0,
+            "updatedAt": updated_at or now_iso,
+            "_isSecondary": 1 if is_secondary else 0,
+            "_isSpaceReport": 1 if is_space_report else 0,
+        })
+
+    # 1) Calendario generale (finestra 6 mesi)
+    general_templates = [
+        f"{safe_prefix}.xlsx",
+        f"{safe_prefix}.docx",
+        f"{safe_prefix}_uso_interno.pdf",
+        f"{safe_prefix}_pubblico.pdf",
+        f"{safe_prefix}_ANC.pdf",
+    ]
+    for fname in general_templates:
+        _add_entry(
+            source_key="root",
+            source_label="Generato al download",
+            is_secondary=False,
+            target_label="",
+            year=None,
+            filename=fname,
+            is_space_report=False,
+            updated_at=window_ts,
+        )
+
+    # 2) Report sale principali (finestra 6 mesi)
+    primary_groups = [
+        g for g in calendar_space_reports.SPACE_REPORT_GROUPS
+        if g["key"] in calendar_space_reports.PRIMARY_SPACE_REPORT_GROUPS
+    ]
+    for g in primary_groups:
+        g_win_events = calendar_space_reports._group_events(g, window_events, spaces)
+        g_ts = _latest_event_updated_at(g_win_events) or window_ts
+        for fmt in calendar_space_reports.FORMATS:
+            _add_entry(
+                source_key="root",
+                source_label="Report sale · generato al download",
+                is_secondary=False,
+                target_label="",
+                year=None,
+                filename=f"{g['prefix']}.{fmt}",
+                is_space_report=True,
+                updated_at=g_ts,
+            )
+
+    # 3) Sottocartelle annuali (YYYY/)
+    for yr in sorted(years_with_events, reverse=True):
+        y_start, y_end = dt.date(yr, 1, 1), dt.date(yr, 12, 31)
+        y_events = [ev for ev in events if _event_overlaps_range(ev, y_start, y_end)]
+        if not y_events:
             continue
-        scan_dirs: list[tuple[Path, int | None]] = [(base_dir, None)]
-        for yr in sorted(_list_year_folders(base_dir), reverse=True):
-            scan_dirs.append((base_dir / str(yr), yr))
-
-        for folder, yr in scan_dirs:
-            try:
-                children = sorted(folder.iterdir(), key=lambda p: p.name.lower())
-            except OSError:
+        y_ts = _latest_event_updated_at(y_events) or now_iso
+        yr_templates = [
+            f"{safe_prefix}_{yr}.xlsx",
+            f"{safe_prefix}_{yr}.docx",
+            f"{safe_prefix}_{yr}_uso_interno.pdf",
+            f"{safe_prefix}_{yr}_pubblico.pdf",
+            f"{safe_prefix}_{yr}_ANC.pdf",
+        ]
+        for fname in yr_templates:
+            _add_entry(
+                source_key="root",
+                source_label=f"Anno {yr} · generato al download",
+                is_secondary=False,
+                target_label="",
+                year=yr,
+                filename=fname,
+                is_space_report=False,
+                updated_at=y_ts,
+            )
+        for g in primary_groups:
+            g_y_events = calendar_space_reports._group_events(g, y_events, spaces)
+            if not g_y_events:
                 continue
-            for item in children:
-                if not item.is_file():
-                    continue
-                name = item.name
-                if name.startswith(".") or name.startswith("~$"):
-                    continue
-                ext = item.suffix.lower()
-                if ext not in DOWNLOADABLE_EXPORT_EXTS:
-                    continue
-                try:
-                    real_key = os.path.normcase(str(item.resolve()))
-                    if real_key in seen_real_paths:
-                        continue
-                    seen_real_paths.add(real_key)
-                    st = item.stat()
-                    mtime = dt.datetime.fromtimestamp(st.st_mtime).replace(microsecond=0).isoformat()
-                    size = int(st.st_size)
-                except OSError:
-                    continue
-                rel_posix = item.relative_to(base_dir).as_posix()
-                entries.append({
-                    "id": f"{src['sourceKey']}::{rel_posix}",
-                    "sourceKey": src["sourceKey"],
-                    "sourceLabel": src["sourceLabel"],
-                    "groupLabel": _classify_downloadable_group(
-                        source_key=src["sourceKey"],
-                        target_label=src["targetLabel"],
-                        is_secondary=bool(src["isSecondary"]),
-                        year=yr,
-                        filename=name,
-                    ),
-                    "year": yr,
-                    "relativePath": rel_posix,
-                    "filename": name,
-                    "ext": ext.lstrip("."),
-                    "size": size,
-                    "updatedAt": mtime,
-                    "_isSecondary": 1 if src["isSecondary"] else 0,
-                    "_isSpaceReport": 1 if (name.lower().startswith("centro_sociale") or name.lower().startswith("sala_provveditori") or name.lower().startswith("biblioteca")) else 0,
-                })
+            g_y_ts = _latest_event_updated_at(g_y_events) or y_ts
+            for fmt in calendar_space_reports.FORMATS:
+                _add_entry(
+                    source_key="root",
+                    source_label=f"Report sale {yr} · generato al download",
+                    is_secondary=False,
+                    target_label="",
+                    year=yr,
+                    filename=f"{g['prefix']}_{yr}.{fmt}",
+                    is_space_report=True,
+                    updated_at=g_y_ts,
+                )
 
     entries.sort(
         key=lambda e: (
@@ -3818,10 +4052,16 @@ def list_downloadable_export_files(cfg: dict[str, Any] | None = None) -> dict[st
     for e in entries:
         e.pop("_isSecondary", None)
         e.pop("_isSpaceReport", None)
-    return {"files": entries, "total": len(entries), "scannedAt": _now_iso()}
+    return {"files": entries, "total": len(entries), "scannedAt": now_iso, "onDemand": True}
 
 
-def _resolve_downloadable_export_file(file_id: str, cfg: dict[str, Any] | None = None) -> tuple[dict[str, Any], Path]:
+def _generate_downloadable_export_bytes(
+    file_id: str,
+    cfg: dict[str, Any] | None = None,
+    *,
+    today: dt.date | None = None,
+) -> tuple[dict[str, Any], bytes]:
+    """Genera al momento in memoria i byte del file export richiesto partendo dagli eventi del DB JSON (zero scritture su SharePoint)."""
     raw_id = str(file_id or "").strip()
     if "::" not in raw_id:
         raise ValueError("Identificativo file non valido.")
@@ -3836,33 +4076,88 @@ def _resolve_downloadable_export_file(file_id: str, cfg: dict[str, Any] | None =
         raise ValueError("File non consentito.")
     if len(rel_path.parts) > 2:
         raise ValueError("Livello cartella non consentito.")
-    if len(rel_path.parts) == 2 and not re.fullmatch(r"(19|20|21)\d{2}", rel_path.parts[0]):
-        raise ValueError("Sottocartella export non valida.")
-    if rel_path.suffix.lower() not in DOWNLOADABLE_EXPORT_EXTS:
+    year: int | None = None
+    if len(rel_path.parts) == 2:
+        if not re.fullmatch(r"(19|20|21)\d{2}", rel_path.parts[0]):
+            raise ValueError("Sottocartella export non valida.")
+        year = int(rel_path.parts[0])
+    ext = rel_path.suffix.lower()
+    if ext not in DOWNLOADABLE_EXPORT_EXTS:
         raise ValueError("Estensione file non consentita.")
 
     c = cfg or get_calendar_config()
-    src = next((s for s in _configured_export_sources(c) if s["sourceKey"] == source_key), None)
-    if src is None:
-        raise FileNotFoundError("Cartella sorgente non configurata.")
-    base_dir = Path(src["dir"])
-    if not base_dir.is_dir():
-        raise FileNotFoundError("Cartella sorgente non trovata.")
-    candidate = (base_dir / rel_path).resolve()
-    if not _is_same_or_subpath(candidate, base_dir):
-        raise ValueError("Percorso file fuori dalla cartella configurata.")
-    if not candidate.is_file():
-        raise FileNotFoundError(f"File non trovato: {rel_path.name}")
+    root_str = str(c.get("rootDir") or "").strip()
+    if not root_str:
+        raise FileNotFoundError("Configura prima la cartella SharePoint del calendario.")
+    root = Path(root_str)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Cartella SharePoint non raggiungibile: {root_str}")
+
+    spaces = load_spaces(root)
+    all_events = _strip_audit_from_events(load_events(root, spaces))
+    meta_base = load_meta(root, c)
+    safe_prefix = _safe_export_prefix(c.get("filePrefix") or "Calendario_Eventi")
+
+    if year is not None:
+        win_start, win_end = dt.date(year, 1, 1), dt.date(year, 12, 31)
+        scoped_events = [ev for ev in all_events if _event_overlaps_range(ev, win_start, win_end)]
+        meta_scoped = dict(meta_base)
+        meta_scoped["subtitle"] = f"Anno {year}"
+        name_prefix = f"{safe_prefix}_{year}"
+        yr_suffix = f"_{year}"
+    else:
+        win_start, win_end = rolling_export_window(today)
+        scoped_events = [ev for ev in all_events if _event_overlaps_range(ev, win_start, win_end)]
+        meta_scoped = dict(meta_base)
+        meta_scoped["subtitle"] = c.get("docSubtitle") or f"Dal {win_start.strftime('%d/%m/%Y')} al {win_end.strftime('%d/%m/%Y')}"
+        name_prefix = safe_prefix
+        yr_suffix = ""
+
+    filename = rel_path.name
+    payload: bytes | None = None
+
+    # A) Calendario generale
+    if filename == f"{name_prefix}.xlsx":
+        payload = build_xlsx_bytes(scoped_events, spaces, meta_scoped)
+    elif filename == f"{name_prefix}.docx":
+        payload = build_docx_bytes(scoped_events, spaces, meta_scoped, public_mode=False)
+    elif filename == f"{name_prefix}_uso_interno.pdf":
+        payload = build_pdf_bytes(scoped_events, spaces, meta_scoped, public_mode=False)
+    elif filename == f"{name_prefix}_pubblico.pdf":
+        payload = build_pdf_bytes(scoped_events, spaces, meta_scoped, public_mode=True)
+    elif filename == f"{name_prefix}_ANC.pdf":
+        payload = build_anc_pdf_bytes(scoped_events, meta_scoped)
+    else:
+        # B) Report sale
+        import calendar_space_reports
+        for g in calendar_space_reports.SPACE_REPORT_GROUPS:
+            expected_name = f"{g['prefix']}{yr_suffix}{ext}"
+            if filename == expected_name:
+                g_events = calendar_space_reports._group_events(g, scoped_events, spaces)
+                built = calendar_space_reports.build_report_payloads(
+                    g,
+                    g_events,
+                    spaces,
+                    meta_scoped,
+                    str(meta_scoped.get("subtitle") or ""),
+                    protect=False,
+                )
+                payload = built.get(ext.lstrip("."))
+                break
+
+    if payload is None:
+        raise FileNotFoundError(f"File export non riconosciuto: {filename}")
+
     meta = {
         "id": raw_id,
         "sourceKey": source_key,
-        "sourceLabel": src["sourceLabel"],
-        "isSecondary": bool(src["isSecondary"]),
-        "filename": candidate.name,
-        "ext": candidate.suffix.lower().lstrip("."),
-        "mime": _EXPORT_MIME_BY_EXT.get(candidate.suffix.lower(), "application/octet-stream"),
+        "sourceLabel": "Generato al download",
+        "isSecondary": False,
+        "filename": filename,
+        "ext": ext.lstrip("."),
+        "mime": _EXPORT_MIME_BY_EXT.get(ext, "application/octet-stream"),
     }
-    return meta, candidate
+    return meta, payload
 
 
 def save_export_files_to_folder(
@@ -3870,7 +4165,7 @@ def save_export_files_to_folder(
     destination_dir: str,
     cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Copia i file selezionati in una cartella locale scelta dall'utente senza aprirli."""
+    """Genera al momento i file selezionati e li salva nella cartella locale scelta dall'utente (senza scrivere su SharePoint)."""
     c = cfg or get_calendar_config()
     dest_str = str(destination_dir or "").strip()
     if not dest_str:
@@ -3894,22 +4189,20 @@ def save_export_files_to_folder(
 
     for fid in dict.fromkeys(clean_ids):
         try:
-            meta, src_path = _resolve_downloadable_export_file(fid, c)
-            stem = src_path.stem
-            suffix = src_path.suffix
-            out_name = src_path.name
+            meta, payload = _generate_downloadable_export_bytes(fid, c)
+            out_name = meta["filename"]
+            stem = Path(out_name).stem
+            suffix = Path(out_name).suffix
             if out_name.lower() in used_names:
-                tag = "_dedicata" if meta["isSecondary"] else ""
-                candidate_name = f"{stem}{tag}{suffix}" if tag else f"{stem}_2{suffix}"
+                candidate_name = f"{stem}_2{suffix}"
                 idx = 2
                 while candidate_name.lower() in used_names:
-                    candidate_name = f"{stem}{tag}_{idx}{suffix}"
+                    candidate_name = f"{stem}_{idx}{suffix}"
                     idx += 1
                 out_name = candidate_name
             used_names.add(out_name.lower())
             target_path = dest_resolved / out_name
-            # copyfile copia il contenuto senza propagare eventuali flag di sola lettura dei report protetti.
-            shutil.copyfile(src_path, target_path)
+            _atomic_write_bytes(target_path, payload)
             saved.append({
                 "id": fid,
                 "filename": out_name,
@@ -3930,7 +4223,7 @@ def save_export_files_to_folder(
 
 
 def build_export_files_zip(file_ids: list[str], cfg: dict[str, Any] | None = None) -> bytes:
-    """Impacchetta più file export selezionati in un archivio ZIP per il download via browser."""
+    """Genera al momento più file export selezionati e li impacchetta in un archivio ZIP in memoria."""
     c = cfg or get_calendar_config()
     clean_ids = [str(fid or "").strip() for fid in (file_ids or []) if str(fid or "").strip()]
     if not clean_ids:
@@ -3940,18 +4233,17 @@ def build_export_files_zip(file_ids: list[str], cfg: dict[str, Any] | None = Non
     added = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for fid in dict.fromkeys(clean_ids):
-            meta, src_path = _resolve_downloadable_export_file(fid, c)
-            out_name = src_path.name
+            meta, payload = _generate_downloadable_export_bytes(fid, c)
+            out_name = meta["filename"]
             if out_name.lower() in used_names:
-                stem, suffix = src_path.stem, src_path.suffix
-                tag = "_dedicata" if meta["isSecondary"] else "_2"
-                out_name = f"{stem}{tag}{suffix}"
+                stem, suffix = Path(out_name).stem, Path(out_name).suffix
+                out_name = f"{stem}_2{suffix}"
                 idx = 2
                 while out_name.lower() in used_names:
-                    out_name = f"{stem}{tag}_{idx}{suffix}"
+                    out_name = f"{stem}_{idx}{suffix}"
                     idx += 1
             used_names.add(out_name.lower())
-            zf.write(src_path, arcname=out_name)
+            zf.writestr(out_name, payload)
             added += 1
     if added == 0:
         raise ValueError("Nessun file disponibile per il download.")

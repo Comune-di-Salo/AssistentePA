@@ -14,11 +14,16 @@ let backend = null;
 let backendBaseUrl = null;
 let win = null;
 let updateCheckTimer = null;
+let updatePollInterval = null;
+let lastUpdateCheckAt = 0;
 let shuttingDown = false;
 let shutdownBackupStarted = false;
 let updateBusy = false;
 let availableRelease = null;
 const token = randomBytes(32).toString('hex');
+
+const UPDATE_POLL_INTERVAL_MS = 20 * 60 * 1000; // 20 minuti
+const FOCUS_UPDATE_CHECK_MIN_GAP_MS = 2 * 60 * 1000; // evita raffiche su alt-tab rapidi
 
 const APP_VERSION = app.getVersion();
 const APP_CHANNEL = updater.getChannel(APP_VERSION);
@@ -60,6 +65,10 @@ function clearUpdateCheckTimer() {
   if (updateCheckTimer) {
     clearTimeout(updateCheckTimer);
     updateCheckTimer = null;
+  }
+  if (updatePollInterval) {
+    clearInterval(updatePollInterval);
+    updatePollInterval = null;
   }
 }
 
@@ -236,6 +245,7 @@ async function notifyBackendVersionPolicy(policy) {
 async function checkUpdates({ promptUser = false } = {}) {
   if (updateBusy) return updateState;
   updateBusy = true;
+  lastUpdateCheckAt = Date.now();
   publishUpdateState({
     status: 'checking',
     progress: null,
@@ -250,20 +260,26 @@ async function checkUpdates({ promptUser = false } = {}) {
   }
 
   let policy = null;
-  try {
-    policy = await updater.checkVersionPolicy(APP_VERSION, { channel: APP_CHANNEL, release });
-    await notifyBackendVersionPolicy(policy);
-  } catch (_) {
-    policy = null;
+  if (!releaseError) {
+    try {
+      policy = await updater.checkVersionPolicy(APP_VERSION, { channel: APP_CHANNEL, release });
+      await notifyBackendVersionPolicy(policy);
+    } catch (_) {
+      policy = null;
+    }
   }
 
-  const policyPatch = policy
-    ? {
-        minRequiredVersion: policy.minRequiredVersion,
-        minRequiredReason: policy.reason || '',
-        updateRequired: Boolean(policy.blocked),
-      }
-    : {};
+  const isMandatory = release
+    ? updater.isUpdateMandatory(APP_VERSION, { release, policy })
+    : false;
+  const effectiveMinVersion =
+    policy?.minRequiredVersion || updater.REQUIRED_UPDATE_BELOW_VERSION || null;
+
+  const policyPatch = {
+    minRequiredVersion: effectiveMinVersion,
+    minRequiredReason: policy?.reason || '',
+    updateRequired: isMandatory,
+  };
 
   try {
     if (release) {
@@ -275,26 +291,23 @@ async function checkUpdates({ promptUser = false } = {}) {
         notes: release.notes || '',
         progress: null,
         ...policyPatch,
-        message: policy?.blocked
-          ? `Aggiornamento obbligatorio richiesto (minima: v${policy.minRequiredVersion}, disponibile: v${release.version}).`
+        message: isMandatory
+          ? `Aggiornamento obbligatorio disponibile: v${release.version} (versione attuale: v${APP_VERSION}).`
           : `È disponibile la versione v${release.version} (attuale: v${APP_VERSION}).`,
       });
+      // Per gli aggiornamenti obbligatori non mostriamo il dialog nativo chiudibile
+      // con "Più tardi": il renderer mostra subito il modale bloccante dedicato.
       const activeWin = getActiveWindow();
-      if (promptUser && !shuttingDown && activeWin) {
+      if (promptUser && !isMandatory && !shuttingDown && activeWin) {
         const answer = await dialog.showMessageBox(activeWin, {
-          type: policy?.blocked ? 'warning' : 'info',
+          type: 'info',
           buttons: ['Aggiorna ora', 'Più tardi'],
           defaultId: 0,
           cancelId: 1,
           title: `Aggiornamento disponibile — ${APP_DISPLAY_NAME}`,
-          message: policy?.blocked
-            ? `Aggiornamento obbligatorio: v${release.version}`
-            : `È disponibile una nuova versione: v${release.version}`,
+          message: `È disponibile una nuova versione: v${release.version}`,
           detail:
             `Versione installata: v${APP_VERSION} (canale ${APP_CHANNEL === 'beta' ? 'Beta' : 'Stabile'}).\n` +
-            (policy?.blocked && policy.minRequiredVersion
-              ? `Versione minima richiesta per SharePoint: v${policy.minRequiredVersion}.\n`
-              : '') +
             "Vuoi scaricare e installare l'aggiornamento automaticamente ora?",
         });
         updateBusy = false;
@@ -304,10 +317,13 @@ async function checkUpdates({ promptUser = false } = {}) {
         return updateState;
       }
     } else if (releaseError) {
+      // Salvaguardia offline: in caso di errore rete/timeout non blocchiamo mai l'app.
       publishUpdateState({
         status: 'error',
         progress: null,
-        ...policyPatch,
+        minRequiredVersion: policy?.minRequiredVersion || null,
+        minRequiredReason: policy?.reason || '',
+        updateRequired: false,
         message: 'Impossibile verificare gli aggiornamenti (offline o GitHub non raggiungibile).',
       });
     } else {
@@ -317,6 +333,7 @@ async function checkUpdates({ promptUser = false } = {}) {
         remoteVersion: null,
         progress: null,
         ...policyPatch,
+        updateRequired: false,
         message: `Applicazione aggiornata all'ultima versione disponibile (v${APP_VERSION}).`,
       });
     }
@@ -666,14 +683,24 @@ async function launch() {
   if (shuttingDown || currentWin.isDestroyed()) return;
   currentWin.setTitle(WINDOW_TITLE);
 
-  // Controllo aggiornamenti in background all'avvio (solo eseguibile installato)
+  // Controllo aggiornamenti in background all'avvio, polling periodico (20 min)
+  // e ricontrollo al ritorno in focus della finestra (solo eseguibile installato).
   if (app.isPackaged && !shuttingDown && !currentWin.isDestroyed()) {
     clearUpdateCheckTimer();
     updateCheckTimer = setTimeout(() => {
       updateCheckTimer = null;
       if (shuttingDown || !getActiveWindow()) return;
       checkUpdates({ promptUser: true }).catch(() => {});
-    }, 2000);
+    }, 1500);
+    updatePollInterval = setInterval(() => {
+      if (shuttingDown || !getActiveWindow() || updateBusy) return;
+      checkUpdates({ promptUser: false }).catch(() => {});
+    }, UPDATE_POLL_INTERVAL_MS);
+    currentWin.on('focus', () => {
+      if (shuttingDown || !getActiveWindow() || updateBusy) return;
+      if (Date.now() - lastUpdateCheckAt < FOCUS_UPDATE_CHECK_MIN_GAP_MS) return;
+      checkUpdates({ promptUser: false }).catch(() => {});
+    });
   }
 }
 

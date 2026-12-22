@@ -343,6 +343,89 @@ describe("esperienza utente semplificata", () => {
     await waitFor(() => expect(screen.getByText(/Attivo: Elena Neri \(elena\.verdi@comune\.salo\.bs\.it\)/i)).not.toBeNull());
   });
 
+  it("mostra la modale bloccante di aggiornamento obbligatorio solo quando richiesto e blocca la Dashboard", async () => {
+    const installUpdate = vi.fn(async () => ({
+      status: "downloading",
+      currentVersion: "0.15.11",
+      channel: "stable",
+      remoteVersion: "0.15.14",
+      updateRequired: true,
+      progress: 42,
+      message: "Download versione v0.15.14: 42%",
+    }));
+    let onStateListener: ((state: any) => void) | null = null;
+    (window as any).pdfSuiteDesktop = {
+      getAppInfo: async () => ({
+        version: "0.15.11",
+        channel: "stable",
+        displayName: "Assistente PA",
+        repoUrl: "https://github.com/Comune-di-Salo/AssistentePA",
+        releasesUrl: "https://github.com/Comune-di-Salo/AssistentePA/releases/latest",
+        isPackaged: true,
+        canUninstall: false,
+        updateState: {
+          status: "available",
+          currentVersion: "0.15.11",
+          channel: "stable",
+          remoteVersion: "0.15.14",
+          minRequiredVersion: "0.15.14-beta.1",
+          updateRequired: true,
+          progress: null,
+          message: "",
+        },
+      }),
+      checkForUpdates: async () => null,
+      installUpdate,
+      onUpdateState: (cb: (state: any) => void) => {
+        onStateListener = cb;
+        return () => { onStateListener = null; };
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};
+      if (url === "/api/config/dashboard") return {ok: true, json: async () => ({})};
+      if (url === "/api/config/operator") {
+        return {ok: true, json: async () => ({first_name: "Mario", last_name: "Rossi", email: "mario.rossi@comune.salo.bs.it", full_name: "Mario Rossi", configured: true})};
+      }
+      if (url === "/api/startup/safety") return {ok: true, json: async () => ({})};
+      return {ok: true, json: async () => ({})};
+    }));
+
+    try {
+      render(<PDFSuiteApp/>);
+      await waitFor(() => expect(screen.getByRole("alertdialog")).not.toBeNull());
+      expect(screen.getByRole("heading", {name: "Aggiornamento obbligatorio disponibile"})).not.toBeNull();
+      expect(screen.getByText(/migliorare la velocità di salvataggio ed evitare conflitti su SharePoint/i)).not.toBeNull();
+      expect(screen.getByText("v0.15.11")).not.toBeNull();
+      expect(screen.getByText("v0.15.14")).not.toBeNull();
+      expect(screen.queryByRole("heading", {level: 1, name: "Dashboard"})).toBeNull();
+
+      // Non chiudibile con Esc
+      fireEvent.keyDown(window, {key: "Escape"});
+      expect(screen.getByRole("alertdialog")).not.toBeNull();
+
+      // Click sul pulsante unico avvia il download/installazione
+      const btn = screen.getByRole("button", {name: "Aggiorna ora e riavvia"});
+      fireEvent.click(btn);
+      await waitFor(() => expect(installUpdate).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByText(/Download aggiornamento: 42%/i)).not.toBeNull());
+
+      // Aggiornamento opzionale successivo non mostra la modale bloccante
+      if (onStateListener) {
+        onStateListener({
+          status: "available",
+          remoteVersion: "0.15.15",
+          updateRequired: false,
+          progress: null,
+        });
+      }
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.getByRole("heading", {level: 1, name: "Dashboard"})).not.toBeNull();
+    } finally {
+      delete (window as any).pdfSuiteDesktop;
+    }
+  });
+
   it("mostra la modale bloccante quando la versione è inferiore a min_required_version", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.startsWith("/api/network/status")) return {ok: true, json: async () => ({online: true})};

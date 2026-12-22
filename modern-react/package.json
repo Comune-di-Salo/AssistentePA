@@ -1,6 +1,6 @@
 {
   "name": "assistente-pa-frontend",
-  "version": "0.15.14-beta.3",
+  "version": "0.15.15-beta.1",
   "private": true,
   "type": "module",
   "scripts": {

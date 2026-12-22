@@ -5,6 +5,15 @@ Ad ogni nuova release su GitHub, il workflow `.github/workflows/release.yml` est
 
 ---
 
+## [0.15.15-beta.1] - 2026-12-22
+### Export calendario on-demand, verifica post-scrittura e aggiornamento obbligatorio una tantum
+- **Export Calendario on-demand (`engine/calendar_tools.py`, `server.py`, `modern-react/src/CalendarDownloadModal.tsx`, `modern-react/src/CalendarTool.tsx`, `docs/skills/calendar_sync.md`)**: eliminata la scrittura automatica di file `.xlsx`, `.docx` e `.pdf` su SharePoint/OneDrive durante avvio, caricamento Dashboard, refresh e salvataggio/modifica/cancellazione eventi. Il catalogo del modale *Scarica calendario* è generato dal DB JSON in memoria e i file richiesti sono prodotti al momento del download nella sola cartella locale scelta dall'utente.
+- **Verifica post-scrittura e diagnosi errori (`engine/calendar_tools.py`, `modern-react/src/CalendarTool.tsx`)**: introdotta verifica `_verify_event_file_written()` (esistenza, leggibilità, JSON valido, campi chiave e SHA-256) dopo ogni scrittura di `evt_*.json`, con errori `CalendarSaveError` chiari in italiano, bozza preservata e pulsanti *Riprova salvataggio* e *Copia dettaglio tecnico*.
+- **Aggiornamento obbligatorio una tantum (`desktop/updater.cjs`, `desktop/main.cjs`, `modern-react/src/StartupSafetyModals.tsx`, `modern-react/src/App.tsx`, `modern-react/src/workspace.css`)**: introdotta la soglia esplicita `REQUIRED_UPDATE_BELOW_VERSION = '0.15.14-beta.1'` (`isUpdateMandatory`) e il modale bloccante `MandatoryUpdateModal` non chiudibile (`×`, `Esc` o click esterno) che impedisce l'ingresso nella Dashboard quando la versione installata è inferiore alla soglia ed è disponibile una nuova release sul proprio canale. Aggiunto polling in background ogni 20 minuti, ricontrollo al ritorno in focus e salvaguardia offline (nessun blocco in caso di errore rete/timeout). Gli aggiornamenti successivi restano normali/opzionali.
+- **Test (`modern-react/tests/app-experience.test.tsx`)**: aggiunto test UI per `MandatoryUpdateModal`, blocco Dashboard, tasto `Escape`, barra di avanzamento e sblocco su aggiornamento opzionale.
+
+---
+
 ## [0.15.14-beta.3] - 2026-12-21
 ### Nuovi spazi Biblioteca e selezione multipla incrementale degli spazi
 - **Anagrafica ufficiale (27 sale)**: aggiunti `Biblioteca Esterno`, `Biblioteca Aula Studio`, `Biblioteca Corridoio Primo Piano` e `Biblioteca Stanza 26` in `OFFICIAL_ROOMS` (`engine/core/schemas.py`) e `DEFAULT_SPACES` (`engine/calendar_tools.py`), con migrazione automatica di `spazi.json`, pattern importer (`engine/calendar_importers.py`), fuzzy matching Levenshtein, fallback AI `match_room_name`, filtri rapidi e report Biblioteca (`engine/calendar_space_reports.py`).
