@@ -1508,7 +1508,7 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
         <div className="appBody">
           {this.renderRail()}
           <main className="main" ref={this.mainRef}>
-            {updateState.status === "available" && !updateDismissed && screen !== "settings" && (
+            {updateState.status === "available" && !updateDismissed && !isMandatoryUpdateActive && screen !== "settings" && (
               <div className="updateBanner" role="status">
                 <Icon name="down" size={17}/>
                 <span>È disponibile <strong>v{updateState.remoteVersion}</strong> (attuale: v{appInfo.version}).</span>
