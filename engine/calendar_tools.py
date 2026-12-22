@@ -503,6 +503,14 @@ class CalendarSaveError(OSError):
         self.status_code = status_code
 
 
+class CalendarPermissionError(CalendarSaveError, PermissionError):
+    """Errore strutturato di permessi / sola lettura compatibile con `PermissionError`."""
+
+
+class CalendarValidationError(CalendarSaveError, ValueError):
+    """Errore strutturato di validazione campi obbligatori compatibile con `ValueError`."""
+
+
 def _translate_fs_error(exc: Exception, path: Path | None = None, *, action: str = "salvare l'evento") -> CalendarSaveError:
     """Traduce errori OS/OneDrive/permessi in un messaggio italiano chiaro e azionabile."""
     if isinstance(exc, CalendarSaveError):
@@ -1792,7 +1800,7 @@ def save_event(
             status_code=503,
         )
     if not check_folder_writable(root):
-        raise CalendarSaveError(
+        raise CalendarPermissionError(
             "Impossibile salvare l'evento: permessi di scrittura mancanti sulla cartella SharePoint.",
             code="PERMISSION_DENIED",
             cause="La cartella calendario risulta in sola lettura o bloccata dai permessi di SharePoint/OneDrive.",
@@ -1811,7 +1819,7 @@ def save_event(
         if missing:
             st_lbl = STATUS_LABELS.get(base["status"], base["status"]).lower()
             msg = f"Compila i campi obbligatori per un evento {st_lbl}: {', '.join(missing)}."
-            raise CalendarSaveError(
+            raise CalendarValidationError(
                 msg,
                 code="VALIDATION_ERROR",
                 cause=msg,
