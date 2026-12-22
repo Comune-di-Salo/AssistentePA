@@ -6,6 +6,116 @@ import type {
   VersionPolicyStatus,
 } from "./types";
 
+export function MandatoryUpdateModal({
+  currentVersion,
+  updateState,
+  isOnline,
+  onInstallUpdate,
+}: {
+  currentVersion: string;
+  updateState: {
+    status: string;
+    remoteVersion: string | null;
+    progress: number | null;
+    message?: string;
+  };
+  isOnline: boolean;
+  onInstallUpdate: () => void;
+}) {
+  React.useEffect(() => {
+    const blockEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", blockEscape, true);
+    return () => window.removeEventListener("keydown", blockEscape, true);
+  }, []);
+
+  const isBusy =
+    updateState.status === "checking" ||
+    updateState.status === "downloading" ||
+    updateState.status === "installing";
+  const buttonLabel =
+    updateState.status === "downloading"
+      ? updateState.progress !== null
+        ? `Download in corso… ${updateState.progress}%`
+        : "Download in corso…"
+      : updateState.status === "installing"
+        ? "Installazione e riavvio…"
+        : "Aggiorna ora e riavvia";
+
+  return (
+    <div className="dialogBackdrop safetyModalBackdrop safetyBlockedBackdrop">
+      <div
+        className="dialog safetyModalCard safetyBlockedCard"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="mandatoryUpdateTitle"
+      >
+        <div className="dialogTop">
+          <div>
+            <div className="eyebrow">AGGIORNAMENTO OBBLIGATORIO · SHAREPOINT</div>
+            <h2 id="mandatoryUpdateTitle">Aggiornamento obbligatorio disponibile</h2>
+          </div>
+        </div>
+
+        <p>
+          Questo aggiornamento è necessario per migliorare la velocità di salvataggio ed evitare conflitti su
+          SharePoint.
+        </p>
+
+        <div className="mandatoryVersionBox" aria-label="Confronto versioni">
+          <div className="mandatoryVersionItem">
+            <span className="mandatoryVersionLabel">Versione attuale</span>
+            <strong>v{currentVersion}</strong>
+          </div>
+          <span className="mandatoryVersionArrow" aria-hidden="true">→</span>
+          <div className="mandatoryVersionItem mandatoryVersionNew">
+            <span className="mandatoryVersionLabel">Nuova versione</span>
+            <strong>v{updateState.remoteVersion}</strong>
+          </div>
+        </div>
+
+        {(updateState.status === "downloading" || updateState.status === "installing") && (
+          <div className="safetyProgressBox">
+            <progress
+              className="updateProgress"
+              max={100}
+              value={updateState.status === "installing" ? 100 : (updateState.progress ?? 0)}
+            />
+            <span>
+              {updateState.status === "installing"
+                ? "Installazione in corso e riavvio automatico…"
+                : `Download aggiornamento${updateState.progress !== null ? `: ${updateState.progress}%` : " in corso…"}`}
+            </span>
+          </div>
+        )}
+
+        {updateState.status === "error" && updateState.message && (
+          <div className="calBanner error" role="alert">
+            <span>{updateState.message}</span>
+          </div>
+        )}
+
+        <div className="dialogActions calModalActions">
+          <div className="calModalRightActions">
+            <button
+              type="button"
+              className="btn primary"
+              onClick={onInstallUpdate}
+              disabled={isBusy || (!isOnline && updateState.status !== "error")}
+            >
+              {buttonLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function VersionBlockedModal({
   policy,
   updateState,

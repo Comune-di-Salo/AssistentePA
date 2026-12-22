@@ -13,6 +13,12 @@ const GITHUB_ALL_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/rel
 
 const PRERELEASE_RANK = { alpha: 1, a: 1, beta: 2, b: 2, rc: 3 };
 
+// Soglia una tantum: solo le installazioni strettamente inferiori a questa versione
+// (es. v0.15.11 o precedenti alla nuova logica on-demand) ricevono l'obbligo di
+// aggiornamento quando è disponibile una nuova release sul proprio canale.
+// Per versioni >= soglia tutti gli aggiornamenti successivi restano normali/opzionali.
+const REQUIRED_UPDATE_BELOW_VERSION = '0.15.14-beta.1';
+
 function parseVersion(raw) {
   const cleaned = String(raw || '').trim().replace(/^v/i, '');
   const match = cleaned.match(
@@ -388,6 +394,38 @@ async function checkVersionPolicy(currentVersion, options = {}) {
   return evaluateVersionPolicy(currentVersion, { remotePolicy, localPolicy });
 }
 
+function isUpdateMandatory(
+  currentVersion,
+  { release = null, policy = null, requiredBelowVersion = REQUIRED_UPDATE_BELOW_VERSION } = {}
+) {
+  // Salvaguardia offline/nessuna release: senza una nuova versione effettivamente
+  // rilevata dal canale corrente, l'aggiornamento non è mai bloccante.
+  if (!release) return false;
+
+  const currentParsed = parseVersion(currentVersion);
+  if (!currentParsed) return false;
+
+  // Flag opzionale esplicito (disattivato di default).
+  if (release.mandatory === true || policy?.mandatory === true) {
+    return true;
+  }
+
+  const thresholds = [];
+  const defaultThreshold = parseVersion(requiredBelowVersion);
+  if (defaultThreshold) thresholds.push(defaultThreshold);
+  const policyThreshold = parseVersion(policy?.minRequiredVersion || policy?.min_required_version);
+  if (policyThreshold) thresholds.push(policyThreshold);
+  if (thresholds.length === 0) return false;
+
+  let effectiveThreshold = thresholds[0];
+  for (let i = 1; i < thresholds.length; i++) {
+    if (compareVersions(thresholds[i], effectiveThreshold) > 0) {
+      effectiveThreshold = thresholds[i];
+    }
+  }
+  return compareVersions(currentParsed, effectiveThreshold) < 0;
+}
+
 function findUninstaller(execPath) {
   if (!execPath) return null;
   const candidate = path.join(path.dirname(execPath), 'unins000.exe');
@@ -407,6 +445,7 @@ module.exports = {
   GITHUB_REPO,
   GITHUB_REPO_URL,
   GITHUB_RELEASES_PAGE_URL,
+  REQUIRED_UPDATE_BELOW_VERSION,
   parseVersion,
   compareVersions,
   getChannel,
@@ -423,4 +462,5 @@ module.exports = {
   fetchRemoteVersionPolicy,
   evaluateVersionPolicy,
   checkVersionPolicy,
+  isUpdateMandatory,
 };

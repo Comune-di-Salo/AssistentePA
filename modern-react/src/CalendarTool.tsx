@@ -948,10 +948,61 @@ function buildMonthGrid(year: number, monthZero: number): Array<{date: string; d
   return cells;
 }
 
+type CalendarSaveFailure = {
+  title: string;
+  cause: string;
+  resolution: string;
+  technicalDetail: string;
+  code?: string;
+};
+
+class CalendarApiError extends Error {
+  status: number;
+  code?: string;
+  causeText?: string;
+  resolution?: string;
+  technicalDetail?: string;
+  holderName?: string;
+  at?: string;
+
+  constructor(
+    message: string,
+    meta: {
+      status: number;
+      code?: string;
+      cause?: string;
+      resolution?: string;
+      technicalDetail?: string;
+      holderName?: string;
+      at?: string;
+    }
+  ) {
+    super(message);
+    this.name = "CalendarApiError";
+    this.status = meta.status;
+    this.code = meta.code;
+    this.causeText = meta.cause;
+    this.resolution = meta.resolution;
+    this.technicalDetail = meta.technicalDetail;
+    this.holderName = meta.holderName;
+    this.at = meta.at;
+  }
+}
+
 async function apiJson(url: string, options?: RequestInit) {
   const res = await fetch(url, options);
   const body = await res.json().catch(() => ({error: "Risposta non valida dal server locale"}));
-  if (!res.ok) throw new Error(body.error || "Errore durante l'operazione sul calendario");
+  if (!res.ok) {
+    throw new CalendarApiError(body.error || "Errore durante l'operazione sul calendario", {
+      status: res.status,
+      code: typeof body.code === "string" ? body.code : undefined,
+      cause: typeof body.cause === "string" ? body.cause : undefined,
+      resolution: typeof body.resolution === "string" ? body.resolution : undefined,
+      technicalDetail: typeof body.technicalDetail === "string" ? body.technicalDetail : undefined,
+      holderName: typeof body.holderName === "string" ? body.holderName : undefined,
+      at: typeof body.at === "string" ? body.at : undefined,
+    });
+  }
   return body;
 }
 
@@ -1099,6 +1150,8 @@ export function CalendarTool({
   const [organizerMode, setOrganizerMode] = React.useState<OrganizerChoice>("");
   const [organizerOtherText, setOrganizerOtherText] = React.useState("");
   const [formValidationError, setFormValidationError] = React.useState("");
+  const [saveFailure, setSaveFailure] = React.useState<CalendarSaveFailure | null>(null);
+  const [copiedSaveDiag, setCopiedSaveDiag] = React.useState(false);
   const [dragEventId, setDragEventId] = React.useState<string | null>(null);
   const [dragOverDate, setDragOverDate] = React.useState<string>("");
 
@@ -1479,6 +1532,8 @@ export function CalendarTool({
   const closeEventModal = React.useCallback(() => {
     const idToRelease = eventDraft.id;
     setEventModalOpen(false);
+    setSaveFailure(null);
+    setCopiedSaveDiag(false);
     wasLockedByOtherRef.current = false;
     lastLockHolderNameRef.current = "";
     setModalLockInfoNote("");
@@ -1554,6 +1609,8 @@ export function CalendarTool({
     setOrganizerMode("");
     setOrganizerOtherText("");
     setFormValidationError("");
+    setSaveFailure(null);
+    setCopiedSaveDiag(false);
     setTagInput("");
     setEventModalOpen(true);
   };
@@ -1565,6 +1622,8 @@ export function CalendarTool({
     setModalLockInfoNote("");
     applyEventToDraft(ev);
     setFormValidationError("");
+    setSaveFailure(null);
+    setCopiedSaveDiag(false);
     setEventModalOpen(true);
     if (calState?.writable && !operatorBlocked) {
       apiJson("/api/calendar/locks/acquire", {
@@ -1660,9 +1719,21 @@ export function CalendarTool({
     }));
   };
 
-  const handleSaveEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!calState?.writable || operatorBlocked) return;
+  const executeSaveEvent = async () => {
+    if (!calState?.writable || operatorBlocked) {
+      setSaveFailure({
+        title: "L'evento NON è stato salvato",
+        cause: operatorBlocked
+          ? "Profilo operatore locale non configurato."
+          : "Cartella SharePoint in sola lettura o non raggiungibile.",
+        resolution: operatorBlocked
+          ? "Configura il Profilo Operatore e poi clicca «Riprova salvataggio»."
+          : "Verifica i permessi di scrittura sulla cartella SharePoint e la connessione OneDrive, poi clicca «Riprova salvataggio».",
+        technicalDetail: operatorBlocked ? "OPERATOR_PROFILE_MISSING" : "FOLDER_READONLY_OR_UNREACHABLE",
+        code: operatorBlocked ? "OPERATOR_MISSING" : "PERMISSION_DENIED",
+      });
+      return;
+    }
 
     const combinedSpaces = [...eventDraft.spaces];
     let finalSpaceColor = eventDraft.spaceColor;
@@ -1670,11 +1741,13 @@ export function CalendarTool({
     if (spaceOtherMode) {
       const cleanOther = spaceOtherText.trim();
       if (!cleanOther) {
+        setSaveFailure(null);
         setFormValidationError("Hai scelto «Altro» per lo spazio: specifica il nome dello spazio.");
         return;
       }
       const dup = findDuplicateSpace(cleanOther, calState.spaces);
       if (dup) {
+        setSaveFailure(null);
         setFormValidationError(`Lo spazio «${cleanOther}» esiste già nell'elenco come «${dup.name}». Seleziona quello esistente.`);
         return;
       }
@@ -1698,6 +1771,7 @@ export function CalendarTool({
             : "";
 
     if (organizerMode === "Altro" && !finalOrganizer && eventDraft.status === "confermato") {
+      setSaveFailure(null);
       setFormValidationError("Hai scelto «Altro» come organizzatore: specifica chi organizza l'evento.");
       return;
     }
@@ -1715,11 +1789,14 @@ export function CalendarTool({
     const missing = computeEventMissingFields(candidateEvent);
     if (missing.length > 0) {
       const stLbl = (STATUS_LABELS[eventDraft.status] || eventDraft.status).toLowerCase();
+      setSaveFailure(null);
       setFormValidationError(`Compila i campi obbligatori per un evento ${stLbl}: ${missing.join(", ")}.`);
       return;
     }
 
     setFormValidationError("");
+    setSaveFailure(null);
+    setCopiedSaveDiag(false);
     setBusy(true);
     setError("");
     try {
@@ -1735,23 +1812,115 @@ export function CalendarTool({
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload),
       });
+      const savedList = Array.isArray(res?.saved) ? res.saved : [];
+      if (savedList.length === 0 || !savedList[0]?.id) {
+        throw new CalendarApiError("Verifica salvataggio fallita: il server non ha restituito la conferma dell'evento salvato.", {
+          status: 500,
+          code: "VERIFY_EMPTY_RESPONSE",
+          cause: "La risposta del server non contiene la conferma di avvenuta scrittura del file evento.",
+          resolution: "Attendi qualche secondo e clicca «Riprova salvataggio».",
+          technicalDetail: "VERIFY_EMPTY_RESPONSE: /api/calendar/events returned empty saved array",
+        });
+      }
       setCalState(res.state);
       setEventLocks(res.state?.eventLocks || {});
       setSpacesDraft(res.state.spaces);
       closeEventModal();
-      const savedCount = (res.saved || []).length;
+      const savedCount = savedList.length;
       setNotice(
         (eventDraft.id
-          ? `Evento «${eventDraft.title}» aggiornato.`
+          ? `Evento «${eventDraft.title}» aggiornato e verificato.`
           : savedCount > 1
-            ? `Creati ${savedCount} eventi ricorrenti «${eventDraft.title}».`
-            : `Evento «${eventDraft.title}» aggiunto al calendario.`)
+            ? `Creati e verificati ${savedCount} eventi ricorrenti «${eventDraft.title}».`
+            : `Evento «${eventDraft.title}» aggiunto al calendario e verificato.`)
         + summarizeExport(res.exportResult)
       );
     } catch (err: any) {
-      setFormValidationError(err?.message || String(err));
+      const isApiErr = err instanceof CalendarApiError;
+      const rawMsg = err?.message || String(err);
+      const isNetwork = !isApiErr && /failed to fetch|networkerror|load failed|fetch/i.test(rawMsg);
+      setSaveFailure({
+        title: "L'evento NON è stato salvato",
+        cause:
+          (isApiErr && err.causeText)
+            ? err.causeText
+            : isNetwork
+              ? "Connessione al server locale interrotta o cartella SharePoint momentaneamente non raggiungibile."
+              : rawMsg,
+        resolution:
+          (isApiErr && err.resolution)
+            ? err.resolution
+            : isNetwork
+              ? "Verifica che l'app sia attiva e che OneDrive/rete funzionino, poi clicca «Riprova salvataggio»."
+              : "Controlla i dati inseriti e clicca «Riprova salvataggio». I dati inseriti nel modulo non sono andati persi.",
+        technicalDetail:
+          (isApiErr && err.technicalDetail)
+            ? err.technicalDetail
+            : `${isApiErr ? `HTTP ${err.status} ${err.code || ""}` : "CLIENT_ERROR"}: ${rawMsg}`,
+        code: isApiErr ? err.code : isNetwork ? "NETWORK_ERROR" : "CLIENT_ERROR",
+      });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeSaveEvent();
+  };
+
+  const handleReloadConflictedEvent = async () => {
+    if (!eventDraft.id) return;
+    setBusy(true);
+    try {
+      const data = (await apiJson("/api/calendar/state")) as CalendarStateResponse;
+      setCalState(data);
+      setEventLocks(data.eventLocks || {});
+      const fresh = (data.events || []).find(ev => ev.id === eventDraft.id);
+      if (fresh) {
+        applyEventToDraft(fresh);
+        setSaveFailure(null);
+        setFormValidationError("");
+        setModalLockInfoNote("Versione aggiornata caricata: puoi riapplicare la tua modifica e salvare.");
+      } else {
+        setSaveFailure({
+          title: "Evento non più trovato",
+          cause: "L'evento risulta eliminato o spostato su SharePoint da un altro utente.",
+          resolution: "Chiudi il modulo per aggiornare l'elenco oppure salva come nuovo evento.",
+          technicalDetail: `EVENT_NOT_FOUND_ON_RELOAD: id=${eventDraft.id}`,
+          code: "NOT_FOUND",
+        });
+      }
+    } catch (err: any) {
+      setSaveFailure({
+        title: "Impossibile ricaricare l'evento",
+        cause: err?.message || String(err),
+        resolution: "Verifica la connessione/OneDrive e riprova.",
+        technicalDetail: `RELOAD_ERROR: ${err?.message || String(err)}`,
+        code: "RELOAD_ERROR",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopySaveDiagnostic = async () => {
+    if (!saveFailure) return;
+    const text = [
+      saveFailure.title,
+      `Codice: ${saveFailure.code || "N/D"}`,
+      `Causa: ${saveFailure.cause}`,
+      `Soluzione: ${saveFailure.resolution}`,
+      `Dettaglio tecnico: ${saveFailure.technicalDetail}`,
+    ].join("\n");
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedSaveDiag(true);
+        window.setTimeout(() => setCopiedSaveDiag(false), 2500);
+      }
+    } catch {
+      // Clipboard non disponibile
     }
   };
 
@@ -2922,9 +3091,9 @@ export function CalendarTool({
           <div className="eyebrow">STRUMENTO / CALENDARIO CONDIVISO SHAREPOINT</div>
           <h1>Calendario</h1>
           <p>
-            Gestisci eventi, sale e presidi ANC nella cartella SharePoint del tuo gruppo e mantieni sempre aggiornati i{" "}
-            <strong>5 file export</strong> (<strong>Excel</strong>, <strong>DOCX</strong>, <strong>PDF uso interno</strong>,{" "}
-            <strong>PDF pubblico</strong> e <strong>PDF ANC</strong>).
+            Gestisci eventi, sale e presidi ANC nella cartella SharePoint condivisa. I file di esportazione (<strong>Excel</strong>,{" "}
+            <strong>DOCX</strong>, <strong>PDF uso interno</strong>, <strong>PDF pubblico</strong>, <strong>PDF ANC</strong> e{" "}
+            <strong>report sale</strong>) vengono generati al momento quando clicchi <strong>Scarica calendario</strong>.
           </p>
         </div>
         <div className="roleHeaderActions calHeaderActions">
@@ -2952,7 +3121,7 @@ export function CalendarTool({
                 className="btn light small"
                 disabled={busy}
                 onClick={() => setDownloadModalOpen(true)}
-                title="Scarica localmente uno o più file del calendario e i report sale da SharePoint"
+                title="Genera e scarica localmente uno o più file del calendario e i report sale"
               >
                 ↓ Scarica calendario
               </button>
@@ -3794,6 +3963,47 @@ export function CalendarTool({
               {modalLockInfoNote && !activeModalLock && (
                 <div className="calBanner ok full" role="status">
                   <span>{modalLockInfoNote}</span>
+                </div>
+              )}
+
+              {saveFailure && (
+                <div className="calBanner error calSaveErrorBanner full" role="alert">
+                  <div className="calSaveErrorTitle">⚠ {saveFailure.title}</div>
+                  <div className="calSaveErrorBody">
+                    <span>
+                      <strong>Causa:</strong> {saveFailure.cause}
+                    </span>
+                    <span>
+                      <strong>Come risolvere:</strong> {saveFailure.resolution}
+                    </span>
+                  </div>
+                  <div className="calSaveErrorActions">
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      disabled={busy}
+                      onClick={() => void executeSaveEvent()}
+                    >
+                      ↻ Riprova salvataggio
+                    </button>
+                    {saveFailure.code === "EVENT_MODIFIED" && eventDraft.id && (
+                      <button
+                        type="button"
+                        className="btn light small"
+                        disabled={busy}
+                        onClick={() => void handleReloadConflictedEvent()}
+                      >
+                        Ricarica versione aggiornata
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn light small"
+                      onClick={() => void handleCopySaveDiagnostic()}
+                    >
+                      {copiedSaveDiag ? "✓ Dettaglio copiato" : "Copia dettaglio tecnico"}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -4923,10 +5133,11 @@ export function CalendarTool({
                   <span>Avviso copertina bozza interna</span>
                   <input value={cfgBanner} onChange={e => setCfgBanner(e.target.value)}/>
                 </label>
-                <label className="checkOption full">
-                  <input type="checkbox" checked={cfgAutoExport} onChange={e => setCfgAutoExport(e.target.checked)}/>
-                  Aggiorna automaticamente i file SharePoint (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC e report sale) dopo ogni modifica
-                </label>
+                <div className="calBanner ok full" role="status">
+                  <span>
+                    I file di esportazione (Excel, DOCX, PDF uso interno, PDF pubblico, PDF ANC e report sale) non vengono più generati automaticamente su SharePoint: vengono creati al momento quando clicchi <strong>Scarica calendario</strong>.
+                  </span>
+                </div>
 
                 <section className="calSettingsSection full" aria-label="Sincronizzazione manuale SharePoint">
                   <div className="calSettingsSectionHead">

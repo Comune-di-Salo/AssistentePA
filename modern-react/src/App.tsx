@@ -14,7 +14,7 @@ import {OcrTool} from "./OcrTool";
 import {EditPdfTool} from "./EditPdfTool";
 import {DashboardHome} from "./DashboardHome";
 import {OperatorProfileModal, isValidOperatorEmail} from "./OperatorProfileModal";
-import {LegacyResiduesModal, MissingPathsModal, VersionBlockedModal} from "./StartupSafetyModals";
+import {LegacyResiduesModal, MandatoryUpdateModal, MissingPathsModal, VersionBlockedModal} from "./StartupSafetyModals";
 import {
   OFFICE_FUNCTIONS,
   OFFICE_FUNCTION_MAP,
@@ -81,7 +81,7 @@ async function jsonFetch(url: string, options?: RequestInit) {
   return body;
 }
 
-const FALLBACK_VERSION = pkg.version || "0.15.14";
+const FALLBACK_VERSION = pkg.version || "0.15.15-beta.1";
 const FALLBACK_CHANNEL = /-(alpha|beta|rc)/i.test(FALLBACK_VERSION) ? "beta" : "stable";
 const REPO_URL = "https://github.com/Comune-di-Salo/AssistentePA";
 const DEFAULT_RELEASES_URL = FALLBACK_CHANNEL === "beta" ? `${REPO_URL}/releases` : `${REPO_URL}/releases/latest`;
@@ -1450,28 +1450,25 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
     const {screen, notice, error, busy, appInfo, updateState, updateDismissed, startupSafety} = this.state;
     const visibleRole = this.getVisibleRole();
     const isBeta = appInfo.channel === "beta";
-    const versionPolicy: VersionPolicyStatus | null = startupSafety?.versionPolicy?.blocked
-      ? startupSafety.versionPolicy
-      : updateState.updateRequired
-        ? {
-            currentVersion: appInfo.version,
-            minRequiredVersion: updateState.minRequiredVersion || appInfo.version,
-            blocked: true,
-            source: "github",
-            reason: updateState.minRequiredReason || "",
-          }
+    const isMandatoryUpdateActive = Boolean(
+      updateState.updateRequired && updateState.remoteVersion
+    );
+    const versionPolicy: VersionPolicyStatus | null =
+      !isMandatoryUpdateActive && startupSafety?.versionPolicy?.blocked
+        ? startupSafety.versionPolicy
         : null;
     const isVersionBlocked = Boolean(versionPolicy?.blocked);
-    const missingPaths = !isVersionBlocked ? (startupSafety?.paths?.missing || []) : [];
+    const isStartupBlocked = isMandatoryUpdateActive || isVersionBlocked;
+    const missingPaths = !isStartupBlocked ? (startupSafety?.paths?.missing || []) : [];
     const hasMissingPaths = missingPaths.length > 0;
     const needsOperatorProfile = Boolean(
-      !isVersionBlocked &&
+      !isStartupBlocked &&
       !hasMissingPaths &&
       this.state.operatorProfile &&
       !this.state.operatorProfile.configured
     );
     const pendingResidues =
-      !isVersionBlocked && !hasMissingPaths && !needsOperatorProfile
+      !isStartupBlocked && !hasMissingPaths && !needsOperatorProfile
         ? (startupSafety?.legacyResidues?.pending || [])
         : [];
     return (
@@ -1519,14 +1516,18 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
                 <button type="button" className="btn light small" onClick={() => this.setState({updateDismissed: true})}>Più tardi</button>
               </div>
             )}
-            <RoleKeepAliveHost
-              functions={OFFICE_FUNCTIONS}
-              activeRole={visibleRole}
-              mountedRoles={this.state.mountedRoles}
-              resetKeys={this.state.roleResetKeys}
-              renderRole={this.renderRolePane}
-            />
-            {visibleRole === null && this.renderNonRoleScreen()}
+            {!isMandatoryUpdateActive && (
+              <>
+                <RoleKeepAliveHost
+                  functions={OFFICE_FUNCTIONS}
+                  activeRole={visibleRole}
+                  mountedRoles={this.state.mountedRoles}
+                  resetKeys={this.state.roleResetKeys}
+                  renderRole={this.renderRolePane}
+                />
+                {visibleRole === null && this.renderNonRoleScreen()}
+              </>
+            )}
             {(error || notice) && (
               <div className={"notice " + (error ? "error" : "")} role="status">
                 {error ? <Icon name="warn" size={18}/> : <Icon name={busy ? "refresh" : "check"} size={18}/>}
@@ -1536,7 +1537,15 @@ export class PDFSuiteApp extends React.Component<{}, typeof seedState> {
             )}
           </main>
         </div>
-        {isVersionBlocked && versionPolicy && (
+        {isMandatoryUpdateActive && (
+          <MandatoryUpdateModal
+            currentVersion={appInfo.version}
+            updateState={updateState}
+            isOnline={this.state.isOnline}
+            onInstallUpdate={this.installUpdate}
+          />
+        )}
+        {!isMandatoryUpdateActive && isVersionBlocked && versionPolicy && (
           <VersionBlockedModal
             policy={versionPolicy}
             updateState={updateState}

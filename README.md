@@ -3,14 +3,14 @@
 Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata ai flussi documentali d'ufficio: **Dashboard Home** personalizzabile con notifiche live, **Calendario condiviso SharePoint** (layout A4 verticale, import/export multi-formato, filtri personalizzati, report sale, modale *Scarica calendario* e backup automatico), funzioni **Trasparenza PA** e **Manifestazioni** (con avvisi condivisi, Calendario e Statistiche in `keep-alive`, mentre **Affidamenti diretti < 5k**, **Gestione spazi** e **Gestione palestre** restano predisposti in sviluppo e attualmente bloccati), **Edit PDF** (Unisci/Dividi/Scrivi, **AcroForm** e separazione **pagoPA**), **OCR ibrido** locale + AI, oscuramento definitivo con suggerimenti automatici **Rizzo PII**, conversione **PDF/A-2b** e **QR Code Generator**.
 
 ## Installazione (Windows)
-1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.14`)*.
-2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.14.exe`).
+1. Apri la pagina [Ultima versione stabile su GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases/latest) *(link diretto all'ultima versione stabile pubblicata: `v0.15.15`)*.
+2. Scarica l'installer Windows più recente (es. `assistente_pa_setup_v0.15.15.exe`).
 3. Avvia il file di setup e segui la procedura guidata:
    - Di default l'installazione avviene **per singolo utente** (senza richiedere privilegi di amministratore), così da consentire gli aggiornamenti automatici senza blocchi UAC.
    - Durante il setup è comunque possibile scegliere l'installazione per tutti gli utenti del PC e selezionare i collegamenti nel menu Start e sul Desktop.
 4. Avvia **Assistente PA** dal menu Start (o dal collegamento sul Desktop, se selezionato).
 
-- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.14-beta.3`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.14-beta.3) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.14`)*.
+- **Ultima versione Beta (test):** [Assistente PA Beta `v0.15.15-beta.1`](https://github.com/Comune-di-Salo/AssistentePA/releases/tag/v0.15.15-beta.1) *(si installa affiancata alla versione stabile come `Assistente PA Beta`, con icona arancione con stretta di mano e badge BETA; include le novità Beta successive alla stabile `v0.15.15`)*.
 - **Tutte le release (stabili e beta):** [Elenco completo di tutte le GitHub Releases](https://github.com/Comune-di-Salo/AssistentePA/releases).
 
 ## Aggiornamenti Automatici
@@ -23,6 +23,14 @@ Applicazione desktop per il Comune di Salò *(già PDF Suite Desktop)* dedicata 
 Il repository include un workflow GitHub Actions (`.github/workflows/release.yml`) con **due canali separati** (e compilazione attiva **solo quando cambia `version`** in `desktop/package.json` e `modern-react/package.json`, non per modifiche a README o CHANGELOG):
 - **Canale Beta / Test (branch `dev`):** imposta una versione con suffisso `-beta.X` (es. `0.14.0-beta.1`) e fai push su `dev`. GitHub Actions pubblica una **Pre-release** con `assistente_pa_setup_beta_v0.14.0-beta.1.exe` che installa **`Assistente PA Beta`** in affiancamento alla versione stabile, senza inviare nulla agli utenti finali del canale stabile.
 - **Canale Stabile / Produzione (branch `main`):** dopo aver testato la beta, fai merge di `dev` su `main`, imposta la versione stabile (es. `0.14.0`) e fai push su `main`. GitHub Actions pubblica la **Release ufficiale** (`assistente_pa_setup_v0.14.0.exe`) e tutti gli utenti installati ricevono l'aggiornamento al successivo avvio.
+
+## Novità v0.15.15 (Stabile) e v0.15.15-beta.1 (Beta) — Export on-demand, verifica post-scrittura e aggiornamento obbligatorio una tantum
+
+La versione **Stabile (`main`, `v0.15.15`)** e la **Beta (`dev`, `v0.15.15-beta.1`)** sono allineate e introducono:
+
+- **Export Calendario on-demand (`Scarica calendario`)**: eliminata la rigenerazione e scrittura automatica di file `.xlsx`, `.docx` e `.pdf` su SharePoint/OneDrive; il catalogo è costruito in memoria dal DB JSON e i file sono generati al momento del download nella sola cartella locale scelta dall'utente.
+- **Verifica post-scrittura (`verify-after-write`)**: controllo integrità (JSON valido, campi chiave, SHA-256) dopo ogni salvataggio di `evt_*.json`, con errori diagnostici chiari, bozza preservata e pulsanti *Riprova salvataggio* / *Copia dettaglio tecnico*.
+- **Aggiornamento obbligatorio una tantum**: soglia `REQUIRED_UPDATE_BELOW_VERSION` con modale bloccante non chiudibile (`Aggiorna ora e riavvia`) per le sole versioni precedenti alla nuova logica on-demand, polling ogni 20 minuti, controllo al ritorno in focus e salvaguardia offline (gli aggiornamenti futuri restano opzionali).
 
 ## Novità v0.15.14 (Stabile) e v0.15.14-beta.3 (Beta) — Nuovi spazi Biblioteca e selezione multipla spazi
 

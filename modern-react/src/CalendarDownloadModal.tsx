@@ -53,7 +53,7 @@ export function CalendarDownloadModal({
       const res = await fetch("/api/calendar/exports/list");
       const data = (await res.json().catch(() => ({}))) as CalendarExportsListResponse & {error?: string};
       if (!res.ok) {
-        throw new Error(data.error || "Impossibile leggere i file di esportazione SharePoint.");
+        throw new Error(data.error || "Impossibile preparare l'elenco dei file esportabili.");
       }
       const nextFiles = Array.isArray(data.files) ? data.files : [];
       setFiles(nextFiles);
@@ -302,17 +302,17 @@ export function CalendarDownloadModal({
     <div className="dialogBackdrop" onMouseDown={e => {if (e.target === e.currentTarget) onClose();}}>
       <div className="dialog calModal calDownloadModal" role="dialog" aria-modal="true" aria-labelledby="calDownloadDialogTitle">
         <div className="calDownloadHeader">
-          <div className="dialogTop">
-            <div>
-              <div className="eyebrow">ESPORTAZIONI SHAREPOINT</div>
-              <h2 id="calDownloadDialogTitle">Scarica calendario</h2>
+            <div className="dialogTop">
+              <div>
+                <div className="eyebrow">ESPORTAZIONI ON-DEMAND</div>
+                <h2 id="calDownloadDialogTitle">Scarica calendario</h2>
+              </div>
+              <button type="button" className="squareBtn" onClick={onClose} aria-label="Chiudi finestra">✕</button>
             </div>
-            <button type="button" className="squareBtn" onClick={onClose} aria-label="Chiudi finestra">✕</button>
-          </div>
 
-          <p className="calDownloadDesc">
-            Seleziona uno o più file generati nelle cartelle SharePoint configurate (calendario principale, report sale Centro Sociale / Sala Provveditori e sottocartelle annuali) per salvarli localmente in una cartella a tua scelta. I file non verranno aperti automaticamente al termine del salvataggio.
-          </p>
+            <p className="calDownloadDesc">
+              Seleziona uno o più file da generare al momento a partire dagli eventi aggiornati del calendario (calendario generale, report sale Centro Sociale / Sala Provveditori e sottocartelle annuali) e salvali in una cartella locale a tua scelta, senza scriverli su SharePoint. I file non verranno aperti automaticamente al termine del salvataggio.
+            </p>
 
           {error && (
             <div className="calBanner error" role="alert">
@@ -353,12 +353,12 @@ export function CalendarDownloadModal({
         <div className="calDownloadBody">
           {loading && files.length === 0 ? (
             <div className="calEmptyList">
-              <p>Ricerca dei file di esportazione nelle cartelle SharePoint configurate…</p>
+              <p>Preparazione dell&apos;elenco dei file esportabili…</p>
             </div>
           ) : files.length === 0 ? (
             <div className="calEmptyList">
               <strong>Nessun file di esportazione disponibile</strong>
-              <p>Apri Impostazioni ed esegui «Aggiorna i file SharePoint» per generare i file Excel, DOCX e PDF.</p>
+              <p>Configura una cartella SharePoint valida e verifica che il calendario sia raggiungibile.</p>
             </div>
           ) : (
             groupedFiles.map(([groupName, groupItems]) => {
@@ -419,7 +419,9 @@ export function CalendarDownloadModal({
                               </small>
                             </div>
                             <span className="calDownloadMeta">
-                              {formatFileSize(file.size)} · {formatIsoDateTimeIt(file.updatedAt)}
+                              {file.size > 0
+                                ? `${formatFileSize(file.size)} · ${formatIsoDateTimeIt(file.updatedAt)}`
+                                : `Su richiesta · ${formatIsoDateTimeIt(file.updatedAt)}`}
                             </span>
                           </label>
                         );
@@ -441,7 +443,7 @@ export function CalendarDownloadModal({
             onClick={() => void handleDownloadSelected()}
           >
             {downloading
-              ? "Salvataggio in corso…"
+              ? "Generazione e salvataggio…"
               : `↓ Scarica selezionati (${selectedList.length})`}
           </button>
         </div>

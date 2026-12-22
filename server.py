@@ -363,8 +363,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 qs = parse_qs(parsed.query)
                 file_id = (qs.get("id", [""])[0] or "").strip()
-                meta, file_path = calendar_tools._resolve_downloadable_export_file(file_id)
-                self.respond(200, file_path.read_bytes(), meta["mime"], meta["filename"])
+                meta, payload_bytes = calendar_tools._generate_downloadable_export_bytes(file_id)
+                self.respond(200, payload_bytes, meta["mime"], meta["filename"])
             except Exception as exc:
                 self.fail(exc)
             return
@@ -1018,8 +1018,6 @@ class Handler(SimpleHTTPRequestHandler):
                         if resolved["status"] not in ("exact", "auto"):
                             event_payload["spaceColor"] = str(custom_sp.get("color") or "#94a3b8")
                 validate_required = bool(data.get("validateRequired", False))
-                existing_id = str(event_payload.get("id") or "").strip()
-                old_years = calendar_tools.event_years_by_ids(root, [existing_id]) if existing_id else set()
                 saved = calendar_tools.save_event(
                     root,
                     event_payload,
@@ -1028,11 +1026,8 @@ class Handler(SimpleHTTPRequestHandler):
                     expected_updated_at=data.get("expectedUpdatedAt"),
                     session_id=str(data.get("sessionId") or ""),
                 )
-                export_res = None
-                if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"saved": saved, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"saved": saved, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/events/cleanup-duplicates":
                 self.request_json()
@@ -1040,15 +1035,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
-                old_years: set[int] = set()
-                for ev in calendar_tools.load_events(root):
-                    old_years |= calendar_tools._event_years(ev)
                 cleanup_res = calendar_tools.cleanup_duplicates(root)
-                export_res = None
-                if cleanup_res.get("removedCount", 0) > 0 and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"cleanupResult": cleanup_res, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"cleanupResult": cleanup_res, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/events/clear":
                 self.request_json()
@@ -1067,11 +1056,8 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 updated_count = calendar_tools.normalize_all_event_texts(root)
-                export_res = None
-                if updated_count > 0 and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"updatedCount": updated_count, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"updatedCount": updated_count, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/events/anc-notified":
                 data = self.request_json()
@@ -1095,7 +1081,6 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 ev_id = str(data.get("id") or "")
-                old_years = calendar_tools.event_years_by_ids(root, [ev_id])
                 moved = calendar_tools.move_event(
                     root,
                     ev_id,
@@ -1103,11 +1088,8 @@ class Handler(SimpleHTTPRequestHandler):
                     expected_updated_at=data.get("expectedUpdatedAt"),
                     session_id=str(data.get("sessionId") or ""),
                 )
-                export_res = None
-                if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=old_years)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"event": moved, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"event": moved, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/events/delete":
                 data = self.request_json()
@@ -1115,18 +1097,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if not cfg["rootDir"]:
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
-                years = calendar_tools.event_years_by_ids(root, [str(data.get("id") or "")])
                 deleted = calendar_tools.delete_event(
                     root,
                     str(data.get("id") or ""),
                     expected_updated_at=data.get("expectedUpdatedAt"),
                     session_id=str(data.get("sessionId") or ""),
                 )
-                export_res = None
-                if deleted and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=years)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"deleted": deleted, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"deleted": deleted, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/events/delete-many":
                 data = self.request_json()
@@ -1139,15 +1117,8 @@ class Handler(SimpleHTTPRequestHandler):
                     [str(x) for x in (data.get("ids") or [])],
                     session_id=str(data.get("sessionId") or ""),
                 )
-                export_res = None
-                if res.get("deletedCount", 0) and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg, extra_years=set(res.get("years") or []))
                 del_locked = list(res.get("locked") or [])
-                if del_locked:
-                    if export_res is None:
-                        export_res = {"written": [], "yearWritten": [], "removedFiles": [], "locked": del_locked}
-                    else:
-                        export_res["locked"] = list(export_res.get("locked") or []) + del_locked
+                export_res = {"written": [], "yearWritten": [], "removedFiles": [], "locked": del_locked} if del_locked else None
                 state = calendar_tools.get_calendar_state()
                 self.respond(200, as_json({"deletedCount": res.get("deletedCount", 0), "locked": del_locked, "exportResult": export_res, "state": state}))
                 return
@@ -1193,8 +1164,6 @@ class Handler(SimpleHTTPRequestHandler):
                 export_res = None
                 if path.endswith("/restore"):
                     result = calendar_tools.restore_trash_snapshot(root, str(data.get("id") or ""))
-                    if result.get("restoredCount", 0):
-                        export_res = calendar_tools.publish_exports(root, cfg)
                 elif path.endswith("/delete-all"):
                     result = {"deletedCount": calendar_tools.delete_all_trash(root)}
                 else:
@@ -1209,11 +1178,8 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("Configura prima la cartella SharePoint del calendario.")
                 root = Path(cfg["rootDir"])
                 calendar_tools.save_spaces(root, data.get("spaces") or [])
-                export_res = None
-                if cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/export":
                 self.request_json()
@@ -1280,11 +1246,8 @@ class Handler(SimpleHTTPRequestHandler):
                 cfg = calendar_tools.get_calendar_config()
                 root = Path(cfg["rootDir"]) if cfg["rootDir"] else None
                 res = calendar_tools.import_events_from_bytes(filename, content, root, commit=commit, mode=mode)
-                export_res = None
-                if commit and root and res.get("importedCount", 0) > 0 and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"importResult": res, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"importResult": res, "exportResult": None, "state": state}))
                 return
             if path == "/api/calendar/import/commit":
                 data = self.request_json()
@@ -1294,11 +1257,8 @@ class Handler(SimpleHTTPRequestHandler):
                 root = Path(cfg["rootDir"])
                 events_payload = data.get("events") if isinstance(data, dict) else []
                 res = calendar_tools.commit_imported_events(root, events_payload if isinstance(events_payload, list) else [])
-                export_res = None
-                if res.get("importedCount", 0) > 0 and cfg.get("autoExport"):
-                    export_res = calendar_tools.publish_exports(root, cfg)
                 state = calendar_tools.get_calendar_state()
-                self.respond(200, as_json({"importResult": res, "exportResult": export_res, "state": state}))
+                self.respond(200, as_json({"importResult": res, "exportResult": None, "state": state}))
                 return
             if path == "/api/startup/remote-version-policy":
                 data = self.request_json()
@@ -1335,11 +1295,33 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             self.fail("Funzione non disponibile", 404)
         except calendar_tools.CalendarConflictError as exc:
+            is_lock = exc.code == "EVENT_LOCKED"
+            cause = (
+                f"{exc.holder_name or 'Un altro operatore'} sta modificando questo evento dalle {exc.at or '--:--'}."
+                if is_lock
+                else f"Conflitto: {exc.holder_name or 'un altro utente'} ha modificato l'evento mentre lo stavi editando."
+            )
+            resolution = (
+                "Attendi che il collega termini e chiuda la modifica, poi clicca «Riprova salvataggio»."
+                if is_lock
+                else "Ricarica la versione aggiornata dell'evento e riapplica le tue modifiche."
+            )
             self.respond(409, as_json({
                 "error": str(exc),
                 "code": exc.code,
                 "holderName": exc.holder_name,
                 "at": exc.at,
+                "cause": cause,
+                "resolution": resolution,
+                "technicalDetail": f"{exc.code}: {exc}",
+            }))
+        except calendar_tools.CalendarSaveError as exc:
+            self.respond(exc.status_code, as_json({
+                "error": str(exc),
+                "code": exc.code,
+                "cause": exc.cause,
+                "resolution": exc.resolution,
+                "technicalDetail": exc.technical_detail,
             }))
         except startup_safety.VersionBlockedError as exc:
             self.respond(426, as_json({
