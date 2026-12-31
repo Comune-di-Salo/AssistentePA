@@ -1,51 +1,61 @@
 ---
-description: Regole operative permanenti di Assistente PA, protocollo di rilascio obbligatorio e trigger skill di dominio.
+description: Regole operative permanenti di Assistente PA, governance allineata al template, protocollo di rilascio obbligatorio e trigger skill di dominio.
 ---
 
-# Regole Operative Permanenti — Assistente PA
+# Project Rules — Assistente PA (`AGENTS.md`)
 
-Queste regole sono sempre attive per tutto il workspace `Assistente PA` (allineate a `.antigravityrules`):
+> Single source of truth per le regole operative del repository `Assistente PA`. `.antigravityrules` è mantenuto solo come puntatore minimo di compatibilità verso questo file.
 
-- **REGOLA 0 (STOP SU AMBIGUITÀ)**: Se incontri requisiti ambigui, scelte architetturali dubbie o conflitti nel codice, fermati immediatamente e chiedi conferma all'utente prima di intervenire.
+## 0. Primary Guard (Non-Negotiable)
+Prima di modifiche architetturali, multi-file, ambigue o che toccano file di governance (e prima di eseguire comandi mutanti fuori da edit banali), segui rigorosamente **`docs/CONSISTENCY_GUARD.md`** (cross-check mirato a due livelli, Prompt Critique Gate, stop su ambiguità e scetticismo tra eccezioni puntuali e modifiche a regole generali). Per fix banali e localizzati si applica il **fast path** definito lì.
 
-- **REGOLA 1 (MAPPA PROGETTO)**: Prima di cercare file nel repository, leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini un file, aggiorna `PROJECT_MAP.md` mantenendolo sotto le **120 righe** prima di chiudere il turno. `PROJECT_MAP.md` deve restare **solo un indice ad alto livello** (cartelle, file principali, ruolo sintetico di una riga ciascuno e indice finale con link ai file in `docs/skills/`), evitando spiegazioni lunghe o tutorial (che vanno spostati in `docs/skills/`).
+## 1. Mandatory Rule-Change & Exception Notice
+Ogni volta che modifichi un file di governance (`AGENTS.md`, `.antigravityrules`, `docs/CONSISTENCY_GUARD.md`, `docs/EXCEPTIONS.md`, `docs/DESIGN.md`, `.agents/skills/git-release-workflow/SKILL.md`), annuncialo esplicitamente in **cima** alla risposta:
+- **`[RULE UPDATED]`** `<file path>` — sintesi su una riga della regola generale modificata.
+- **`[EXCEPTION RECORDED]`** `<ID in docs/EXCEPTIONS.md>` — ambito, regola derogata e conferma che non va mai ripristinata automaticamente.
 
-- **REGOLA 2 (SKILL DI DOMINIO)**: Prima di intervenire su un'area coperta da una skill di workspace in `.agents/skills/` (e dal relativo manuale in `docs/skills/`), leggila e rispettane i vincoli:
-  - Architettura a layer, Funzioni/keep-alive, routing/Dashboard o `engine/core/` → `docs/skills/architecture.md`
+## 2. Token Efficiency, Focus & Silent Verification
+- **Mappa Progetto (`PROJECT_MAP.md`):** prima di cercare file nel repository leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini file, aggiorna `PROJECT_MAP.md` mantenendolo **≤ 120 righe** come solo indice ad alto livello (i dettagli restano in `docs/skills/`).
+- **Lettura mirata & diff chirurgici:** non scansionare l'intero repository e non leggere interi file oltre le 300 righe se serve una sola funzione; usa sempre patch/edit parziali invece di riscrivere file interi.
+- **Output conciso:** riporta solo il riepilogo essenziale (file modificati, cosa è cambiato, eventuali errori).
+- **Verifica silenziosa:** prima di chiudere un task che tocca codice o governance, esegui `python scripts/health_check.py` senza avviare server né stampare log verbosi.
+
+## 3. Domain Skills, Clean Architecture & Function Keep-Alive
+- **Skill di dominio obbligatorie:** prima di intervenire su un'area coperta da una skill di workspace (`.agents/skills/` e manuale in `docs/skills/`), leggila e rispettane i vincoli:
+  - Architettura a layer, Funzioni/`keep-alive`, routing/Dashboard o `engine/core/` → `docs/skills/architecture.md`
   - Moduli PDF / OCR / `.p7m` / PDF/A / AcroForm / pagoPA → `.agents/skills/pdf-engine/SKILL.md` (`docs/skills/pdf_engine.md`)
   - Calendario condiviso SharePoint / report sale / sicurezza avvio → `.agents/skills/calendar-sync/SKILL.md` (`docs/skills/calendar_sync.md`)
   - Chiamate AI / prompt / adapter / cache SHA-256 → `.agents/skills/ai-orchestrator/SKILL.md` (`docs/skills/ai_orchestrator.md`)
-  - Commit, bump versione, tag, `README.md`, `main`/`dev` o schemi SharePoint → `.agents/skills/release-protocol/SKILL.md` (`docs/skills/release_protocol.md`)
+  - Commit, bump versione, tag, `README.md`, `main`/`dev` o schemi SharePoint → `.agents/skills/git-release-workflow/SKILL.md` (`docs/skills/release_protocol.md`)
+- **Architettura pulita:** mantieni separati lo strato deterministico puro (`engine/core/` e servizi dedicati), l'adapter AI centralizzato (`engine/core/ai_adapter.py`) e i componenti UI React (`modern-react/src/`).
+- **Persistenza `keep-alive` Funzioni, scroll e header azioni:** gli Strumenti standalone (`STRUMENTI`) mantengono il normale `unmount` al cambio scheda; ogni nuova Funzione in `FUNZIONI` deve obbligatoriamente:
+  a) essere registrata in `OFFICE_FUNCTIONS` (`modern-react/src/RoleKeepAliveHost.tsx`) e nel wrapper `keep-alive` (CSS `display: none` / `hidden` dopo il primo mount, senza `unmount`);
+  b) non interrompere chiamate API o task asincroni in corso al cambio scheda (vietato usare `AbortController` o cleanup distruttivi legati al cambio scheda);
+  c) mantenere attivo l'indicatore discreto in sidebar (`onActivityChange`) finché un task in background è in esecuzione;
+  d) azzerare sempre lo scroll (`scrollToTop`) a ogni cambio di Funzione, Strumento standalone o sotto-schermata interna;
+  e) esporre in alto a destra nella stessa posizione fissa `← Torna a [Funzione]` (nei sotto-strumenti, preservando il `keep-alive`) e `Termina e esci` (con conferma rapida solo se ci sono dati/task attivi, azzerando stato/sessione verso la schermata iniziale pulita).
 
-- **REGOLA 3 (LETTURA MIRATA E DIFF)**: Non leggere interi file sopra le 300 righe se serve una sola funzione; usa sempre patch/edit parziali invece di riscrivere file interi.
+## 4. Design System & Living Asset Registry
+Segui **`docs/DESIGN.md`** per tutte le schermate, Funzioni, Strumenti, modali, banner ed export:
+- **Zero valori grafici hardcoded nei `.tsx`:** riusa sempre i token `:root` di `modern-react/src/style.css` (`EXC-002`) e le classi/primitivi condivisi (modali uniformi rif. `CalendarDownloadModal.tsx`, banner `.calBanner`/`.calBannerUnified`/`DashboardAlert`, export PDF/DOCX sempre A4 portrait via moduli di layout condivisi come `engine/calendar_export_layout.py`).
+- **Asset protetti & propagazione:** le icone desktop Windows sono generate via `desktop/build/generate_icon.py` (`EXC-003`). Non sovrascrivere mai gli asset marcati come **Protected / Approved** in `docs/DESIGN.md` senza conferma esplicita.
 
-- **REGOLA 4 (ARCHITETTURA PULITA)**: Mantieni separati lo strato deterministico puro (`engine/core/` o servizi dedicati), l'adapter AI centralizzato e i componenti UI React (`modern-react/src/`).
+## 5. Language & Versioning Discipline
+- Rispondi all'utente nella lingua usata dall'utente.
+- **Versione app (`EXC-001`):** la sorgente di verità per versione e canale CI è la coppia sincronizzata `desktop/package.json` + `modern-react/package.json`; `version.json` gestisce la policy di compatibilità SharePoint (`min_required_version`, `schema_version`).
+- **Lingua (`EXC-005`):** `CHANGELOG.md` (release notes PA), UI e manuali di dominio in `docs/skills/` restano in italiano.
 
-- **REGOLA 5 (VERIFICA SILENZIOSA)**: Prima di chiudere un task, esegui `python scripts/health_check.py` (o check statico rapido) senza avviare server né stampare log verbosi.
+## 6. Mandatory State & Snapshot Sync
+- Mantieni sincronizzati i **due file living manuali**: `PROJECT_MAP.md` (struttura, ≤ 120 righe — aggiorna solo quando cambiano file/cartelle) e `docs/ROADMAP.md` (checkbox e `Session Log` — aggiorna dopo task completati o decisioni architetturali).
+- `docs/PROJECT_SNAPSHOT.md` è un file **generato**: aggiornalo con `python scripts/generate_snapshot.py` prima di ogni `git commit`, rilascio o milestone e includilo nello stesso commit. Non riscriverlo a mano dopo edit banali.
+- **Mandatory NotebookLM Reminder:** **ogni volta** che rigeneri o aggiorni `docs/PROJECT_SNAPSHOT.md`, aggiungi una singola riga finale ben visibile alla risposta (evitando duplicati nello stesso turno):
+  - **NotebookLM Reminder:** `docs/PROJECT_SNAPSHOT.md è stato aggiornato — ricordati di ricaricarlo manualmente nel NotebookLM del progetto.`
 
-- **REGOLA 6 (RILASCI, COMMIT E COMPATIBILITÀ — STOP OBBLIGATORIO)**:
-  - Prima di qualsiasi commit, push, rilascio o modifica a schemi dati/cartelle condivise SharePoint, carica `.agents/skills/release-protocol/SKILL.md` e `docs/skills/release_protocol.md`.
-  - Quando l'utente scrive **`"committa"`**, **`"commit"`**, **`"aggiorna"`** o **`"aggiorna github"`**, **FERMATI PRIMA DI ESEGUIRE QUALSIASI COMANDO GIT**. **Non limitarti a stampare un elenco testuale**: poni obbligatoriamente la domanda *"Cosa vuoi fare?"* tramite **selettore interattivo / opzioni cliccabili a scelta singola** (`ask_question`, `is_multi_select: false`) presentando esattamente queste **3 opzioni numerate** (senza aggiungere una 4ª voce "Altro", poiché il selettore integra già l'opzione libera `Other`):
-    1. **Solo Beta**: aggiorna `README.md` (e `CHANGELOG.md`), incrementa la versione beta (`desktop/package.json` e `modern-react/package.json`), committa su `dev` (canale `beta`) e pusha su `origin/dev`.
-    2. **Allinea Main + Rilascia solo Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa la versione stabile su `main`, committa su `main`, pusha su `origin/main` (`stable`) e riporta il working tree locale su `dev`.
-    3. **Allinea Main + Rilascia sia Beta che Stabile**: aggiorna `README.md` (e `CHANGELOG.md`), allinea il ramo locale `main` a `dev` (trattando `dev` come sorgente più avanzata), incrementa le rispettive versioni (`-beta.N` su `dev`, stabile su `main`), committa e pusha sia `origin/dev` (`beta`) sia `origin/main` (`stable`).
-  - Attendi sempre la scelta esplicita dell'utente prima di eseguire operazioni Git. Dopo il `push`, non restare in polling su GitHub Actions: fornisci subito il link diretto al workflow (`https://github.com/Comune-di-Salo/AssistentePA/actions/workflows/release.yml`) e resta in attesa di eventuali segnalazioni dell'utente.
-  - Non usare mai `--force` in nessun comando Git, non toccare mai `main` senza conferma esplicita e ricorda che `dev` / `origin/dev` corrisponde al canale `beta` su GitHub (non esiste un ramo `beta` separato).
+## 7. Status / Resume Trigger (Read-Only)
+Quando l'utente chiede stato del progetto, avanzamento, problemi aperti o ripresa del lavoro:
+- **Non** modificare alcun file.
+- Ispeziona `docs/PROJECT_SNAPSHOT.md`, `docs/ROADMAP.md`, `PROJECT_MAP.md`, `desktop/package.json`, `version.json` e `git status`.
+- Sintetizza fase corrente, stato branch/commit, problemi aperti e prossimi passi.
 
-- **REGOLA 7 (PERSISTENZA KEEP-ALIVE FUNZIONI)**: Gli **Strumenti standalone** della sezione `STRUMENTI` mantengono il ciclo di vita standard (con `unmount` al cambio scheda). Al contrario, **qualsiasi nuova Funzione aggiunta in futuro** nella sezione `FUNZIONI` deve obbligatoriamente:
-  a) essere registrata nel registro di navigazione delle Funzioni (`OFFICE_FUNCTIONS` in `modern-react/src/RoleKeepAliveHost.tsx`) e nel wrapper di persistenza `keep-alive` dedicato alle Funzioni (CSS `display: none` / `hidden` dopo il primo mount, senza `unmount` al cambio scheda);
-  b) non interrompere chiamate API o elaborazioni asincrone in corso al cambio scheda (vietato usare `AbortController` o cleanup distruttivi legati al semplice cambio scheda);
-  c) mantenere attivo l'indicatore discreto di attività nella barra laterale (`onActivityChange`) finché un task in background è in esecuzione.
-
-- **REGOLA 8 (COERENZA GRAFICA, DESIGN SYSTEM E PREDISPOSIZIONE AL REDESIGN)**: Vale per tutta l'app: ogni schermata, Funzione, Strumento standalone, modale, card, form, tabella, banner ed export, presenti e futuri. Fonte unica dei token: blocco `:root` di `modern-react/src/style.css` (`--bg`, `--paper`, `--ink`, `--teal`, `--teal-dark`, `--muted`, `--border`, `--soft`, `--warn`, `--danger`); font `DM Sans` (testo) e `Bricolage Grotesque` (titoli); classi condivise in `style.css`, `workspace.css`, `dashboard.css`, `tools.css`, `edit-pdf.css`.
-  a) **Riuso obbligatorio (zero stili custom isolati)**: prima di creare qualsiasi elemento UI cerca e riusa componenti, classi e token esistenti (`.btn` + `.primary` / `.light` / `.plain` / `.small` / `.danger`, `.squareBtn`, `.eyebrow`, `.docPanel` / `.previewPanel` / `.panelTitle`, `.docCard`, `.calBanner`, `.dialogBackdrop` / `.dialog`). Vietati palette, font, raggi o layout nuovi scollegati dal resto dell'app: se manca una variante, estendi la classe o il token condiviso invece di crearne uno locale.
-  b) **Modali e dialoghi uniformi** (riferimento visivo: `CalendarDownloadModal.tsx`, modale "Scarica calendario"): overlay scuro/sfocato `.dialogBackdrop`; contenitore `.dialog` a **sfondo bianco pieno** (`var(--paper)`, mai trasparente), raggio uniforme, ombra morbida, larghezza massima coerente, struttura a colonna (`display:flex; flex-direction:column; max-height` + `overflow:hidden` sul contenitore); **header fisso** `.dialogTop` con `.eyebrow` maiuscola in colore accento, titolo `h2` scuro (`var(--ink)`), sottotitolo esplicativo grigio (`var(--muted)`) e `.squareBtn` `✕` quadrato con bordo chiaro in alto a destra (con `aria-label`); **corpo unico scorrevole** (`flex:1; min-height:0; overflow-y:auto`) con sezioni separate da bordi sottili (`var(--border)`) e padding regolare, senza testi sovrapposti né doppie scrollbar verticali; **footer fisso** `.dialogActions.calModalActions` con azione secondaria `.btn.light` (`Chiudi` / `Annulla`) a sinistra e azione primaria `.btn.primary` (verde istituzionale pieno) a destra. Sempre `role="dialog"`, `aria-modal="true"`, `aria-labelledby`. Vietati wrapper/classi non definiti (es. `.dialogCard`).
-  c) **Palette, tipografia e stati uniformi**: solo token e classi esistenti — verde primario (`--teal` / `--teal-dark`) per azioni principali, selezione e stati attivi; `--soft` per sfondi attivi tenui; grigi neutri (`--border`, `--muted`, `--bg`) per bordi e sfondi secondari; `--ink` per testo ad alto contrasto; `--warn` / `--danger` solo per avvisi ed errori. Input, select, date picker, checkbox, pillole filtro e bottoni condividono altezza (allineata a `.btn` / `.btn.small`), raggio del bordo, spaziatura e stati `:hover`, `:focus-visible` (outline accessibile), `:active`, `:disabled` (stesso pattern di `button:disabled`).
-  d) **Feedback e banner unificati**: notifiche, alert, stati di caricamento e banner di download seguono i pattern già adottati (`.calBanner.ok` / `.calBanner.error`, banner verde unificato `.calBannerUnified` di `CalendarExportBanner.tsx`, `DashboardAlert`, con `role="status"` / `role="alert"`); vietati toast o banner con stili ad hoc.
-  e) **Layout pulito**: nessun testo tagliato (usa `min-width:0`, `overflow-wrap:anywhere`; ellissi solo con `title` contenente il testo completo), nessuno scroll orizzontale imprevisto, gerarchia visiva ordinata (eyebrow → titolo → sottotitolo → contenuto → azioni) su ogni risoluzione desktop.
-  f) **Esportazioni documenti (PDF/DOCX)**: formato A4 sempre verticale (portrait); grafica, intestazioni e stili centralizzati in moduli di layout condivisi (es. `engine/calendar_export_layout.py`) e non duplicati nei singoli exporter; layout dinamico senza sovrapposizioni di testo e senza righe o blocchi vuoti.
-  g) **Predisposizione a un futuro rifacimento grafico (Redesign-ready)**:
-     - **Zero valori grafici hardcoded nei componenti**: nei file `.tsx` di schermate, Funzioni e Strumenti e negli stili inline (`style={...}`) sono vietati colori esadecimali (`#...`), `rgb()` / `rgba()` / `hsl()`, nomi font, `border-radius`, `box-shadow` e spaziature fisse: ogni proprietà visiva passa da classi condivise e token CSS centralizzati (`:root` / file tema unico). Nei fogli CSS ogni nuova regola usa `var(--token)`; i valori letterali già presenti sono debito tecnico da migrare progressivamente nei token quando si interviene su quell'area (senza refactor massivi non richiesti). Stili inline ammessi solo per valori dinamici calcolati a runtime (es. larghezze/posizioni di grafici), attingendo comunque ai token per colori e misure.
-     - **Separazione tra logica e presentazione**: logica di business e stato (hook, servizi, `engine/core/`, moduli `*.ts` di calcolo come `calendarStats.ts`) distinti da markup e stile dei componenti UI. Nuovi token e classi con **nomi semantici** (`--color-primary`, `--surface-card`, `--border-subtle`, `--text-muted`, `--radius-modal`) e mai legati al colore (`verde`, `grigio`); i token storici (`--teal`, `--soft`, ...) restano validi e i nuovi token semantici vanno definiti in `:root` come alias (es. `--color-primary: var(--teal)`).
-     - **Componenti primitivi centralizzati**: bottoni, modali, card, input, tabelle, badge e banner vanno esposti tramite classi base e/o wrapper React riutilizzabili, così che un restyling completo richieda di modificare solo il file tema e i pochi primitivi, senza rincorrere decine di schermate. Un pattern che si ripete in almeno due schermate va estratto in un primitivo condiviso.
-     - **Niente stili globali troppo generici né `!important`**: vietati selettori di tag globali e override a cascata che blocchino un futuro restyling; ogni eccezione va motivata e documentata in `docs/skills/` (se il tema cresce, in un file dedicato `docs/skills/ui_design_system.md`, da indicizzare in `PROJECT_MAP.md`).
+## 8. Git & Release Workflow
+Usa **`.agents/skills/git-release-workflow/SKILL.md`** (e `docs/skills/release_protocol.md`) come unica fonte di verità per commit, push, rilascio beta/stabile, hotfix e compatibilità SharePoint. Su **`"committa"`**, **`"commit"`**, **`"aggiorna"`** o **`"aggiorna github"`**, fermati sempre prima di qualsiasi comando Git e proponi le 3 opzioni di rilascio tramite `ask_question` (`EXC-004`).

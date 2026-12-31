@@ -65,9 +65,11 @@
 - `engine/core/p7m.py` — sbustamento centralizzato `.p7m` / `.pdf.p7m`.
 - `engine/core/ai_adapter.py` — adapter AI compatto multi-provider con cache SHA-256 su disco.
 - `scripts/health_check.py` — smoke test rapido (< 2s) di sintassi, governance, contratti, `.p7m` e adapter AI.
+- `scripts/generate_snapshot.py` — rigenera lo stato Git/versioni in `docs/PROJECT_SNAPSHOT.md` prima dei commit.
 - `tests/`, `modern-react/tests/`, `modern-react/vitest.config.ts` — suite test unitari Python (`pytest`) e test UI React (`vitest`).
 - `.github/workflows/release.yml` — workflow CI/CD build installer e pubblicazione release GitHub (`dev` = beta, `main` = stable).
-- `AGENTS.md`, `.antigravityrules`, `.agents/skills/` — regole operative permanenti e definizioni skill native del workspace.
+- `AGENTS.md`, `.antigravityrules` (stub), `.agents/skills/` (`git-release-workflow`, `pdf-engine`, `calendar-sync`, `ai-orchestrator`) — governance permanente e skill native.
+- `docs/CONSISTENCY_GUARD.md`, `docs/EXCEPTIONS.md`, `docs/DESIGN.md`, `docs/PROJECT_SNAPSHOT.md`, `docs/ROADMAP.md` — guard pre-azione, eccezioni, design system, snapshot generato e roadmap.
 
 ## Indice Skill Operative (`docs/skills/`)
 - [docs/skills/architecture.md](docs/skills/architecture.md) — **Quando leggerlo**: modifiche a architettura a layer, navigazione `STRUMENTI`/`FUNZIONI`, persistenza `keep-alive` (`RoleKeepAliveHost`), Dashboard Home, sicurezza avvio o `engine/core/`.
