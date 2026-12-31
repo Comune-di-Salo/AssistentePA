@@ -13,6 +13,7 @@ Prima di modifiche architetturali, multi-file, ambigue o che toccano file di gov
 Ogni volta che modifichi un file di governance (`AGENTS.md`, `.antigravityrules`, `docs/CONSISTENCY_GUARD.md`, `docs/EXCEPTIONS.md`, `docs/DESIGN.md`, `.agents/skills/git-release-workflow/SKILL.md`), annuncialo esplicitamente in **cima** alla risposta:
 - **`[RULE UPDATED]`** `<file path>` — sintesi su una riga della regola generale modificata.
 - **`[EXCEPTION RECORDED]`** `<ID in docs/EXCEPTIONS.md>` — ambito, regola derogata e conferma che non va mai ripristinata automaticamente.
+  - Aggiungi anche il **NotebookLM Reminder** per `docs/EXCEPTIONS.md` definito nella Sezione 6 (con il percorso locale cliccabile `file:///...`).
 
 ## 2. Token Efficiency, Focus & Silent Verification
 - **Mappa Progetto (`PROJECT_MAP.md`):** prima di cercare file nel repository leggi sempre `PROJECT_MAP.md`. Ogni volta che crei, sposti, rinomini o elimini file, aggiorna `PROJECT_MAP.md` mantenendolo **≤ 120 righe** come solo indice ad alto livello (i dettagli restano in `docs/skills/`).
@@ -48,8 +49,9 @@ Segui **`docs/DESIGN.md`** per tutte le schermate, Funzioni, Strumenti, modali, 
 ## 6. Mandatory State & Snapshot Sync
 - Mantieni sincronizzati i **due file living manuali**: `PROJECT_MAP.md` (struttura, ≤ 120 righe — aggiorna solo quando cambiano file/cartelle) e `docs/ROADMAP.md` (checkbox e `Session Log` — aggiorna dopo task completati o decisioni architetturali).
 - `docs/PROJECT_SNAPSHOT.md` è un file **generato**: aggiornalo con `python scripts/generate_snapshot.py` prima di ogni `git commit`, rilascio o milestone e includilo nello stesso commit. Non riscriverlo a mano dopo edit banali.
-- **Mandatory NotebookLM Reminder:** **ogni volta** che rigeneri o aggiorni `docs/PROJECT_SNAPSHOT.md`, aggiungi una singola riga finale ben visibile alla risposta (evitando duplicati nello stesso turno):
-  - **NotebookLM Reminder:** `docs/PROJECT_SNAPSHOT.md è stato aggiornato — ricordati di ricaricarlo manualmente nel NotebookLM del progetto.`
+- **Mandatory NotebookLM Reminder:** **ogni volta** che rigeneri/aggiorni `docs/PROJECT_SNAPSHOT.md` (dopo modifiche significative o durante un `git commit` locale, beta o stabile) **oppure** aggiungi/aggiorni una voce in `docs/EXCEPTIONS.md`, aggiungi in coda alla risposta una singola riga finale ben visibile per ciascun file aggiornato (evitando duplicati nello stesso turno), includendo sempre il percorso locale cliccabile (`file:///...`):
+  - **NotebookLM Reminder (`PROJECT_SNAPSHOT`):** `docs/PROJECT_SNAPSHOT.md è stato aggiornato — ricordati di sostituirlo manualmente nel NotebookLM del progetto.` (`file:///c:/dev/Assistente%20PA/docs/PROJECT_SNAPSHOT.md`)
+  - **NotebookLM Reminder (`EXCEPTIONS`):** `docs/EXCEPTIONS.md è stato aggiornato — ricordati di sostituirlo manualmente nel NotebookLM del progetto.` (`file:///c:/dev/Assistente%20PA/docs/EXCEPTIONS.md`)
 
 ## 7. Status / Resume Trigger (Read-Only)
 Quando l'utente chiede stato del progetto, avanzamento, problemi aperti o ripresa del lavoro:

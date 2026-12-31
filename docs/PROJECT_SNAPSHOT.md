@@ -3,28 +3,18 @@
 > Fonte di verità operativa compatta sullo stato corrente del repository. Aggiornata automaticamente prima di ogni commit da `scripts/generate_snapshot.py`.
 
 <!-- SNAPSHOT_GIT_START -->
-- **Ultimo aggiornamento:** `2026-12-31 00:07 UTC`
+- **Ultimo aggiornamento:** `2026-12-31 00:24 UTC`
 - **Branch attivo:** `dev`
 - **Versione app (`desktop/` + `modern-react/package.json`):** `0.15.15-beta.1 (beta)`
 - **Policy SharePoint (`version.json`):** `min_required_version=0.15.14-beta.1, schema_version=2`
 - **Stato Git (`git status --short`):**
-  - `D .agents/skills/release-protocol/SKILL.md`
-  - ` M .antigravityrules`
-  - ` M AGENTS.md`
-  - ` M PROJECT_MAP.md`
-  - `?? .agents/skills/git-release-workflow/`
-  - `?? docs/CONSISTENCY_GUARD.md`
-  - `?? docs/DESIGN.md`
-  - `?? docs/EXCEPTIONS.md`
-  - `?? docs/PROJECT_SNAPSHOT.md`
-  - `?? docs/ROADMAP.md`
-  - `?? scripts/generate_snapshot.py`
+  - `M AGENTS.md`
 - **Ultimi commit:**
+  - `eb7dd7f docs(governance): align governance and release workflow with bootstrap template`
   - `b05b9e0 fix(ui,test): risolve TS2349 e collisione testo nel test MandatoryUpdateModal`
   - `4937723 fix(calendar): compatibilità PermissionError/ValueError e test on-demand per CI`
   - `256eb77 feat(update,calendar): export on-demand, verifica post-scrittura e aggiornamento obbligatorio una tantum (v0.15.15-beta.1)`
   - `6d2a48f fix(calendar): rimuove riferimento spaces non definito in _build_anc_doc_spec (v0.15.14-beta.3)`
-  - `784e277 fix(ui): allinea accessibilità opzione Altro in MultiSpaceCombobox (v0.15.14-beta.2)`
 - **Ultimi tag:** `v0.15.9`, `v0.15.8-beta.4`, `v0.15.8`, `v0.15.7`, `v0.15.7-beta.1`
 <!-- SNAPSHOT_GIT_END -->
 
